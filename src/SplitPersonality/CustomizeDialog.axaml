@@ -1,0 +1,50 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SplitPersonality.CustomizeDialog"
+        Title="Customize" Width="720" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource AppSurfaceBrush}">
+  <Window.Styles>
+    <!-- Rows are moved around as controls, which a virtualizing list loses track of and draws on top of each other. -->
+    <Style Selector="ListBox">
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate>
+          <StackPanel />
+        </ItemsPanelTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="TextBlock.heading">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+  </Window.Styles>
+  <StackPanel Margin="26" Spacing="14">
+    <TextBlock x:Name="Heading" FontSize="23" FontWeight="SemiBold" />
+    <TextBlock x:Name="About" TextWrapping="Wrap" Opacity="0.65" />
+    <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="12">
+      <StackPanel Spacing="6">
+        <TextBlock x:Name="ShownHeading" Classes="heading" />
+        <ListBox x:Name="Shown" Height="360" AutomationProperties.Name="Shown" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+        <Button x:Name="AddButton" Content="← Add" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="Add_Click" />
+        <Button x:Name="RemoveButton" Content="Remove →" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="Remove_Click" />
+        <Button x:Name="UpButton" Content="Move up" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,12,0,0" Click="Up_Click" />
+        <Button x:Name="DownButton" Content="Move down" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="Down_Click" />
+        <Button x:Name="GroupButton" Content="Group as buttons" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,12,0,0" Click="Group_Click"
+                ToolTip.Tip="Put the picked items on one line as buttons (up to 5)" />
+        <Button x:Name="UngroupButton" Content="Ungroup" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="Ungroup_Click" />
+        <Button Content="Reset" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,12,0,0" Click="Reset_Click" />
+      </StackPanel>
+      <StackPanel Grid.Column="2" Spacing="6">
+        <TextBlock Classes="heading" Text="AVAILABLE" />
+        <ListBox x:Name="Hidden" Height="360" AutomationProperties.Name="Available" />
+      </StackPanel>
+    </Grid>
+    <TextBlock x:Name="Footnote" TextWrapping="Wrap" Opacity="0.65" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Classes="action quiet" Content="Cancel" IsCancel="True" Click="Cancel_Click" />
+      <Button Classes="action primary" Content="Save" Click="Save_Click" />
+    </StackPanel>
+  </StackPanel>
+</Window>

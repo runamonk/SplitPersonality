@@ -1,0 +1,95 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Platform.Storage;
+using SplitPersonality.Core;
+
+namespace SplitPersonality;
+
+// Closes with the new list, or nothing when cancelled.
+public partial class FavoritesDialog : Window
+{
+    public FavoritesDialog()
+    {
+        InitializeComponent();
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { e.Handled = true; Close(); }
+            else if (e.Key == Key.Delete && List.SelectedItems?.Count > 0) { e.Handled = true; Remove(); }
+        };
+        List.SelectionChanged += (_, _) => UpdateButtons();
+    }
+
+    internal FavoritesDialog(IEnumerable<string> favorites) : this()
+    {
+        foreach (var path in favorites) List.Items.Add(Row(path));
+        UpdateButtons();
+    }
+
+    internal string[] Paths => List.Items.OfType<ListBoxItem>().Select(i => (string)i.Tag!).ToArray();
+
+    // The folder's name over its full path. One that isn't there any more is dimmed and says so.
+    internal static ListBoxItem Row(string path)
+    {
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        var missing = !Directory.Exists(path) && Core.Location.Parse(path) == null;
+        var text = new StackPanel { Spacing = 1, Margin = new Avalonia.Thickness(2, 3) };
+        text.Children.Add(new TextBlock { Text = (name.Length > 0 ? name : path) + (missing ? "  (not found)" : ""), FontWeight = Avalonia.Media.FontWeight.SemiBold });
+        text.Children.Add(new TextBlock { Text = path, FontSize = 11, Opacity = 0.6, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
+        return new ListBoxItem { Content = text, Tag = path, Opacity = missing ? 0.55 : 1 };
+    }
+
+    private void UpdateButtons()
+    {
+        var picked = Picked();
+        UpButton.IsEnabled = picked.Count > 0 && picked[0] > 0;
+        DownButton.IsEnabled = picked.Count > 0 && picked[^1] < List.Items.Count - 1;
+        RemoveButton.IsEnabled = picked.Count > 0;
+        EmptyText.IsVisible = List.Items.Count == 0;
+    }
+
+    private List<int> Picked() =>
+        List.Items.OfType<ListBoxItem>().Select((item, i) => (item, i)).Where(x => x.item.IsSelected).Select(x => x.i).ToList();
+
+    private async void Add_Click(object? sender, RoutedEventArgs e)
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Add a favorite folder", AllowMultiple = true });
+        foreach (var path in folders.Select(f => f.TryGetLocalPath()).OfType<string>())
+        {
+            if (Paths.Contains(path, PathRules.Comparer)) continue;
+            List.Items.Add(Row(path));
+        }
+        UpdateButtons();
+    }
+
+    // Moves the picked rows one place, keeping them picked.
+    private void Shift(int by)
+    {
+        var picked = Picked();
+        var items = List.Items.OfType<ListBoxItem>().ToList();
+        foreach (var i in by < 0 ? picked : Enumerable.Reverse(picked))
+        {
+            var item = items[i];
+            items.RemoveAt(i);
+            items.Insert(i + by, item);
+        }
+        List.Items.Clear();
+        foreach (var item in items) List.Items.Add(item);
+        foreach (var i in picked) items[i + by].IsSelected = true;
+        UpdateButtons();
+    }
+
+    private void Up_Click(object? sender, RoutedEventArgs e) => Shift(-1);
+    private void Down_Click(object? sender, RoutedEventArgs e) => Shift(1);
+    private void Remove_Click(object? sender, RoutedEventArgs e) => Remove();
+
+    private void Remove()
+    {
+        foreach (var item in List.Items.OfType<ListBoxItem>().Where(i => i.IsSelected).ToList()) List.Items.Remove(item);
+        UpdateButtons();
+    }
+
+    private void Save_Click(object? sender, RoutedEventArgs e) => Close(Paths);
+    private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();
+}

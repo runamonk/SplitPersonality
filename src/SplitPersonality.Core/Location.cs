@@ -1,0 +1,86 @@
+namespace SplitPersonality.Core;
+
+public enum LocationKind { Computer, Folder, Archive, Device }
+
+// Where a panel is. Archives read like folders: "C:\Downloads\photos.zip\2024\june" is the june folder inside photos.zip.
+// Inner is the folder inside the archive with / between names, "" at its top.
+// On a device, Path is the shell's name for the folder; Name is what people see, and Parent is how it was reached,
+// since a device folder's parent can't be worked out from its path.
+public sealed record Location(LocationKind Kind, string Path, string? ArchivePath = null, string Inner = "", string? Name = null, Location? Parent = null)
+{
+    public static readonly Location Computer = new(LocationKind.Computer, "");
+
+    // The text shown in the path box: "fenix 8 Pro\Internal Storage\GARMIN" on a device.
+    public string Display => Kind switch
+    {
+        LocationKind.Computer => "Computer",
+        LocationKind.Device => Parent?.Kind == LocationKind.Device ? Parent.Display + "\\" + Name : Name ?? Path,
+        _ => Path
+    };
+
+    // Null when nothing is there: no such folder, and no archive along the way.
+    public static Location? Parse(string? text)
+    {
+        var trimmed = (text ?? "").Trim().Trim('"');
+        if (trimmed.Length == 0 || trimmed.Equals("Computer", StringComparison.OrdinalIgnoreCase)) return Computer;
+        string full;
+        try { full = PathRules.Normalize(trimmed); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+        if (Directory.Exists(full)) return new Location(LocationKind.Folder, full);
+        // Walk up until an archive file turns up; the rest is the folder inside it.
+        for (var candidate = full; candidate != null; candidate = System.IO.Path.GetDirectoryName(candidate))
+        {
+            if (Directory.Exists(candidate)) return null;
+            if (File.Exists(candidate))
+            {
+                if (!ArchiveFormats.IsArchive(candidate)) return null;
+                var inner = full.Length > candidate.Length ? full[(candidate.Length + 1)..].Replace('\\', '/').Trim('/') : "";
+                return InArchive(candidate, inner);
+            }
+        }
+        return null;
+    }
+
+    public static Location Folder(string path) => new(LocationKind.Folder, PathRules.Normalize(path));
+
+    public static Location OnDevice(string path, string name, Location parent) => new(LocationKind.Device, path, Name: name, Parent: parent);
+
+    // The device itself, from anywhere on it.
+    public Location? DeviceRoot => Kind != LocationKind.Device ? null : Parent?.Kind == LocationKind.Device ? Parent.DeviceRoot : this;
+
+    public static Location InArchive(string archive, string inner = "")
+    {
+        inner = inner.Replace('\\', '/').Trim('/');
+        return new Location(LocationKind.Archive, inner.Length == 0 ? archive : System.IO.Path.Combine(archive, inner.Replace('/', '\\')), archive, inner);
+    }
+
+    // One level up, and the name to select there so the cursor lands where it came from.
+    // Null at Computer, which has nothing above it.
+    public (Location Location, string? Select)? Up()
+    {
+        switch (Kind)
+        {
+            case LocationKind.Archive when Inner.Length > 0:
+                var cut = Inner.LastIndexOf('/');
+                return (InArchive(ArchivePath!, cut < 0 ? "" : Inner[..cut]), cut < 0 ? Inner : Inner[(cut + 1)..]);
+            case LocationKind.Archive:
+                return (Folder(System.IO.Path.GetDirectoryName(ArchivePath!)!), System.IO.Path.GetFileName(ArchivePath!));
+            case LocationKind.Folder:
+                var parent = System.IO.Path.GetDirectoryName(Path);
+                // A drive's parent is the list of drives, with the drive selected.
+                return parent == null ? (Computer, Path) : (Folder(parent), System.IO.Path.GetFileName(Path));
+            case LocationKind.Device:
+                return (Parent ?? Computer, Name);
+            default:
+                return null;
+        }
+    }
+
+    // The real folder on disk this location is in: itself, the archive's folder, or null for Computer.
+    public string? DiskFolder => Kind switch
+    {
+        LocationKind.Folder => Path,
+        LocationKind.Archive => System.IO.Path.GetDirectoryName(ArchivePath),
+        _ => null
+    };
+}

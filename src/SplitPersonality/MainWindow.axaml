@@ -1,0 +1,62 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:SplitPersonality"
+        x:Class="SplitPersonality.MainWindow"
+        Icon="/Assets/SplitPersonality.ico"
+        Title="Split Personality" Width="1280" Height="800" MinWidth="760" MinHeight="420" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource AppSurfaceBrush}">
+  <Grid RowDefinitions="*,Auto,Auto,36">
+    <Grid x:Name="PanelsGrid" ColumnDefinitions="*,Auto,*">
+      <local:FilePanel x:Name="LeftPanel" />
+      <!-- Both panels' tabs, when they go between the panels: the left panel's, then the right's. -->
+      <Border x:Name="SharedTabs" Grid.Column="1" Margin="7,0,0,0" Padding="2,6" IsVisible="False"
+              BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="0,0,1,0" />
+      <GridSplitter x:Name="PanelSplitter" Grid.Column="1" Width="7" HorizontalAlignment="Left" Background="{DynamicResource AppLineBrush}" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                    ToolTip.Tip="Drag to resize. Double-click for equal halves." DoubleTapped="Splitter_DoubleTapped">
+        <GridSplitter.Template>
+          <ControlTemplate>
+            <Grid Background="Transparent">
+              <Border Width="1" HorizontalAlignment="Center" Background="{TemplateBinding Background}" />
+            </Grid>
+          </ControlTemplate>
+        </GridSplitter.Template>
+      </GridSplitter>
+      <local:FilePanel x:Name="RightPanel" Grid.Column="2" />
+    </Grid>
+
+    <StackPanel x:Name="Jobs" Grid.Row="1" />
+
+    <Border x:Name="Notice" Grid.Row="2" Background="{DynamicResource AppNoticeBrush}" Padding="16,10" IsVisible="False">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="NoticeText" Foreground="{DynamicResource AppNoticeTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <Button Grid.Column="1" Content="Dismiss" Classes="quiet" Foreground="{DynamicResource AppNoticeTextBrush}" Click="Dismiss_Click" />
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="3" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="0,1,0,0" Padding="12,0">
+      <Grid ColumnDefinitions="Auto,Auto,*" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,6,0">
+          <Button x:Name="AppearanceButton" Classes="quiet" Width="30" Height="30" Padding="5" ToolTip.Tip="Color theme" AutomationProperties.Name="Color theme" Click="Theme_Click">
+            <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
+                  Data="M 10,1 C 5,1 1,5 1,10 C 1,15 5,19 10,19 C 12,19 13,18 12,16 C 11,14 12,13 14,13 L 16,13 C 18,13 19,12 19,10 C 19,5 15,1 10,1 Z M 6,6 A 1,1 0 1 0 6,8 A 1,1 0 1 0 6,6 M 10,4 A 1,1 0 1 0 10,6 A 1,1 0 1 0 10,4 M 14,6 A 1,1 0 1 0 14,8 A 1,1 0 1 0 14,6 M 5,11 A 1,1 0 1 0 5,13 A 1,1 0 1 0 5,11" />
+          </Button>
+          <Button x:Name="UpdateButton" Classes="quiet" Width="30" Height="30" Padding="5" ToolTip.Tip="Check for updates" AutomationProperties.Name="Check for updates" Click="CheckForUpdates_Click">
+            <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
+                  Data="M 17,10 A 7,7 0 1 1 14.95,5.05 M 11,5.05 L 14.95,5.05 L 14.95,1.1" />
+          </Button>
+          <Button x:Name="SettingsButton" Classes="quiet" Width="30" Height="30" Padding="5" ToolTip.Tip="Settings" AutomationProperties.Name="Settings" Click="Settings_Click">
+            <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
+                  Data="M 13,10 A 3,3 0 1 0 7,10 A 3,3 0 1 0 13,10 M 16,10 A 6,6 0 1 0 4,10 A 6,6 0 1 0 16,10 M 10,1 L 10,4 M 10,16 L 10,19 M 1,10 L 4,10 M 16,10 L 19,10 M 3.6,3.6 L 5.8,5.8 M 14.2,14.2 L 16.4,16.4 M 3.6,16.4 L 5.8,14.2 M 14.2,5.8 L 16.4,3.6" />
+          </Button>
+        </StackPanel>
+        <Button Grid.Column="1" Classes="quiet" Height="30" Padding="8,3" FontSize="11" ToolTip.Tip="Open a folder by name (Ctrl+Shift+O)" AutomationProperties.Name="Quick open" Click="QuickOpen_Click">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Path Width="16" Height="16" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Data="M 3,6 L 17,6 M 13,2 L 17,6 L 13,10 M 17,14 L 3,14 M 7,10 L 3,14 L 7,18" />
+            <TextBlock Text="Quick open  Ctrl+Shift+O" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <TextBlock x:Name="StatusText" Grid.Column="2" Text="Ready" FontSize="11" Opacity="0.7" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="16,0" TextTrimming="CharacterEllipsis" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

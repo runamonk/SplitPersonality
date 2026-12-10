@@ -1,0 +1,1024 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using SplitPersonality.Core;
+using Location = SplitPersonality.Core.Location;
+using Shape = Avalonia.Controls.Shapes.Path;
+
+namespace SplitPersonality;
+
+// One side of the window: a folder, the list of drives, or the inside of an archive.
+public partial class FilePanel : UserControl
+{
+    private const int HistoryLimit = 50;
+
+    internal MainWindow? Host { get; set; }
+    internal Location Location { get; private set; } = Location.Computer;
+    internal ArchiveIndex? Archive { get; private set; }
+    internal SortColumn Sort { get; private set; } = SortColumn.Name;
+    internal bool Descending { get; private set; }
+
+    private List<FileEntry> _entries = [];
+    // Folder sizes from Calculate sizes, until the panel goes somewhere else.
+    private readonly Dictionary<string, long> _measured = new(StringComparer.OrdinalIgnoreCase);
+    private CancellationTokenSource? _measuring;
+    // The showing tab's history; each tab keeps its own.
+    private List<Location> _back, _forward;
+    private CancellationTokenSource? _loading;
+    // Counts navigations started, so a tab can tell its own failed one from one cut short by the next.
+    private int _navigations;
+    private bool _loaded;
+    // Null while there's no filter; "" once * has started one and nothing is typed yet.
+    private string? _filter;
+    // The toolbar buttons that change with the folder, when they're on the toolbar.
+    private Button? _backButton, _forwardButton, _upButton, _rootButton;
+    private Shape? _favoriteIcon;
+    private TextBlock? _driveText;
+    private FileSystemWatcher? _watcher;
+    private readonly DispatcherTimer _refreshSoon = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private string _typeAhead = "";
+    private long _typeAheadAt;
+    // Drag: where the press was, and a row whose multi-selection waits for release before collapsing to it.
+    private PointerPressedEventArgs? _dragPress;
+    private Point _dragFrom;
+    private FileRow? _collapseTo;
+    private bool _dragging;
+
+    public FilePanel()
+    {
+        _tab = new PanelTab();
+        _tabs = [_tab];
+        _back = _tab.Back;
+        _forward = _tab.Forward;
+        InitializeComponent();
+        BuildToolbar();
+        Toolbar.ContextRequested += Toolbar_ContextRequested;
+        _refreshSoon.Tick += async (_, _) => { _refreshSoon.Stop(); await Refresh(); };
+        AddHandler(GotFocusEvent, (_, _) => Host?.SetActive(this), RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, (_, _) => Host?.SetActive(this), RoutingStrategies.Tunnel, handledEventsToo: true);
+        List.AddHandler(KeyDownEvent, List_KeyDown, RoutingStrategies.Tunnel);
+        List.AddHandler(TextInputEvent, List_TextInput, RoutingStrategies.Tunnel);
+        List.AddHandler(PointerPressedEvent, List_PointerPressed, RoutingStrategies.Tunnel);
+        List.AddHandler(PointerMovedEvent, List_PointerMoved, RoutingStrategies.Tunnel);
+        List.AddHandler(PointerReleasedEvent, List_PointerReleased, RoutingStrategies.Tunnel);
+        List.SelectionChanged += (_, _) => UpdateStatus();
+        List.ContextRequested += List_ContextRequested;
+        DragDrop.SetAllowDrop(List, true);
+        List.AddHandler(DragDrop.DragOverEvent, List_DragOver);
+        List.AddHandler(DragDrop.DropEvent, List_Drop);
+        DetachedFromVisualTree += (_, _) => { _watcher?.Dispose(); _refreshSoon.Stop(); };
+    }
+
+    internal bool IsActive
+    {
+        set => Classes.Set("active", value);
+    }
+
+    internal void SetSort(SortColumn sort, bool descending)
+    {
+        Sort = sort;
+        Descending = descending;
+        UpdateHeaders();
+    }
+
+    // Every name here, filtered out or not.
+    internal IEnumerable<string> AllNames => _entries.Select(e => e.Name);
+
+    internal List<FileEntry> SelectedEntries => List.SelectedItems.OfType<FileRow>().Select(r => r.Entry).ToList();
+
+    // The row with the cursor.
+    internal FileEntry? Current => (List.SelectedItem as FileRow)?.Entry;
+
+    internal void FocusList()
+    {
+        List.Focus();
+        if (List.SelectedItem == null && List.ItemsSource is IList<FileRow> { Count: > 0 } rows) List.SelectedItem = rows[0];
+        if (List.SelectedItem != null) List.ScrollIntoView(List.SelectedItem, null);
+    }
+
+    // * or Ctrl+F: what's typed next narrows the list, and the filter shows in the status bar.
+    internal void StartFilter()
+    {
+        if (_filter == null) SetFilter("");
+        FocusList();
+    }
+
+    internal void FocusPath()
+    {
+        PathBox.Focus();
+        PathBox.SelectAll();
+    }
+
+    internal string FilterText
+    {
+        get => _filter ?? "";
+        set => SetFilter(value.Length > 0 ? value : null);
+    }
+
+    private void SetFilter(string? filter)
+    {
+        _filter = filter;
+        if (_loaded) Rebuild(Current?.Name, SelectedEntries.Select(s => s.Name).ToList());
+    }
+
+    // False when it couldn't go there; the panel then stays where it was and says why.
+    internal async Task<bool> Navigate(Location target, string? select = null, bool record = true, IReadOnlyCollection<string>? keepSelected = null)
+    {
+        _navigations++;
+        _loading?.Cancel();
+        var loading = new CancellationTokenSource();
+        _loading = loading;
+        var token = loading.Token;
+        List<FileEntry> entries;
+        ArchiveIndex? archive = null;
+        try
+        {
+            switch (target.Kind)
+            {
+                case LocationKind.Computer:
+                    entries = await Task.Run(FolderListing.Drives, token);
+                    break;
+                case LocationKind.Folder:
+                    entries = await Task.Run(() => FolderListing.List(target.Path, token), token);
+                    break;
+                case LocationKind.Device:
+                    entries = await Task.Run(() => Devices.Folder(target.Path), token);
+                    break;
+                default:
+                    archive = Host == null ? null : await Host.ReadArchive(target.ArchivePath!);
+                    if (archive == null) return false;
+                    // A folder that isn't in the archive (typed by hand, or gone since) opens the archive's top.
+                    if (!archive.HasFolder(target.Inner)) target = Location.InArchive(target.ArchivePath!);
+                    entries = archive.List(target.Inner);
+                    break;
+            }
+        }
+        catch (OperationCanceledException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            if (loading == _loading) Host?.ShowNotice($"Can't open {target.Display}: {e.Message}");
+            return false;
+        }
+        if (loading != _loading) return false;
+
+        var moved = Location != target;
+        if (record && moved && _loaded)
+        {
+            _back.Add(Location);
+            if (_back.Count > HistoryLimit) _back.RemoveAt(0);
+            _forward.Clear();
+        }
+        _loaded = true;
+        Location = target;
+        _entries = entries;
+        Archive = archive;
+        if (moved && (Host?.Settings.Display ?? new()).ClearFilterOnFolderChange) _filter = null;
+        if (moved)
+        {
+            _measuring?.Cancel();
+            _measured.Clear();
+        }
+        PathBox.Text = target.Display;
+        Watch();
+        Rebuild(select, keepSelected);
+        UpdateNavigationButtons();
+        UpdateFavorite();
+        UpdateDrive();
+        if (moved) UpdateTabs();
+        if (moved) Host?.FolderOpened(this);
+        return true;
+    }
+
+    // Same place, fresh listing, same selection.
+    internal Task Refresh()
+    {
+        var selected = SelectedEntries.Select(e => e.Name).ToList();
+        return Navigate(Location, Current?.Name, record: false, keepSelected: selected);
+    }
+
+    internal async Task GoUp()
+    {
+        if (Location.Up() is not { } up) return;
+        // An archive that can't be listed any more still lets its parent open.
+        if (!await Navigate(up.Location, up.Select) && up.Location.Kind == LocationKind.Archive)
+            await Navigate(Location.Folder(Path.GetDirectoryName(up.Location.ArchivePath!)!), Path.GetFileName(up.Location.ArchivePath));
+    }
+
+    // The top of the drive (or share, or device) this panel is on. Null on the drive list, or already there.
+    internal Location? Root()
+    {
+        var root = Location.Kind switch
+        {
+            LocationKind.Device => Location.DeviceRoot,
+            _ when Location.DiskFolder is { } folder && Path.GetPathRoot(folder) is { Length: > 0 } top => Location.Folder(top),
+            _ => null
+        };
+        return root == Location ? null : root;
+    }
+
+    internal async Task GoRoot()
+    {
+        if (Root() is { } root) await Navigate(root);
+    }
+
+    internal bool CanGoBack => _back.Count > 0;
+    internal bool CanGoForward => _forward.Count > 0;
+
+    internal async Task GoBack()
+    {
+        if (_back.Count == 0) return;
+        var target = _back[^1];
+        _back.RemoveAt(_back.Count - 1);
+        var from = Location;
+        if (await Navigate(target, record: false)) _forward.Add(from);
+        UpdateNavigationButtons();
+    }
+
+    internal async Task GoForward()
+    {
+        if (_forward.Count == 0) return;
+        var target = _forward[^1];
+        _forward.RemoveAt(_forward.Count - 1);
+        var from = Location;
+        if (await Navigate(target, record: false)) _back.Add(from);
+        UpdateNavigationButtons();
+    }
+
+    // Enter on a row: into a folder or archive, or the file opens in its own app.
+    internal async Task OpenCurrent(bool withWindows = false)
+    {
+        if (List.SelectedItem is not FileRow row || Host == null) return;
+        var entry = row.Entry;
+        if (Location.Kind == LocationKind.Archive)
+        {
+            if (entry.IsFolder) await Navigate(Location.InArchive(Location.ArchivePath!, entry.Key!));
+            else await Host.OpenArchiveEntry(this, entry);
+            return;
+        }
+        // Phones and watches: their folders are browsed through the shell, their files open from a copy.
+        if (Location.Kind == LocationKind.Device || entry.IsDrive && Devices.IsDevicePath(entry.Path))
+        {
+            if (entry.IsFolder) await Navigate(Location.OnDevice(entry.Path, entry.Name, Location));
+            else await Host.OpenDeviceFile(entry);
+            return;
+        }
+        if (entry.IsFolder) await Navigate(Location.Folder(entry.Path));
+        else if (!withWindows && (Host.Settings.Archives ?? new()).OpenAsFolders && ArchiveFormats.IsArchive(entry.Path))
+            await Navigate(Location.InArchive(entry.Path));
+        else Host.ShellOpen(entry.Path);
+    }
+
+    internal void SelectAll() => List.SelectAll();
+
+    internal void Select(string name)
+    {
+        if (List.ItemsSource is not IList<FileRow> rows) return;
+        if (rows.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)) is not { } row) return;
+        List.SelectedItem = row;
+        List.ScrollIntoView(row, null);
+    }
+
+    // Rebuilds the rows from the last listing: hidden files, filter and sort.
+    internal void Rebuild(string? select = null, IReadOnlyCollection<string>? keepSelected = null)
+    {
+        var display = Host?.Settings.Display ?? new();
+        var filter = new NameFilter(FilterText);
+        var onDisk = Location.Kind == LocationKind.Folder;
+        var shown = _entries.Where(e => !onDisk || ((display.ShowHidden || !e.IsHidden) && (display.ShowSystem || !(e.IsHidden && e.IsSystem))))
+            .ToList();
+        var matching = shown.Where(e => filter.Matches(e.Name)).ToList();
+        matching.Sort(Compare(display.FoldersFirst));
+        var rows = new List<FileRow>(matching.Count);
+        rows.AddRange(matching.Select(e => new FileRow(e, display.ExactSizes, display.ShowIcons, folderSize: Measured(e))));
+        List.ItemsSource = rows;
+
+        if (keepSelected is { Count: > 0 })
+            foreach (var row in rows.Where(r => keepSelected.Contains(r.Name, StringComparer.OrdinalIgnoreCase))) List.SelectedItems.Add(row);
+        var focus = select != null ? rows.FirstOrDefault(r => string.Equals(r.Name, select, StringComparison.OrdinalIgnoreCase)) : null;
+        focus ??= List.SelectedItems.OfType<FileRow>().FirstOrDefault() ?? rows.FirstOrDefault();
+        if (focus != null)
+        {
+            if (!List.SelectedItems.Contains(focus)) List.SelectedItem = focus;
+            List.ScrollIntoView(focus, null);
+        }
+
+        FilterChip.IsVisible = _filter != null;
+        FilterLabel.Text = _filter is { Length: > 0 } ? $"Filter: {_filter}▏" : "Filter: type to narrow the list▏";
+        FilterCount.Text = $"{matching.Count} of {shown.Count}";
+        EmptyText.IsVisible = matching.Count == 0;
+        EmptyText.Text = shown.Count > 0 ? "Nothing here matches the filter." : Location.Kind == LocationKind.Archive ? "This archive is empty." : "This folder is empty.";
+        UpdateStatus();
+    }
+
+    private Comparison<FileEntry> Compare(bool foldersFirst) => (a, b) =>
+    {
+        // Folders stay on top whichever way the list is sorted.
+        if (foldersFirst && a.IsFolder != b.IsFolder) return a.IsFolder ? -1 : 1;
+        var result = Sort switch
+        {
+            SortColumn.Size => Nullable.Compare(a.IsFolder ? Measured(a) : a.Size, b.IsFolder ? Measured(b) : b.Size),
+            SortColumn.Type => string.Compare(a.IsFolder ? "" : a.Extension, b.IsFolder ? "" : b.Extension, StringComparison.OrdinalIgnoreCase),
+            SortColumn.Modified => Nullable.Compare(a.Modified, b.Modified),
+            _ => 0
+        };
+        if (result == 0) result = NaturalComparer.Instance.Compare(a.Name, b.Name);
+        return Descending ? -result : result;
+    };
+
+    private long? Measured(FileEntry entry) => entry.IsFolder && _measured.TryGetValue(entry.Path, out var size) ? size : null;
+
+    // Works out folder sizes and shows them in the Size column
+    // until the panel goes somewhere else. Runs in the background; leaving the folder stops it.
+    // All measures every folder here; otherwise the picked folders, or every folder when none is picked.
+    internal async Task CalculateSizes(bool all = false)
+    {
+        if (Location.Kind != LocationKind.Folder)
+        {
+            Host?.ShowNotice("Sizes can only be worked out for folders on disk.");
+            return;
+        }
+        var (folders, _) = FoldersToMeasure(all);
+        if (folders.Count == 0) return;
+        _measuring?.Cancel();
+        var measuring = new CancellationTokenSource();
+        _measuring = measuring;
+        var rows = ((IEnumerable<FileRow>?)List.ItemsSource ?? []).ToDictionary(r => r.Entry.Path, StringComparer.OrdinalIgnoreCase);
+
+        // A spinner and a running total, on the folder being measured and in the status bar, ten times a second.
+        long done = 0, counted = 0;
+        var index = 0;
+        var frame = 0;
+        FileRow? working = null;
+        void Tick(object? sender, EventArgs e)
+        {
+            if (measuring.IsCancellationRequested) return;
+            var spin = Spinner[frame++ % Spinner.Length];
+            var sofar = Interlocked.Read(ref counted);
+            if (working != null) working.Working = $"{spin} {SizeText.Short(sofar)}";
+            var of = folders.Count > 1 ? $"  ·  {index + 1} of {folders.Count}" : "";
+            StatusText.Text = $"{spin} Sizing {folders[index].Name}{of}  ·  {SizeText.Short(done + sofar)} so far  ·  Esc stops";
+        }
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += Tick;
+        timer.Start();
+        try
+        {
+            for (index = 0; index < folders.Count; index++)
+            {
+                if (measuring.IsCancellationRequested) return;
+                var path = folders[index].Path;
+                Interlocked.Exchange(ref counted, 0);
+                working = rows.GetValueOrDefault(path);
+                Tick(null, EventArgs.Empty);
+                // No token for Task.Run itself: a cancelled start would throw, and Measure already stops when asked.
+                var size = await Task.Run(() => FolderSize.Measure(path, measuring.Token, total => Interlocked.Exchange(ref counted, total)));
+                if (working != null) working.Working = null;
+                if (size is not { } bytes || measuring.IsCancellationRequested) return;
+                done += bytes;
+                _measured[path] = bytes;
+                if (working != null) working.FolderSize = bytes;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Host?.ShowNotice($"Can't work out every size: {e.Message}"); }
+        finally
+        {
+            timer.Stop();
+            if (working != null) working.Working = null;
+            if (_measuring == measuring) _measuring = null;
+            UpdateStatus();
+        }
+        if (Sort == SortColumn.Size) Rebuild(Current?.Name, SelectedEntries.Select(e => e.Name).ToList());
+    }
+
+    private static readonly string[] Spinner = ["◐", "◓", "◑", "◒"];
+
+    internal (List<FileEntry> Folders, bool All) FoldersToMeasure(bool all = false)
+    {
+        var picked = all ? [] : SelectedEntries.Where(e => e.IsFolder).ToList();
+        return picked.Count > 0 ? (picked, false) : (_entries.Where(e => e.IsFolder).ToList(), true);
+    }
+
+    // Esc while sizes are being worked out stops it; what's done so far stays.
+    internal bool StopMeasuring()
+    {
+        if (_measuring is not { } measuring) return false;
+        measuring.Cancel();
+        return true;
+    }
+
+    private void UpdateStatus()
+    {
+        var folders = _entries.Count(e => e.IsFolder);
+        var files = _entries.Count - folders;
+        var selected = SelectedEntries;
+        static string Plural(int n, string one) => n == 1 ? $"1 {one}" : $"{n} {one}s";
+        var text = Location.Kind == LocationKind.Computer ? Plural(_entries.Count, "drive") : $"{Plural(folders, "folder")}, {Plural(files, "file")}";
+        if (selected.Count > 1 || selected.Count == 1 && !selected[0].IsFolder)
+        {
+            var bytes = selected.Sum(e => (e.IsFolder ? Measured(e) : e.Size) ?? 0);
+            text += $"  ·  {selected.Count} selected" + (bytes > 0 ? $" ({SizeText.Short(bytes)})" : "");
+        }
+        if (Location.Kind == LocationKind.Archive && Archive != null)
+            text += $"  ·  in {Path.GetFileName(Archive.ArchivePath)}" + (Archive.HasEncrypted ? ", password protected" : "");
+        else if (Location.Kind == LocationKind.Folder && FreeSpace(Location.Path) is { } free)
+            text += $"  ·  {SizeText.Short(free)} free";
+        StatusText.Text = text;
+    }
+
+    private static long? FreeSpace(string path)
+    {
+        try { return Path.GetPathRoot(path) is { Length: > 0 } root && !root.StartsWith(@"\\") ? new DriveInfo(root).AvailableFreeSpace : null; }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { return null; }
+    }
+
+    private void UpdateHeaders()
+    {
+        // Columns are found by their sort name: the person may have dragged them into another order.
+        foreach (var column in List.Columns)
+        {
+            var label = column.SortMemberPath;
+            column.Header = label == Sort.ToString() ? label + (Descending ? "  ▼" : "  ▲") : label;
+        }
+    }
+
+    private void UpdateNavigationButtons()
+    {
+        if (_backButton != null) _backButton.IsEnabled = _back.Count > 0;
+        if (_forwardButton != null) _forwardButton.IsEnabled = _forward.Count > 0;
+        if (_upButton != null) _upButton.IsEnabled = Location.Up() != null;
+        if (_rootButton != null) _rootButton.IsEnabled = Root() != null;
+    }
+
+    // A filled star when this folder is a favorite.
+    internal void UpdateFavorite()
+    {
+        if (_favoriteIcon == null) return;
+        var favorite = Location.Kind != LocationKind.Computer && Host?.Settings.IsFavorite(Location.Path) == true;
+        _favoriteIcon.Fill = favorite ? _favoriteIcon.Stroke : null;
+    }
+
+    // The drive button shows which drive this is.
+    private void UpdateDrive()
+    {
+        if (_driveText == null) return;
+        var root = Path.GetPathRoot(Location.DiskFolder ?? "") ?? "";
+        var device = Location.DeviceRoot?.Name;
+        _driveText.Text = device != null ? ShortName(device) : root.StartsWith(@"\\") ? "Network" : root.TrimEnd('\\');
+        ToolTip.SetTip(_driveText, device);
+        _driveText.IsVisible = _driveText.Text.Length > 0;
+    }
+
+    // Drive-letter size: the initials of the name before any " - " or " (", at most four.
+    // "fenix 8 Pro - 51mm" → "F8P". A one-word name keeps its first three letters: "Pixel" → "Pix".
+    internal static string ShortName(string name)
+    {
+        var cut = name.IndexOfAny(['(', '-']) is var at and > 0 && name[at - 1] == ' ' ? name[..at] : name;
+        var words = cut.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return "";
+        if (words.Length == 1) return words[0].Length <= 3 ? words[0] : words[0][..3];
+        return new string(words.Take(4).Select(w => char.ToUpperInvariant(w[0])).ToArray());
+    }
+
+    // Rebuilt from settings, so the buttons can be chosen and put in any order around the folder box.
+    internal void BuildToolbar()
+    {
+        foreach (var child in Toolbar.Children.Where(c => c != PathBox).ToList()) Toolbar.Children.Remove(child);
+        Toolbar.ColumnDefinitions.Clear();
+        _backButton = _forwardButton = _upButton = _rootButton = null;
+        _favoriteIcon = null;
+        _driveText = null;
+        var commands = Host?.Settings.Commands;
+        foreach (var key in ToolbarItems.Parse(Host?.Settings.Display?.Toolbar, commands))
+        {
+            var column = Toolbar.ColumnDefinitions.Count;
+            Toolbar.ColumnDefinitions.Add(new ColumnDefinition(key == ToolbarItems.Path ? GridLength.Star : GridLength.Auto));
+            Control control = key == ToolbarItems.Path ? PathBox : MainWindow.FindCommand(key) is { } builtIn ? ToolButton(builtIn) : CommandButton(CustomCommands.Find(key, commands)!);
+            Grid.SetColumn(control, column);
+            if (control != PathBox) Toolbar.Children.Add(control);
+        }
+        UpdateNavigationButtons();
+        UpdateFavorite();
+        UpdateDrive();
+    }
+
+    private Button ToolButton(AppCommand item)
+    {
+        var icon = new Shape { Width = 18, Height = 18, Stretch = Stretch.Uniform, StrokeThickness = 1.5, StrokeJoin = PenLineJoin.Round, Data = Geometry.Parse(item.Icon) };
+        var button = new Button { Classes = { "quiet" }, Height = 30, MinWidth = 30, Padding = new Thickness(5) };
+        Control content = icon;
+        icon[!Shape.StrokeProperty] = button[!Button.ForegroundProperty];
+        ToolTip.SetTip(button, ToolbarItems.Tip(item.Key));
+        AutomationProperties.SetName(button, ToolbarItems.Label(item.Key));
+        switch (item.Key)
+        {
+            case "Back": _backButton = button; break;
+            case "Forward": _forwardButton = button; break;
+            case "Up": _upButton = button; break;
+            case "Root": _rootButton = button; break;
+            case "Favorites": _favoriteIcon = icon; break;
+            case "Drives":
+                _driveText = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+                content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Children = { icon, _driveText } };
+                button.Padding = new Thickness(5, 5, 8, 5);
+                break;
+        }
+        button.Content = content;
+        button.Click += async (_, _) =>
+        {
+            if (Host != null) await Host.Run(() => ToolClicked(item, button));
+        };
+        return button;
+    }
+
+    // The program's own icon, with the label beside it when there is one. No icon and no label shows the name.
+    private Button CommandButton(CustomCommand command)
+    {
+        var button = new Button { Classes = { "quiet" }, Height = 30, MinWidth = 30, Padding = new Thickness(5), Tag = command };
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        if (CustomCommands.Icon(command) is { } icon) content.Children.Add(new Image { Source = icon, Width = 16, Height = 16 });
+        var text = command.Label is { Length: > 0 } label ? label : content.Children.Count == 0 ? command.Name : null;
+        if (text != null)
+        {
+            content.Children.Add(new TextBlock { Text = text, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+            button.Padding = new Thickness(5, 5, 8, 5);
+        }
+        button.Content = content;
+        ToolTip.SetTip(button, command.Description is { Length: > 0 } about ? $"{command.Name}: {about}" : command.Name);
+        AutomationProperties.SetName(button, command.Name);
+        button.Click += (_, _) => Host?.RunCommand(command, this);
+        return button;
+    }
+
+    // The drives and favorites buttons drop down a list; the rest do what they do anywhere, on this panel.
+    private async Task ToolClicked(AppCommand item, Button button)
+    {
+        switch (item.Key)
+        {
+            case "Drives": await ShowDrives(button); break;
+            case "Favorites": ShowFavorites(button); break;
+            default:
+                Host!.SetActive(this);
+                await item.Run(Host, this);
+                break;
+        }
+    }
+
+    private async Task OpenFolder(string path)
+    {
+        if (Location.Parse(path) is not { } target) { Host?.ShowNotice($"{path} isn't there any more."); return; }
+        if (await Navigate(target)) FocusList();
+    }
+
+    // A folder in a menu: its name, with the whole path quieter beside it.
+    private static StackPanel FolderHeader(string path)
+    {
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 10, Children =
+            {
+                new TextBlock { Text = string.IsNullOrEmpty(name) ? path : name },
+                new TextBlock { Text = path, Opacity = 0.55, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }
+            }
+        };
+    }
+
+    // Marks the one that is open now. Target is for places a path can't find again, such as devices.
+    private MenuItem FolderItem(object header, string path, bool current, Location? target = null)
+    {
+        var item = new MenuItem { Header = header };
+        if (current)
+        {
+            item.ToggleType = MenuItemToggleType.Radio;
+            item.IsChecked = true;
+        }
+        item.Click += async (_, _) =>
+        {
+            if (Host == null) return;
+            await Host.Run(async () =>
+            {
+                if (target == null) await OpenFolder(path);
+                else if (await Navigate(target)) FocusList();
+            });
+        };
+        return item;
+    }
+
+    // Read fresh each time, so a drive plugged in a moment ago is there.
+    private async Task ShowDrives(Control anchor)
+    {
+        var drives = await Task.Run(FolderListing.Drives);
+        var current = Path.GetPathRoot(Location.DiskFolder ?? "") ?? "";
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var drive in drives)
+        {
+            var header = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 10, Children =
+                {
+                    new TextBlock { Text = drive.Name },
+                    new TextBlock { Text = drive.Note, Opacity = 0.55, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }
+                }
+            };
+            if (Devices.IsDevicePath(drive.Path))
+                menu.Items.Add(FolderItem(header, drive.Path, Location.DeviceRoot?.Path == drive.Path, Location.OnDevice(drive.Path, drive.Name, Location.Computer)));
+            else menu.Items.Add(FolderItem(header, drive.Path, PathRules.AreEqual(drive.Path, current)));
+        }
+        menu.Items.Add(new Separator());
+        var all = new MenuItem { Header = "All drives" };
+        all.Click += async (_, _) =>
+        {
+            if (await Navigate(Location.Computer)) FocusList();
+        };
+        menu.Items.Add(all);
+        menu.ShowAt(anchor);
+    }
+
+    private void ShowFavorites(Control anchor)
+    {
+        if (Host is not { } host) return;
+        // Folders on devices can't be found again by path next time, so they can't be favorites.
+        var here = Location.Kind is not (LocationKind.Computer or LocationKind.Device);
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        var toggle = new MenuItem
+        {
+            Header = here && host.Settings.IsFavorite(Location.Path) ? "Remove this folder from favorites" : "Add this folder to favorites",
+            InputGesture = new KeyGesture(Key.D, KeyModifiers.Control), IsEnabled = here
+        };
+        toggle.Click += (_, _) => host.ToggleFavorite(this);
+        menu.Items.Add(toggle);
+        var favorites = host.Settings.Favorites ?? [];
+        if (favorites.Length > 0) menu.Items.Add(new Separator());
+        foreach (var path in favorites) menu.Items.Add(FolderItem(FolderHeader(path), path, here && PathRules.AreEqual(path, Location.Path)));
+        menu.Items.Add(new Separator());
+        var edit = new MenuItem { Header = "Edit favorites…" };
+        edit.Click += async (_, _) => await host.Run(host.EditFavorites);
+        menu.Items.Add(edit);
+        menu.ShowAt(anchor);
+    }
+
+    // The path box's dropdown: the last folders opened, newest first.
+    private void ShowRecent()
+    {
+        var recent = Host?.Settings.RecentFolders ?? [];
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var path in recent)
+            menu.Items.Add(FolderItem(FolderHeader(path), path, Location.Kind == LocationKind.Folder && PathRules.AreEqual(path, Location.Path)));
+        if (recent.Length == 0) menu.Items.Add(new MenuItem { Header = "No recent folders yet", IsEnabled = false });
+        menu.ShowAt(PathBox);
+    }
+
+    private void Toolbar_ContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (Host is not { } host) return;
+        e.Handled = true;
+        var menu = new ContextMenu();
+        if ((e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true)?.Tag is CustomCommand command)
+        {
+            var edit = new MenuItem { Header = $"Edit {command.Name}…" };
+            edit.Click += async (_, _) => await host.Run(() => host.OpenSettings(SettingsDialog.CommandsTab, command.Id));
+            menu.Items.Add(edit);
+        }
+        var customize = new MenuItem { Header = "Customize the toolbar…" };
+        customize.Click += async (_, _) => await host.Run(() => host.Customize(menu: false));
+        menu.Items.Add(customize);
+        menu.Open(Toolbar);
+    }
+
+    // A folder on disk refreshes itself when something in it changes, a moment after the changes stop.
+    private void Watch()
+    {
+        _watcher?.Dispose();
+        _watcher = null;
+        if (Location.Kind != LocationKind.Folder || !(Host?.Settings.Display ?? new()).AutoRefresh) return;
+        try
+        {
+            _watcher = new FileSystemWatcher(Location.Path)
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.Attributes,
+                IncludeSubdirectories = false
+            };
+            FileSystemEventHandler changed = (_, _) => Dispatcher.UIThread.Post(() => { _refreshSoon.Stop(); _refreshSoon.Start(); });
+            _watcher.Changed += changed;
+            _watcher.Created += changed;
+            _watcher.Deleted += changed;
+            _watcher.Renamed += (s, e) => changed(s, e);
+            _watcher.EnableRaisingEvents = true;
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            // Some network folders can't be watched; Ctrl+R still refreshes them.
+            _watcher?.Dispose();
+            _watcher = null;
+        }
+    }
+
+    internal void ResetWatcher() => Watch();
+
+    private void Recent_Click(object? sender, RoutedEventArgs e) => ShowRecent();
+    private void ClearFilter_Click(object? sender, RoutedEventArgs e) => SetFilter(null);
+
+    private async void PathBox_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt)
+        {
+            e.Handled = true;
+            ShowRecent();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            PathBox.Text = Location.Display;
+            FocusList();
+        }
+        else if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            var text = (PathBox.Text ?? "").Trim();
+            if (text.StartsWith('~')) text = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + text[1..];
+            if (Location.Parse(text) is { } target)
+            {
+                if (await Navigate(target)) FocusList();
+            }
+            else Host?.ShowNotice($"Can't find {text}.");
+        }
+    }
+
+    private void PathBox_LostFocus(object? sender, RoutedEventArgs e) => PathBox.Text = Location.Display;
+
+    private void List_Sorting(object? sender, DataGridColumnEventArgs e)
+    {
+        e.Handled = true;
+        var column = e.Column.SortMemberPath switch { "Size" => SortColumn.Size, "Type" => SortColumn.Type, "Modified" => SortColumn.Modified, _ => SortColumn.Name };
+        Descending = column == Sort && !Descending;
+        Sort = column;
+        UpdateHeaders();
+        Rebuild(Current?.Name, SelectedEntries.Select(s => s.Name).ToList());
+        Host?.SavePanels();
+    }
+
+    private async void List_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if ((e.Source as Visual)?.FindAncestorOfType<DataGridRow>(includeSelf: true) == null) return;
+        await OpenCurrent();
+    }
+
+    private async void List_KeyDown(object? sender, KeyEventArgs e)
+    {
+        // While filtering, Backspace takes back a letter and Esc drops the filter.
+        if (_filter != null && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Escape or Key.Back)
+        {
+            e.Handled = true;
+            SetFilter(e.Key == Key.Escape || _filter.Length == 0 ? null : _filter[..^1]);
+            return;
+        }
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && StopMeasuring())
+        {
+            e.Handled = true;
+            return;
+        }
+        switch (e.Key, e.KeyModifiers)
+        {
+            case (Key.Enter, KeyModifiers.None):
+                e.Handled = true;
+                await OpenCurrent();
+                break;
+            case (Key.Enter, KeyModifiers.Shift):
+                e.Handled = true;
+                await OpenCurrent(withWindows: true);
+                break;
+            case (Key.Back, KeyModifiers.None):
+                e.Handled = true;
+                await GoUp();
+                break;
+            // Insert marks the row and moves on, the way two-panel file managers always have.
+            case (Key.Insert, KeyModifiers.None) when List.SelectedItem is FileRow row:
+                e.Handled = true;
+                ToggleAndMoveDown(row);
+                break;
+        }
+    }
+
+    private void ToggleAndMoveDown(FileRow row)
+    {
+        if (List.ItemsSource is not IList<FileRow> rows) return;
+        var marked = List.SelectedItems.OfType<FileRow>().ToList();
+        if (marked.Contains(row)) marked.Remove(row);
+        else marked.Add(row);
+        var next = rows[Math.Min(rows.IndexOf(row) + 1, rows.Count - 1)];
+        List.SelectedItems.Clear();
+        // The cursor row goes in first so it becomes the current one; it stays marked only if it was.
+        List.SelectedItem = next;
+        if (!marked.Contains(next)) List.SelectedItems.Remove(next);
+        foreach (var r in marked) if (!List.SelectedItems.Contains(r)) List.SelectedItems.Add(r);
+        List.ScrollIntoView(next, null);
+    }
+
+    // Typing a name jumps to it; a pause starts a new search. * starts a filter instead, and then typing goes into it.
+    private void List_TextInput(object? sender, TextInputEventArgs e)
+    {
+        if (string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0])) return;
+        // \ goes to the top of the drive, as in Directory Opus. No name starts with one, so type-ahead loses nothing.
+        if (_filter == null && e.Text == "\\")
+        {
+            e.Handled = true;
+            _ = Host?.Run(GoRoot);
+            return;
+        }
+        // Text can come in more than one letter at a time, from a paste or an input method.
+        if (_filter != null || e.Text.StartsWith('*'))
+        {
+            e.Handled = true;
+            SetFilter(_filter == null ? e.Text[1..] : _filter + e.Text);
+            return;
+        }
+        if (List.ItemsSource is not IList<FileRow> rows) return;
+        e.Handled = true;
+        var now = Environment.TickCount64;
+        _typeAhead = now - _typeAheadAt > 900 ? e.Text : _typeAhead + e.Text;
+        _typeAheadAt = now;
+        var start = List.SelectedItem is FileRow current ? rows.IndexOf(current) : 0;
+        // A repeated single letter steps through the names that start with it.
+        var step = _typeAhead.Length == 1 ? 1 : 0;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[(start + step + i) % rows.Count];
+            if (!row.Name.StartsWith(_typeAhead, StringComparison.CurrentCultureIgnoreCase)) continue;
+            List.SelectedItem = row;
+            List.ScrollIntoView(row, null);
+            return;
+        }
+    }
+
+    private FileRow? RowAt(object? source) => ((source as Visual)?.FindAncestorOfType<DataGridRow>(includeSelf: true))?.DataContext as FileRow;
+
+    private void List_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(List);
+        var row = RowAt(e.Source);
+        _collapseTo = null;
+        _dragPress = null;
+        if (point.Properties.IsRightButtonPressed)
+        {
+            // Right-clicking a row outside the selection picks it, as Explorer does.
+            if (row != null && !List.SelectedItems.Contains(row)) List.SelectedItem = row;
+            return;
+        }
+        if (!point.Properties.IsLeftButtonPressed || row == null || e.ClickCount > 1) return;
+        _dragPress = e;
+        _dragFrom = point.Position;
+        // Pressing inside a multi-selection keeps it, so it can be dragged; a click without a drag picks just this row.
+        if (e.KeyModifiers == KeyModifiers.None && List.SelectedItems.Count > 1 && List.SelectedItems.Contains(row))
+        {
+            _collapseTo = row;
+            e.Handled = true;
+            List.Focus();
+        }
+    }
+
+    private async void List_PointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_dragPress == null || _dragging || !e.GetCurrentPoint(List).Properties.IsLeftButtonPressed) return;
+        var position = e.GetPosition(List);
+        if (Math.Abs(position.X - _dragFrom.X) < 6 && Math.Abs(position.Y - _dragFrom.Y) < 6) return;
+        var press = _dragPress;
+        _dragPress = null;
+        _collapseTo = null;
+        if (Location.Kind != LocationKind.Folder || TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+        var data = new DataTransfer();
+        foreach (var entry in SelectedEntries)
+        {
+            IStorageItem? item = entry.IsFolder ? await storage.TryGetFolderFromPathAsync(entry.Path) : await storage.TryGetFileFromPathAsync(entry.Path);
+            if (item != null) data.Add(DataTransferItem.CreateFile(item));
+        }
+        if (data.Items.Count == 0) return;
+        _dragging = true;
+        try { await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Copy | DragDropEffects.Move); }
+        finally { _dragging = false; }
+    }
+
+    private void List_PointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_collapseTo is { } row) List.SelectedItem = row;
+        _collapseTo = null;
+        _dragPress = null;
+    }
+
+    private void List_ContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        e.Handled = true;
+        // A click that lands on no row is about the folder itself; the keyboard's menu key is about the selection.
+        var blank = RowAt(e.Source) == null && e.TryGetPosition(List, out _);
+        Host?.ShowContextMenu(this, List, blank);
+    }
+
+    // Shift moves, Ctrl copies; otherwise it moves on the same drive and copies to another, like Explorer.
+    private DragDropEffects EffectFor(DragEventArgs e, IReadOnlyList<string> sources, string target)
+    {
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) return DragDropEffects.Move;
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) return DragDropEffects.Copy;
+        var root = Path.GetPathRoot(target);
+        return sources.All(s => string.Equals(Path.GetPathRoot(s), root, StringComparison.OrdinalIgnoreCase)) ? DragDropEffects.Move : DragDropEffects.Copy;
+    }
+
+    // Dropped on a folder row it goes into that folder; anywhere else, into this panel's folder.
+    private string? DropTarget(DragEventArgs e) =>
+        Location.Kind != LocationKind.Folder ? null
+        : RowAt(e.Source) is { IsFolder: true } row ? row.Entry.Path : Location.Path;
+
+    private static List<string> DroppedPaths(DragEventArgs e) =>
+        (e.DataTransfer.TryGetFiles() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
+
+    private void List_DragOver(object? sender, DragEventArgs e) =>
+        e.DragEffects = DropEffect(e, Location, Location.Kind == LocationKind.Folder ? DropTarget(e) : null);
+
+    private async void List_Drop(object? sender, DragEventArgs e) =>
+        await DropOnto(e, Location, Location.Kind == LocationKind.Folder ? DropTarget(e) : null, List);
+
+    // What a drag would do over this place: a folder (the row's, if it's dropped on one), an archive or a device.
+    private DragDropEffects DropEffect(DragEventArgs e, Location place, string? folder)
+    {
+        var sources = DroppedPaths(e);
+        if (sources.Count == 0) return DragDropEffects.None;
+        // Into an archive or onto a device it copies, or moves with Shift; an archive can't go inside itself.
+        if (place.Kind == LocationKind.Device)
+            return e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? DragDropEffects.Move : DragDropEffects.Copy;
+        if (place.Kind == LocationKind.Archive)
+            return sources.Any(s => PathRules.IsSameOrDescendant(place.ArchivePath!, s)) ? DragDropEffects.None
+                : e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? DragDropEffects.Move : DragDropEffects.Copy;
+        return folder == null || sources.Any(s => PathRules.AreEqual(s, folder)) ? DragDropEffects.None : EffectFor(e, sources, folder);
+    }
+
+    private async Task DropOnto(DragEventArgs e, Location place, string? folder, Control anchor)
+    {
+        var sources = DroppedPaths(e);
+        if (sources.Count == 0 || Host == null || DropEffect(e, place, folder) == DragDropEffects.None) return;
+        // Ctrl copies and Shift moves straight away; a plain drop asks. Set before anything is awaited,
+        // which is when the drag source reads it. A drop that asks says "copy", so Explorer never deletes
+        // anything itself: a move is done here.
+        bool? asked = null;
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Shift) && !e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            e.DragEffects = DragDropEffects.Copy;
+            asked = await AskCopyOrMove(anchor, e.GetPosition(anchor), place.Kind == LocationKind.Archive);
+            if (asked == null) return;
+        }
+        if (place.Kind == LocationKind.Device)
+        {
+            var moving = asked ?? e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            if (asked == null) e.DragEffects = moving ? DragDropEffects.Move : DragDropEffects.Copy;
+            await Host.Run(() => Host.SendToDevice(this, sources, moving, place.Path));
+            return;
+        }
+        if (place.Kind == LocationKind.Archive)
+        {
+            var into = asked ?? e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            if (asked == null) e.DragEffects = into ? DragDropEffects.Move : DragDropEffects.Copy;
+            await Host.Run(() => Host.AddToArchive(place, sources, into, confirm: false));
+            return;
+        }
+        var move = asked ?? EffectFor(e, sources, folder!) == DragDropEffects.Move;
+        if (asked == null) e.DragEffects = move ? DragDropEffects.Move : DragDropEffects.Copy;
+        await Host.Transfer(sources, folder!, move, confirm: false);
+    }
+
+    // True to move, false to copy, null when the menu is dismissed.
+    private Task<bool?> AskCopyOrMove(Control anchor, Point at, bool archive)
+    {
+        var answer = new TaskCompletionSource<bool?>();
+        var menu = new ContextMenu
+        {
+            PlacementTarget = anchor,
+            Placement = PlacementMode.AnchorAndGravity,
+            PlacementRect = new Rect(at, new Size(1, 1)),
+            PlacementAnchor = Avalonia.Controls.Primitives.PopupPositioning.PopupAnchor.TopLeft,
+            PlacementGravity = Avalonia.Controls.Primitives.PopupPositioning.PopupGravity.BottomRight,
+        };
+        MenuItem Choice(string header, bool? move)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) => answer.TrySetResult(move);
+            return item;
+        }
+        menu.Items.Add(Choice(archive ? "Add to the archive" : "Copy here", false));
+        menu.Items.Add(Choice(archive ? "Move into the archive" : "Move here", true));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Choice("Cancel", null));
+        // Closed comes before a click's handler runs, so the answer waits a turn before giving up.
+        menu.Closed += (_, _) => Dispatcher.UIThread.Post(() => answer.TrySetResult(null));
+        DropMenu = menu;
+        menu.Open(anchor);
+        return answer.Task;
+    }
+
+    // The menu a plain drop opens, for tests.
+    internal ContextMenu? DropMenu { get; private set; }
+}

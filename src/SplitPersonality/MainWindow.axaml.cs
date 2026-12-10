@@ -1,0 +1,599 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
+using Avalonia.Threading;
+using SplitPersonality.Core;
+using Location = SplitPersonality.Core.Location;
+
+namespace SplitPersonality;
+
+public partial class MainWindow : Window
+{
+    internal AppSettings Settings => _settings;
+    private AppSettings _settings;
+    private readonly string? _settingsPath;
+    private readonly ThemeCatalog _themes;
+    private FilePanel _active;
+    private PixelPoint? _normalPosition;
+    private Size _normalSize;
+    private bool _closed, _inDialog, _closeConfirmed;
+    private readonly (string? Left, string? Right) _startPaths;
+    // Drive letters as last seen, so a USB stick or card plugged in (or pulled out) shows up by itself.
+    private string[] _drives = Environment.GetLogicalDrives();
+    private readonly DispatcherTimer _driveCheck = new() { Interval = TimeSpan.FromSeconds(2) };
+
+    public MainWindow() : this(null, null) { }
+
+    // Tests pass their own folders and settings file.
+    internal MainWindow(string? left, string? right, string? settingsPath = null)
+    {
+        _settingsPath = settingsPath;
+        _settings = AppSettings.Read(settingsPath);
+        _themes = new ThemeCatalog(settingsPath);
+        _startPaths = (left, right);
+        string? themeError = null;
+        try { _themes.Reload(); }
+        catch (Exception error) { themeError = "Could not load themes; using defaults. " + error.Message; }
+        InitializeComponent();
+        InitializeUpdates();
+        LeftPanel.Host = this;
+        RightPanel.Host = this;
+        LeftPanel.SetSort(_settings.Left?.Sort ?? SortColumn.Name, _settings.Left?.Descending ?? false);
+        RightPanel.SetSort(_settings.Right?.Sort ?? SortColumn.Name, _settings.Right?.Descending ?? false);
+        _active = _settings.RightActive ? RightPanel : LeftPanel;
+        _active.IsActive = true;
+        RestoreWindowBounds();
+        ApplyDisplaySettings();
+        Opened += async (_, _) =>
+        {
+            AppThemes.ApplyTitleBar(this, _themes.Resolve(_settings));
+            if (WindowState == WindowState.Normal)
+            {
+                _normalPosition = Position;
+                _normalSize = ClientSize;
+            }
+            if (themeError != null) ShowNotice(themeError);
+            await OpenStartFolders();
+            _driveCheck.Start();
+        };
+        _driveCheck.Tick += async (_, _) => await DrivesChanged();
+        PositionChanged += (_, _) =>
+        {
+            if (IsVisible && WindowState == WindowState.Normal) _normalPosition = Position;
+        };
+        SizeChanged += (_, e) =>
+        {
+            if (IsVisible && WindowState == WindowState.Normal) _normalSize = e.NewSize;
+        };
+        Closing += (_, e) =>
+        {
+            // Copies still running would stop halfway, so closing asks first.
+            if (!_closeConfirmed && _jobs.Count > 0)
+            {
+                e.Cancel = true;
+                Dispatcher.UIThread.Post(async () =>
+                {
+                    if (!await Confirm("Stop and close?", $"{_jobs.Count} job(s) still running. Closing cancels them; files already done stay done.", "Stop and close")) return;
+                    foreach (var job in _jobs.ToList()) job.Cancel();
+                    _closeConfirmed = true;
+                    Close();
+                });
+                return;
+            }
+            SaveWindowBounds();
+            SavePanels();
+        };
+        Closed += (_, _) => { _closed = true; _driveCheck.Stop(); CleanOpenedCopies(); };
+        AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
+        ApplyTheme();
+    }
+
+    // Command line or tests first, then the start folders from settings, then where each panel was last time.
+    private async Task OpenStartFolders()
+    {
+        var startup = _settings.Startup ?? new();
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        async Task Open(FilePanel panel, string? given, string? fixedFolder, PanelState? last)
+        {
+            foreach (var candidate in new[] { given, startup.RememberFolders ? last?.Path : fixedFolder, home })
+                if (!string.IsNullOrWhiteSpace(candidate) && Location.Parse(candidate) is { } location && await panel.Navigate(location, record: false))
+                    return;
+            await panel.Navigate(Location.Computer, record: false);
+        }
+        if (startup.RememberFolders && _settings.Left is { Tabs.Length: > 1 } left) LeftPanel.RestoreTabs(left.Tabs!, left.ActiveTab);
+        if (startup.RememberFolders && _settings.Right is { Tabs.Length: > 1 } right) RightPanel.RestoreTabs(right.Tabs!, right.ActiveTab);
+        await Open(LeftPanel, _startPaths.Left, startup.LeftFolder, _settings.Left);
+        await Open(RightPanel, _startPaths.Right, startup.RightFolder, _settings.Right);
+        _active.FocusList();
+    }
+
+    internal void SetActive(FilePanel panel)
+    {
+        if (_active == panel) return;
+        _active.IsActive = false;
+        _active = panel;
+        panel.IsActive = true;
+    }
+
+    internal FilePanel Active => _active;
+
+    // The bar between the panels, when tabs go there and either panel has more than one.
+    internal void UpdateSharedTabs()
+    {
+        SharedTabs.Child = null;
+        SharedTabs.IsVisible = false;
+        if ((_settings.Display?.Tabs ?? TabPlacement.Top) != TabPlacement.Center) return;
+        var strips = new[] { LeftPanel.TabStrip(upright: true), RightPanel.TabStrip(upright: true) }.OfType<StackPanel>().ToList();
+        if (strips.Count == 0) return;
+        var bar = new StackPanel { Spacing = 8 };
+        foreach (var strip in strips)
+        {
+            if (bar.Children.Count > 0)
+            {
+                var line = new Border { Height = 1, Margin = new Thickness(4, 0) };
+                line.Bind(Border.BackgroundProperty, new DynamicResourceExtension("AppLineBrush"));
+                bar.Children.Add(line);
+            }
+            bar.Children.Add(strip);
+        }
+        SharedTabs.Child = new ScrollViewer
+        {
+            Content = bar,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+        };
+        SharedTabs.IsVisible = true;
+    }
+    internal FilePanel Other(FilePanel panel) => panel == LeftPanel ? RightPanel : LeftPanel;
+
+    internal void FolderOpened(FilePanel panel)
+    {
+        if (panel.Location.Kind == LocationKind.Folder) Remember(s => s.RememberFolder(panel.Location.Path));
+    }
+
+    internal void ToggleFavorite(FilePanel panel)
+    {
+        // A device folder can't be found again by its path in a later session.
+        if (panel.Location.Kind is LocationKind.Computer or LocationKind.Device) return;
+        var path = panel.Location.Path;
+        var adding = !_settings.IsFavorite(path);
+        Remember(s => s.ToggleFavorite(path));
+        LeftPanel.UpdateFavorite();
+        RightPanel.UpdateFavorite();
+        StatusText.Text = adding ? $"Added {Path.GetFileName(path)} to favorites" : $"Removed {Path.GetFileName(path)} from favorites";
+    }
+
+    // The toolbar's buttons or the menu's items, in their own window; saved straight away.
+    internal async Task Customize(bool menu)
+    {
+        var display = _settings.Display ?? new();
+        var keys = menu ? MenuItems.Parse(display.Menu, _settings.Commands) : ToolbarItems.Parse(display.Toolbar, _settings.Commands);
+        if (await ShowOwnedDialogAsync<string[]?>(new CustomizeDialog(menu, keys, _settings.Commands ?? [])) is not { } chosen) return;
+        // Null for the standard layout, so a better standard in a later version reaches everyone who never changed it.
+        var saved = chosen.SequenceEqual(menu ? MenuItems.DefaultKeys : ToolbarItems.DefaultKeys) ? null : chosen;
+        Remember(s => s with { Display = menu ? (s.Display ?? new()) with { Menu = saved } : (s.Display ?? new()) with { Toolbar = saved } });
+        if (!menu) foreach (var panel in new[] { LeftPanel, RightPanel }) panel.BuildToolbar();
+        StatusText.Text = menu ? "Menu saved" : "Toolbar saved";
+    }
+
+    internal async Task EditFavorites()
+    {
+        var favorites = await ShowOwnedDialogAsync<string[]?>(new FavoritesDialog(_settings.Favorites ?? []));
+        if (favorites == null) return;
+        Remember(s => s with { Favorites = favorites });
+        LeftPanel.UpdateFavorite();
+        RightPanel.UpdateFavorite();
+        StatusText.Text = "Favorites saved";
+    }
+
+    // Changes the saved settings without losing what another copy of the app saved meanwhile.
+    private void Remember(Func<AppSettings, AppSettings> change)
+    {
+        _settings = change(AppSettings.Read(_settingsPath));
+        try { _settings.Save(_settingsPath); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trace.TraceWarning("Could not save settings: " + e.Message); }
+    }
+
+    internal void SavePanels()
+    {
+        var share = PanelsGrid.ColumnDefinitions[0].ActualWidth is var left and > 0 && PanelsGrid.ColumnDefinitions[2].ActualWidth is var right and > 0
+            ? left / (left + right) : 0.5;
+        Remember(s => s with
+        {
+            Left = LeftPanel.SaveState(),
+            Right = RightPanel.SaveState(),
+            RightActive = _active == RightPanel,
+            LeftShare = share
+        });
+    }
+
+    // A panel listing the drives lists them again; one on a drive that has gone goes back to the list.
+    private async Task DrivesChanged()
+    {
+        // Looking for devices can take longer than a tick.
+        if (_checkingDrives) return;
+        _checkingDrives = true;
+        try
+        {
+            var devices = await DevicesChanged();
+            var now = Environment.GetLogicalDrives();
+            if (!devices && now.SequenceEqual(_drives, StringComparer.OrdinalIgnoreCase)) return;
+            var gone = _drives.Except(now, StringComparer.OrdinalIgnoreCase).ToList();
+            _drives = now;
+            foreach (var panel in new[] { LeftPanel, RightPanel })
+            {
+                if (panel.Location.Kind == LocationKind.Computer) await panel.Refresh();
+                else if (Path.GetPathRoot(panel.Location.DiskFolder ?? "") is { Length: > 0 } root && gone.Contains(root, StringComparer.OrdinalIgnoreCase))
+                {
+                    await panel.Navigate(Location.Computer);
+                    StatusText.Text = $"{root.TrimEnd('\\')} was removed";
+                }
+            }
+        }
+        finally { _checkingDrives = false; }
+    }
+
+    private void ApplyDisplaySettings()
+    {
+        var share = Math.Clamp(_settings.LeftShare ?? 0.5, 0.15, 0.85);
+        PanelsGrid.ColumnDefinitions[0].Width = new GridLength(share, GridUnitType.Star);
+        PanelsGrid.ColumnDefinitions[2].Width = new GridLength(1 - share, GridUnitType.Star);
+        foreach (var panel in new[] { LeftPanel, RightPanel })
+        {
+            panel.ResetWatcher();
+            panel.BuildToolbar();
+            panel.UpdateTabs();
+        }
+        UpdateSharedTabs();
+    }
+
+    private void Splitter_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        PanelsGrid.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
+        PanelsGrid.ColumnDefinitions[2].Width = new GridLength(1, GridUnitType.Star);
+    }
+
+    private void RestoreWindowBounds()
+    {
+        if (_settings.WindowWidth is double savedWidth && double.IsFinite(savedWidth) && savedWidth > 0)
+            Width = Math.Max(MinWidth, savedWidth);
+        if (_settings.WindowHeight is double savedHeight && double.IsFinite(savedHeight) && savedHeight > 0)
+            Height = Math.Max(MinHeight, savedHeight);
+        var hasPosition = _settings.WindowX.HasValue && _settings.WindowY.HasValue;
+        var position = hasPosition ? new PixelPoint(_settings.WindowX!.Value, _settings.WindowY!.Value) : Position;
+        var screen = Screens.ScreenFromPoint(position) ?? Screens.Primary;
+        if (screen != null)
+        {
+            var area = screen.WorkingArea;
+            Width = Math.Clamp(Width, MinWidth, Math.Max(MinWidth, area.Width / screen.Scaling));
+            Height = Math.Clamp(Height, MinHeight, Math.Max(MinHeight, area.Height / screen.Scaling));
+            var width = (int)Math.Ceiling(Width * screen.Scaling);
+            var height = (int)Math.Ceiling(Height * screen.Scaling);
+            position = new PixelPoint(
+                Math.Clamp(position.X, area.X, Math.Max(area.X, area.Right - width)),
+                Math.Clamp(position.Y, area.Y, Math.Max(area.Y, area.Bottom - height)));
+        }
+        if (hasPosition)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = position;
+        }
+        _normalPosition = position;
+        _normalSize = new Size(Width, Height);
+        if (_settings.WindowMaximized) WindowState = WindowState.Maximized;
+    }
+
+    private void SaveWindowBounds()
+    {
+        var position = WindowState == WindowState.Normal ? Position : _normalPosition;
+        if (position is not PixelPoint point) return;
+        var size = WindowState == WindowState.Normal ? ClientSize : _normalSize;
+        Remember(s => s with
+        {
+            WindowX = point.X, WindowY = point.Y,
+            WindowWidth = size.Width, WindowHeight = size.Height,
+            WindowMaximized = WindowState == WindowState.Maximized
+        });
+    }
+
+    private void Theme_Click(object? sender, RoutedEventArgs e)
+    {
+        var active = _themes.Resolve(_settings);
+        var menu = new MenuFlyout { Placement = PlacementMode.Top };
+        // Disabled so it can't be picked, but in the theme's text color rather than the dim disabled one.
+        var heading = new TextBlock { Text = "APPEARANCE" };
+        heading.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("AppTextBrush"));
+        menu.Items.Add(new MenuItem { Header = heading, IsEnabled = false });
+        foreach (var theme in _themes.Themes)
+        {
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*,24"), Width = 230 };
+            row.Children.Add(new TextBlock { Text = theme.Name == active.Name ? "●" : "○", Foreground = new SolidColorBrush(Color.Parse(theme.Accent)) });
+            var label = new TextBlock { Text = theme.Name };
+            Grid.SetColumn(label, 1);
+            row.Children.Add(label);
+            var swatch = new Border { Width = 16, Height = 16, BorderThickness = new Thickness(1),
+                Background = new SolidColorBrush(Color.Parse(theme.Swatch ?? theme.Accent)) };
+            swatch.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("AppLineBrush"));
+            swatch.Bind(Border.CornerRadiusProperty, new DynamicResourceExtension("ControlCornerRadius"));
+            Grid.SetColumn(swatch, 2);
+            row.Children.Add(swatch);
+            var item = new MenuItem { Header = row, Tag = theme.Name };
+            item.Click += async (_, _) => await Run(() =>
+            {
+                Remember(s => s with { ColorTheme = theme.Name, DarkTheme = theme.Dark });
+                ApplyTheme();
+                return Task.CompletedTask;
+            });
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var editThemes = new MenuItem { Header = "Edit themes…" };
+        editThemes.Click += async (_, _) => await Run(async () =>
+        {
+            var dialog = new ThemeEditorDialog(_themes, _themes.Resolve(_settings).Name);
+            if (await ShowOwnedDialogAsync<bool>(dialog))
+            {
+                ApplyTheme();
+                StatusText.Text = "Themes saved";
+            }
+        });
+        menu.Items.Add(editThemes);
+        var reload = new MenuItem { Header = "Reload themes" };
+        reload.Click += async (_, _) => await Run(() =>
+        {
+            _themes.Reload();
+            ApplyTheme();
+            StatusText.Text = "Themes reloaded";
+            return Task.CompletedTask;
+        });
+        menu.Items.Add(reload);
+        AppearanceButton.Flyout = menu;
+        menu.ShowAt(AppearanceButton);
+    }
+
+    private void ApplyTheme()
+    {
+        var theme = _themes.Resolve(_settings);
+        AppThemes.Apply(theme);
+        AppThemes.ApplyTitleBar(this, theme);
+    }
+
+    private void Dismiss_Click(object? sender, RoutedEventArgs e) => Notice.IsVisible = false;
+
+    internal void ShowNotice(string text)
+    {
+        NoticeText.Text = text;
+        Notice.IsVisible = true;
+    }
+
+    private async void Settings_Click(object? sender, RoutedEventArgs e) => await Run(OpenSettings);
+
+    private Task OpenSettings() => OpenSettings(0);
+
+    // CommandId opens the Commands tab on that command. Apply saves without closing.
+    internal async Task OpenSettings(int tab, string? commandId = null)
+    {
+        var result = await ShowOwnedDialogAsync<AppSettings?>(new SettingsDialog(_settings, tab, commandId, ApplySettings));
+        if (result != null) ApplySettings(result);
+    }
+
+    private void ApplySettings(AppSettings result)
+    {
+        // Only what the dialog shows; window placement and panels stay as they are now.
+        Remember(saved => saved with
+        {
+            AllowMultipleCopies = result.AllowMultipleCopies, RunAsAdministrator = result.RunAsAdministrator,
+            Updates = (result.Updates ?? new()) with { LastCheckUtc = saved.Updates?.LastCheckUtc },
+            Startup = result.Startup, Display = result.Display, Operations = result.Operations,
+            Archives = result.Archives, QuickOpen = result.QuickOpen, Programs = result.Programs,
+            Commands = result.Commands
+        });
+        if (!(_settings.Archives ?? new()).RememberPasswords) _passwords.Clear();
+        ApplyDisplaySettings();
+        LeftPanel.Rebuild(LeftPanel.Current?.Name);
+        RightPanel.Rebuild(RightPanel.Current?.Name);
+        StatusText.Text = "Settings saved";
+    }
+
+    // Ctrl+P. The picked command runs on the panel that was active, once the palette has closed.
+    private async Task ShowPalette()
+    {
+        var panel = _active;
+        var picked = await ShowOwnedDialogAsync<PaletteItem?>(new CommandPaletteDialog(PaletteItems(panel)));
+        if (picked == null) return;
+        panel.FocusList();
+        await picked.Run();
+    }
+
+    internal List<PaletteItem> PaletteItems(FilePanel panel)
+    {
+        var items = Commands.Select(c => new PaletteItem(c.Name.TrimEnd('…'), c.Shortcut ?? "") { Run = () => c.Run(this, panel) }).ToList();
+        foreach (var command in _settings.Commands ?? [])
+            items.Add(new PaletteItem(command.Name, "Your command") { Run = () => { RunCommand(command, panel); return Task.CompletedTask; } });
+        return items;
+    }
+
+    private async void QuickOpen_Click(object? sender, RoutedEventArgs e) => await Run(QuickOpen);
+
+    private async Task QuickOpen()
+    {
+        var choice = await ShowOwnedDialogAsync<QuickOpenDialog.Choice?>(new QuickOpenDialog(_settings, _active.Location));
+        if (choice == null) return;
+        var panel = choice.OtherPanel ? Other(_active) : _active;
+        SetActive(panel);
+        if (choice.IsFile)
+        {
+            var folder = Path.GetDirectoryName(choice.Path)!;
+            if (await panel.Navigate(Location.Folder(folder), Path.GetFileName(choice.Path))) panel.FocusList();
+        }
+        else if (Location.Parse(choice.Path) is { } location)
+        {
+            if (await panel.Navigate(location)) panel.FocusList();
+        }
+        else ShowNotice($"{choice.Path} isn't there any more.");
+    }
+
+    private async void OnShortcut(object? sender, KeyEventArgs e)
+    {
+        if (_inDialog) return;
+        var typing = FocusManager?.GetFocusedElement() is TextBox;
+        var ctrl = e.KeyModifiers == KeyModifiers.Control;
+        var ctrlShift = e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift);
+        var none = e.KeyModifiers == KeyModifiers.None;
+        var alt = e.KeyModifiers == KeyModifiers.Alt;
+        var shift = e.KeyModifiers == KeyModifiers.Shift;
+        Func<Task>? action = (e.Key, typing) switch
+        {
+            (Key.O, _) when ctrlShift => QuickOpen,
+            (Key.Tab, false) when none || shift => () => { var other = Other(_active); SetActive(other); other.FocusList(); return Task.CompletedTask; },
+            (Key.F3, _) when none => () => { OpenWithWindows(); return Task.CompletedTask; },
+            (Key.F4, _) when none => () => { EditCurrent(); return Task.CompletedTask; },
+            (Key.F5, _) when none => () => CopyOrMove(move: false),
+            (Key.F6, _) when none => () => CopyOrMove(move: true),
+            (Key.F2, false) when none => Rename,
+            (Key.F7, _) when none => NewFolder,
+            (Key.N, _) when ctrlShift => NewFolder,
+            (Key.F8, _) when none => () => Delete(permanently: false),
+            (Key.Delete, false) when none => () => Delete(permanently: false),
+            (Key.Delete, false) when shift => () => Delete(permanently: true),
+            (Key.F5, _) when alt => CreateArchive,
+            (Key.F9, _) when alt => () => ExtractSelected(toOther: true),
+            (Key.F, _) when ctrl => () => { _active.StartFilter(); return Task.CompletedTask; },
+            (Key.L, _) when ctrl => () => { _active.FocusPath(); return Task.CompletedTask; },
+            (Key.D, _) when alt => () => { _active.FocusPath(); return Task.CompletedTask; },
+            (Key.D, _) when ctrl => () => { ToggleFavorite(_active); return Task.CompletedTask; },
+            (Key.R, _) when ctrl => () => _active.Refresh(),
+            (Key.A, false) when ctrl => () => { _active.SelectAll(); return Task.CompletedTask; },
+            (Key.C, false) when ctrl => () => ClipboardCopy(cut: false),
+            (Key.X, false) when ctrl => () => ClipboardCopy(cut: true),
+            (Key.V, false) when ctrl => ClipboardPaste,
+            (Key.C, false) when ctrlShift => () => CopyPaths(),
+            (Key.U, _) when ctrl => SwapPanels,
+            (Key.OemPlus, _) when ctrl => () => MirrorPanel(),
+            (Key.Up, _) when alt => () => _active.GoUp(),
+            (Key.Left, _) when alt => () => _active.GoBack(),
+            (Key.Right, _) when alt => () => _active.GoForward(),
+            (Key.Enter, false) when alt => () => { ShowProperties(); return Task.CompletedTask; },
+            (Key.OemComma, _) when ctrl => OpenSettings,
+            (Key.S, _) when ctrlShift => () => _active.CalculateSizes(),
+            (Key.P, _) when ctrl => ShowPalette,
+            (Key.T, _) when ctrl => async () => { await _active.NewTab(); _active.FocusList(); },
+            (Key.W, _) when ctrl => () => _active.CloseTab(),
+            (Key.Tab, _) when ctrl => () => _active.NextTab(1),
+            (Key.Tab, _) when ctrlShift => () => _active.NextTab(-1),
+            _ => null
+        };
+        if (action == null) return;
+        e.Handled = true;
+        await Run(action);
+    }
+
+    internal async Task SwapPanels()
+    {
+        var left = LeftPanel.TakeTabs();
+        var right = RightPanel.TakeTabs();
+        await LeftPanel.GiveTabs(right);
+        await RightPanel.GiveTabs(left);
+        SetActive(Other(_active));
+        _active.FocusList();
+    }
+
+    // Ctrl+= shows the active panel's folder in the other one too.
+    internal async Task MirrorPanel()
+    {
+        await Other(_active).Navigate(_active.Location);
+    }
+
+    internal async Task Run(Func<Task> action)
+    {
+        try { await action(); }
+        catch (Exception e) { ShowNotice(e.Message); }
+    }
+
+    internal async Task<T> ShowOwnedDialogAsync<T>(Window dialog)
+    {
+        var wasInDialog = _inDialog;
+        _inDialog = true;
+        try { return await dialog.ShowDialog<T>(this); }
+        finally { _inDialog = wasInDialog; }
+    }
+
+    // A one-line question. Check returns an error to show, or null when the text is fine.
+    internal async Task<string?> Prompt(string title, string description, string initial, string action, Func<string, string?>? check = null,
+        bool password = false, int selectLength = -1)
+    {
+        var input = new TextBox { Text = initial };
+        if (password) input.PasswordChar = '●';
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        error.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("AppErrorBrush"));
+        var dialog = Dialog(title);
+        var accept = new Button { Content = action, Classes = { "action", "primary" } };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, Classes = { "action", "quiet" } };
+        void Submit()
+        {
+            var text = input.Text ?? "";
+            if (check?.Invoke(text) is { } problem)
+            {
+                error.Text = problem;
+                error.IsVisible = true;
+                return;
+            }
+            dialog.Close(text);
+        }
+        accept.Click += (_, _) => Submit();
+        cancel.Click += (_, _) => dialog.Close(null);
+        input.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Submit(); } };
+        dialog.Content = new StackPanel { Margin = new Thickness(26), Spacing = 16, Children =
+        {
+            new TextBlock { Text = title, FontSize = 23, FontWeight = FontWeight.SemiBold },
+            new TextBlock { Text = description, Opacity = 0.65, TextWrapping = TextWrapping.Wrap }, input, error,
+            new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children = { cancel, accept } }
+        }};
+        dialog.Opened += (_, _) =>
+        {
+            input.Focus();
+            if (selectLength >= 0) { input.SelectionStart = 0; input.SelectionEnd = selectLength; }
+            else input.SelectAll();
+        };
+        return await ShowOwnedDialogAsync<string?>(dialog);
+    }
+
+    internal async Task<bool> Confirm(string title, string description, string action)
+    {
+        var dialog = Dialog(title);
+        var accept = new Button { Content = action, Classes = { "action", "primary" } };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, Classes = { "action", "quiet" } };
+        accept.Click += (_, _) => dialog.Close(true);
+        cancel.Click += (_, _) => dialog.Close(false);
+        dialog.Content = new StackPanel { Margin = new Thickness(26), Spacing = 20, Children =
+        {
+            new TextBlock { Text = title, FontSize = 23, FontWeight = FontWeight.SemiBold },
+            new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap },
+            new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children = { cancel, accept } }
+        }};
+        dialog.Opened += (_, _) => accept.Focus();
+        return await ShowOwnedDialogAsync<bool>(dialog);
+    }
+
+    internal static Window Dialog(string title)
+    {
+        var dialog = new Window
+        {
+            Title = title, Width = 460, SizeToContent = SizeToContent.Height, CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false
+        };
+        dialog.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            dialog.Close(); // Default result: null for prompts, false for confirmations.
+        }, RoutingStrategies.Tunnel);
+        return dialog;
+    }
+}

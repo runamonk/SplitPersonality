@@ -1,0 +1,885 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using SplitPersonality.Core;
+using Location = SplitPersonality.Core.Location;
+
+namespace SplitPersonality;
+
+public partial class MainWindow
+{
+    // A job's strip above the bottom bar, with its own Cancel button.
+    private sealed class Job(CancellationTokenSource cancel)
+    {
+        public void Cancel() => cancel.Cancel();
+    }
+
+    private readonly List<Job> _jobs = [];
+    // Archive passwords for this run only; never written anywhere.
+    private readonly Dictionary<string, string> _passwords = new(PathRules.Comparer);
+    // Each archive read so far, with the password that opened it.
+    private readonly Dictionary<string, (DateTime Modified, long Length, ArchiveIndex Index, string? Password)> _archives = new(PathRules.Comparer);
+    private static readonly string OpenedFolder = Path.Combine(Path.GetTempPath(), "SplitPersonality", "opened", Environment.ProcessId.ToString());
+    private static readonly DataFormat<byte[]> DropEffect = DataFormat.CreateBytesPlatformFormat("Preferred DropEffect");
+
+    private OperationSettings Operations => _settings.Operations ?? new();
+
+    // Runs work on a worker thread with a progress strip. False when it was cancelled or failed.
+    private async Task<bool> RunJob(string title, Action<Operation> work)
+    {
+        var cancel = new CancellationTokenSource();
+        var job = new Job(cancel);
+        var label = new TextBlock { Text = title + "…", FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var bar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 4, MinHeight = 4, IsIndeterminate = true, VerticalAlignment = VerticalAlignment.Center };
+        bar.Bind(ProgressBar.ForegroundProperty, new DynamicResourceExtension("AppAccentBrush"));
+        var stop = new Button { Content = "Cancel", Classes = { "quiet" }, FontSize = 12, Padding = new Thickness(10, 3) };
+        stop.Click += (_, _) => cancel.Cancel();
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,200,Auto"), ColumnSpacing = 12 };
+        row.Children.Add(label);
+        Grid.SetColumn(bar, 1);
+        row.Children.Add(bar);
+        Grid.SetColumn(stop, 2);
+        row.Children.Add(stop);
+        var strip = new Border { Padding = new Thickness(14, 4), BorderThickness = new Thickness(0, 1, 0, 0), Child = row };
+        strip.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("AppLineBrush"));
+        Jobs.Children.Add(strip);
+        _jobs.Add(job);
+
+        var progress = new Progress<OperationProgress>(p =>
+        {
+            var count = p.FilesTotal > 0 ? $"{Math.Min(p.FilesDone + 1, p.FilesTotal)} of {p.FilesTotal}" : "";
+            label.Text = string.Join("  ·  ", new[] { title, count, p.Current }.Where(s => s.Length > 0));
+            var fraction = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : p.FilesTotal > 0 ? (double)p.FilesDone / p.FilesTotal : -1;
+            bar.IsIndeterminate = fraction < 0;
+            if (fraction >= 0) bar.Value = fraction * 100;
+        });
+        var op = new Operation(Operations.Conflicts, AskConflict, progress, cancel.Token);
+        try
+        {
+            await Task.Run(() => work(op), CancellationToken.None);
+            StatusText.Text = title + ": done" + (op.Skipped > 0 ? $", {op.Skipped} skipped" : "");
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = title + ": cancelled";
+            return false;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            ShowNotice($"{title} stopped: {e.Message}");
+            return false;
+        }
+        finally
+        {
+            Jobs.Children.Remove(strip);
+            _jobs.Remove(job);
+        }
+    }
+
+    // Called on the worker thread; waits there while the window asks.
+    private ConflictAnswer AskConflict(ConflictInfo conflict)
+    {
+        if (_closed) return new ConflictAnswer(ConflictChoice.Cancel);
+        return Dispatcher.UIThread.InvokeAsync(() => ShowConflict(conflict)).GetAwaiter().GetResult();
+    }
+
+    private async Task<ConflictAnswer> ShowConflict(ConflictInfo conflict)
+    {
+        var dialog = Dialog("Already there");
+        dialog.Width = 520;
+        string Describe(long? size, DateTime? modified, DateTime? other)
+        {
+            var parts = new List<string>();
+            if (size is { } s) parts.Add(SizeText.Short(s));
+            if (modified is { } m) parts.Add(m.ToString("g") + (other is { } o && m > o ? " (newer)" : other is { } o2 && m < o2 ? " (older)" : ""));
+            return string.Join(", ", parts);
+        }
+        var forAll = new CheckBox { Content = "Do the same for the rest" };
+        ConflictAnswer Answer(ConflictChoice choice) => new(choice, forAll.IsChecked == true);
+        Button Choice(string text, ConflictChoice choice, bool primary = false)
+        {
+            var button = new Button { Content = text, Classes = { "action" } };
+            if (primary) button.Classes.Add("primary");
+            button.Click += (_, _) => dialog.Close(Answer(choice));
+            return button;
+        }
+        var replace = Choice("Replace", ConflictChoice.Overwrite, primary: true);
+        dialog.Content = new StackPanel { Margin = new Thickness(26), Spacing = 14, Children =
+        {
+            new TextBlock { Text = "Already there", FontSize = 23, FontWeight = FontWeight.SemiBold },
+            new TextBlock { Text = $"{Path.GetFileName(conflict.Target)} is already in {Path.GetDirectoryName(conflict.Target)}.", TextWrapping = TextWrapping.Wrap },
+            new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 12, RowSpacing = 6,
+                Children =
+                {
+                    new TextBlock { Text = "New one", Opacity = 0.65 },
+                    Cell(new TextBlock { Text = Describe(conflict.SourceSize, conflict.SourceModified, conflict.TargetModified) }, 0, 1),
+                    Cell(new TextBlock { Text = "One there now", Opacity = 0.65 }, 1, 0),
+                    Cell(new TextBlock { Text = Describe(conflict.TargetSize, conflict.TargetModified, conflict.SourceModified) }, 1, 1),
+                }
+            },
+            forAll,
+            new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children =
+            {
+                Choice("Stop", ConflictChoice.Cancel), Choice("Skip", ConflictChoice.Skip), Choice("Keep both", ConflictChoice.KeepBoth), replace
+            }}
+        }};
+        dialog.Opened += (_, _) => replace.Focus();
+        // Escape stops the job, the same as Stop.
+        return await ShowOwnedDialogAsync<ConflictAnswer?>(dialog) ?? new ConflictAnswer(ConflictChoice.Cancel);
+    }
+
+    private static Control Cell(Control control, int row, int column)
+    {
+        Grid.SetRow(control, row);
+        Grid.SetColumn(control, column);
+        return control;
+    }
+
+    private static string Describe(IReadOnlyCollection<string> paths) =>
+        paths.Count == 1 ? Path.GetFileName(Path.TrimEndingDirectorySeparator(paths.First())) : $"{paths.Count} items";
+
+    // Copy or move on disk, from anywhere (the other panel, a drop, the clipboard) into a folder.
+    internal async Task Transfer(IReadOnlyList<string> sources, string destination, bool move, bool confirm = true)
+    {
+        var verb = move ? "Move" : "Copy";
+        if (confirm && Operations.ConfirmCopyMove)
+        {
+            var chosen = await Prompt($"{verb} {Describe(sources)}", "To this folder:", destination, verb,
+                text => Directory.Exists(text.Trim().Trim('"')) ? null : "That folder isn't there. Pick a folder that exists.");
+            if (chosen == null) return;
+            destination = PathRules.Normalize(chosen);
+        }
+        var denied = false;
+        var done = await RunJob($"{(move ? "Moving" : "Copying")} {Describe(sources)}", op =>
+        {
+            // Caught here, not left to the job, so a debugger doesn't stop on it.
+            try
+            {
+                if (move) FileOperations.Move(sources, destination, op);
+                else FileOperations.Copy(sources, destination, op);
+            }
+            catch (UnauthorizedAccessException) { denied = true; }
+        });
+        // Somewhere like C:\ needs admin rights. Windows' own copy engine asks for them, the way Explorer does;
+        // anything already moved is left out, and anything already copied it asks about.
+        if (denied)
+        {
+            var left = sources.Where(s => File.Exists(s) || Directory.Exists(s)).ToList();
+            done = left.Count > 0 && await RunDevice($"{(move ? "Moving" : "Copying")} {Describe(left)} with admin rights", left, destination, move);
+        }
+        await RefreshShowing(destination, select: done && sources.Count == 1 ? Path.GetFileName(sources[0]) : null);
+        if (move) foreach (var folder in sources.Select(Path.GetDirectoryName).OfType<string>().Distinct(PathRules.Comparer)) await RefreshShowing(folder);
+    }
+
+    // Panels showing this folder refresh straight away, instead of waiting for the folder watcher.
+    private async Task RefreshShowing(string folder, string? select = null)
+    {
+        foreach (var panel in new[] { LeftPanel, RightPanel })
+        {
+            if (panel.Location.Kind != LocationKind.Folder || !PathRules.AreEqual(panel.Location.Path, folder)) continue;
+            if (select != null) await panel.Navigate(panel.Location, select, record: false);
+            else await panel.Refresh();
+        }
+    }
+
+    private async Task CopyOrMove(bool move)
+    {
+        var source = _active;
+        var target = Other(source);
+        var selected = source.SelectedEntries;
+        if (selected.Count == 0) return;
+        if (source.Location.Kind == LocationKind.Device || target.Location.Kind == LocationKind.Device)
+        {
+            if (source.Location.Kind is LocationKind.Folder or LocationKind.Device && target.Location.Kind is LocationKind.Folder or LocationKind.Device)
+                await DeviceTransfer(source, target, selected, move);
+            else ShowNotice("Devices copy to and from folders on disk. Open a folder in the other panel first.");
+            return;
+        }
+        if (target.Location.Kind == LocationKind.Archive)
+        {
+            if (source.Location.Kind != LocationKind.Folder) { ShowNotice("Files go into an archive from a folder on disk. Extract them to a folder first."); return; }
+            await AddToArchive(target.Location, selected.Select(e => e.Path).ToList(), move, confirm: true);
+            return;
+        }
+        if (target.Location.Kind != LocationKind.Folder) { ShowNotice("Open a folder in the other panel first."); return; }
+        if (source.Location.Kind == LocationKind.Archive)
+        {
+            if (!move)
+            {
+                await ExtractFromPanel(source, selected, target.Location.Path, confirm: true);
+                return;
+            }
+            // A move out takes the files out, then deletes them from the archive, unless some were skipped.
+            if (source.Archive is not { } index || !await PrepareEdit(index.ArchivePath)) return;
+            if (!await ExtractFromPanel(source, selected, target.Location.Path, confirm: true)) return;
+            await RunJob($"Removing from {Path.GetFileName(index.ArchivePath)}", op => Archives.Delete(index.ArchivePath, selected.Select(e => e.Key!).ToList(), op));
+            await RefreshArchive(index.ArchivePath);
+            return;
+        }
+        if (source.Location.Kind != LocationKind.Folder) return;
+        await Transfer(selected.Select(e => e.Path).ToList(), target.Location.Path, move);
+    }
+
+    // A password-protected archive stays shut until its password is given, even where the names could be
+    // listed without it. Without remembered passwords, a password lasts while the archive is open in a panel.
+    internal async Task<ArchiveIndex?> ReadArchive(string path)
+    {
+        var info = new FileInfo(path);
+        var password = PasswordFor(path);
+        if (_archives.TryGetValue(path, out var cached) && cached.Modified == info.LastWriteTimeUtc && cached.Length == info.Length
+            && (!cached.Index.HasEncrypted || password != null))
+            return cached.Index;
+        while (true)
+        {
+            try
+            {
+                var index = await Task.Run(() =>
+                {
+                    var read = Archives.Read(path, password);
+                    Archives.CheckPassword(path, password, read.Items);
+                    return read;
+                });
+                _archives[path] = (info.LastWriteTimeUtc, info.Length, index, password);
+                if (password != null) RememberPassword(path, password);
+                return index;
+            }
+            catch (ArchivePasswordException e)
+            {
+                password = await AskPassword(path, e.WrongPassword);
+                if (password == null) return null;
+            }
+        }
+    }
+
+    private string? PasswordFor(string archive)
+    {
+        if (_passwords.TryGetValue(archive, out var remembered)) return remembered;
+        var open = new[] { LeftPanel, RightPanel }.Any(p => p.Location.Kind == LocationKind.Archive && PathRules.AreEqual(p.Location.ArchivePath!, archive));
+        return open && _archives.TryGetValue(archive, out var cached) ? cached.Password : null;
+    }
+
+    // The password these items need, asking until it works. Ok is false when the person gave up.
+    private async Task<(bool Ok, string? Password)> EnsurePassword(string archive, IReadOnlyList<ArchiveItem> items)
+    {
+        var password = PasswordFor(archive);
+        if (!items.Any(i => i.IsEncrypted)) return (true, password);
+        while (true)
+        {
+            try
+            {
+                await Task.Run(() => Archives.CheckPassword(archive, password, items));
+                if (password != null) RememberPassword(archive, password);
+                return (true, password);
+            }
+            catch (ArchivePasswordException e)
+            {
+                password = await AskPassword(archive, e.WrongPassword);
+                if (password == null) return (false, null);
+            }
+        }
+    }
+
+    private void RememberPassword(string archive, string password)
+    {
+        if ((_settings.Archives ?? new()).RememberPasswords) _passwords[archive] = password;
+    }
+
+    private async Task<string?> AskPassword(string archive, bool wrong)
+    {
+        var name = Path.GetFileName(archive);
+        var text = await Prompt("Password", wrong ? $"That password doesn't open {name}. Try again." : $"{name} is protected by a password.",
+            "", "Open", text => text.Length == 0 ? "Type the password." : null, password: true);
+        return string.IsNullOrEmpty(text) ? null : text;
+    }
+
+    // From an archive panel: the chosen rows (folders bring everything in them) into a folder on disk.
+    // True when everything came out, with nothing skipped.
+    private async Task<bool> ExtractFromPanel(FilePanel panel, IReadOnlyList<FileEntry> entries, string destination, bool confirm)
+    {
+        if (panel.Archive is not { } index) return false;
+        var name = Path.GetFileName(index.ArchivePath);
+        if (confirm && Operations.ConfirmCopyMove)
+        {
+            var chosen = await Prompt($"Extract {Describe(entries.Select(e => e.Name).ToList())}", $"From {name} to this folder:", destination, "Extract",
+                text => string.IsNullOrWhiteSpace(text) ? "Type a folder." : null);
+            if (chosen == null) return false;
+            destination = PathRules.Normalize(chosen);
+        }
+        var items = index.Select(entries.Select(e => e.Key!));
+        var (ok, password) = await EnsurePassword(index.ArchivePath, items);
+        if (!ok) return false;
+        var skipped = 0;
+        var done = await RunJob($"Extracting from {name}", op =>
+        {
+            Archives.Extract(index.ArchivePath, password, items, panel.Location.Inner, destination, op);
+            skipped = op.Skipped;
+        });
+        await RefreshShowing(destination, entries.Count == 1 ? entries[0].Name : null);
+        if (done && skipped > 0) ShowNotice("Some files were skipped, so the archive was left as it was.");
+        return done && skipped == 0;
+    }
+
+    // Before changing an archive: it has to be a kind that can be written, and its password has to be known.
+    private async Task<bool> PrepareEdit(string archive)
+    {
+        if (Archives.WritableFormat(archive) == null)
+        {
+            ShowNotice($"{Path.GetFileName(archive)} can be opened but not changed. Split Personality can change zip and tar archives (.zip, .tar, .tar.gz).");
+            return false;
+        }
+        if (await ReadArchive(archive) is not { } index) return false;
+        return (await EnsurePassword(archive, index.Items)).Ok;
+    }
+
+    // Panels inside this archive list it again, and so do panels showing the folder it is in.
+    private async Task RefreshArchive(string archive)
+    {
+        foreach (var panel in new[] { LeftPanel, RightPanel })
+            if (panel.Location.Kind == LocationKind.Archive && PathRules.AreEqual(panel.Location.ArchivePath!, archive)) await panel.Refresh();
+        await RefreshShowing(Path.GetDirectoryName(archive)!);
+    }
+
+    // Files from disk into a folder inside an archive. A move deletes the originals once they are all in.
+    internal async Task AddToArchive(Location target, IReadOnlyList<string> sources, bool move, bool confirm)
+    {
+        var archive = target.ArchivePath!;
+        var name = Path.GetFileName(archive);
+        var where = target.Inner.Length == 0 ? name : $"{name}\\{target.Inner.Replace('/', '\\')}";
+        if (confirm && Operations.ConfirmCopyMove
+            && !await Confirm(move ? "Move into the archive?" : "Copy into the archive?", $"{(move ? "Move" : "Copy")} {Describe(sources)} into {where}?", move ? "Move" : "Copy"))
+            return;
+        if (!await PrepareEdit(archive)) return;
+        var password = PasswordFor(archive);
+        var skipped = 0;
+        var done = await RunJob($"Adding {Describe(sources)} to {name}", op =>
+        {
+            Archives.Add(archive, password, target.Inner, sources, op);
+            skipped = op.Skipped;
+            if (move && skipped == 0) FileOperations.Delete(sources, recycle: false, op);
+        });
+        if (done && move && skipped > 0) ShowNotice("Some files were skipped, so the originals were left where they were.");
+        await RefreshArchive(archive);
+        if (move) foreach (var folder in sources.Select(Path.GetDirectoryName).OfType<string>().Distinct(PathRules.Comparer)) await RefreshShowing(folder);
+    }
+
+    // Whole archives chosen in a folder panel. Where: the other panel, beside the archive, or a folder named after it.
+    private enum ExtractTo { OtherPanel, Here, OwnFolder }
+
+    private async Task ExtractSelected(bool toOther) => await ExtractArchives(toOther ? ExtractTo.OtherPanel : ExtractTo.Here);
+
+    private async Task ExtractArchives(ExtractTo where)
+    {
+        var panel = _active;
+        if (panel.Location.Kind == LocationKind.Archive)
+        {
+            if (Other(panel).Location.Kind != LocationKind.Folder) { ShowNotice("Open a folder in the other panel first."); return; }
+            var entries = panel.SelectedEntries;
+            if (entries.Count == 0 && panel.Archive != null) entries = panel.Archive.List(panel.Location.Inner);
+            await ExtractFromPanel(panel, entries, Other(panel).Location.Path, confirm: true);
+            return;
+        }
+        var archives = panel.SelectedEntries.Where(e => !e.IsFolder && ArchiveFormats.IsArchive(e.Path)).ToList();
+        if (archives.Count == 0) { ShowNotice("Pick one or more archives to extract."); return; }
+        if (where == ExtractTo.OtherPanel && Other(panel).Location.Kind != LocationKind.Folder) { ShowNotice("Open a folder in the other panel first."); return; }
+        foreach (var archive in archives)
+        {
+            var index = await ReadArchive(archive.Path);
+            if (index == null) continue;
+            var destination = where switch
+            {
+                ExtractTo.OtherPanel => Other(panel).Location.Path,
+                ExtractTo.OwnFolder => PathRules.FreeName(panel.Location.Path, StripArchiveExtension(archive.Name)),
+                _ => panel.Location.Path
+            };
+            var (ok, password) = await EnsurePassword(archive.Path, index.Items);
+            if (!ok) return;
+            if (!await RunJob($"Extracting {archive.Name}", op => Archives.Extract(archive.Path, password, index.Items, "", destination, op))) break;
+            await RefreshShowing(Path.GetDirectoryName(destination.TrimEnd('\\')) ?? destination, Path.GetFileName(destination));
+            await RefreshShowing(destination);
+        }
+    }
+
+    // "photos.tar.gz" → "photos".
+    private static string StripArchiveExtension(string name)
+    {
+        var stem = Path.GetFileNameWithoutExtension(name);
+        return stem.EndsWith(".tar", StringComparison.OrdinalIgnoreCase) ? stem[..^4] : stem;
+    }
+
+    private async Task CreateArchive()
+    {
+        var panel = _active;
+        var selected = panel.SelectedEntries;
+        if (panel.Location.Kind != LocationKind.Folder || selected.Count == 0) { ShowNotice("Pick files or folders to put in an archive."); return; }
+        var other = Other(panel).Location.Kind == LocationKind.Folder ? Other(panel).Location.Path : null;
+        var suggested = selected.Count == 1 ? StripArchiveExtension(selected[0].Name) : new DirectoryInfo(panel.Location.Path).Name is { Length: > 0 } folder ? folder : "Archive";
+        var choice = await ShowOwnedDialogAsync<CreateArchiveDialog.Result?>(new CreateArchiveDialog(_settings.Archives ?? new(), suggested, panel.Location.Path, other, selected.Count));
+        if (choice == null) return;
+        if (File.Exists(choice.Path) && !await Confirm("Replace it?", $"{Path.GetFileName(choice.Path)} is already there. Replace it with the new archive?", "Replace")) return;
+        var sources = selected.Select(e => e.Path).ToList();
+        if (await RunJob($"Making {Path.GetFileName(choice.Path)}", op => Archives.Create(choice.Path, sources, choice.Options, op)))
+            await RefreshShowing(Path.GetDirectoryName(choice.Path)!, Path.GetFileName(choice.Path));
+        // Remember the choices for next time, but never the password.
+        Remember(s => s with { Archives = (s.Archives ?? new()) with { Format = choice.Options.Format, Level = choice.Options.Level, Encryption = choice.Options.Encryption } });
+    }
+
+    // An archive with nothing in it yet, in this panel's folder or the other's.
+    internal async Task NewArchive()
+    {
+        var panel = _active;
+        if (panel.Location.Kind != LocationKind.Folder) { ShowNotice("New archives go in a folder on disk."); return; }
+        var here = panel.Location.Path;
+        var other = Other(panel).Location.Kind == LocationKind.Folder ? Other(panel).Location.Path : null;
+        var defaults = _settings.Archives ?? new();
+        var extension = ArchiveFormats.Extension(defaults.Format);
+        var name = "New archive";
+        for (var i = 2; File.Exists(Path.Combine(here, name + extension)); i++) name = $"New archive ({i})";
+        var choice = await ShowOwnedDialogAsync<CreateArchiveDialog.Result?>(new CreateArchiveDialog(defaults, name, here, other, 0));
+        if (choice == null) return;
+        if (File.Exists(choice.Path) && !await Confirm("Replace it?", $"{Path.GetFileName(choice.Path)} is already there. Replace it with an empty archive?", "Replace")) return;
+        if (await RunJob($"Making {Path.GetFileName(choice.Path)}", op => Archives.Create(choice.Path, [], choice.Options, op)))
+            await RefreshShowing(Path.GetDirectoryName(choice.Path)!, Path.GetFileName(choice.Path));
+        Remember(s => s with { Archives = (s.Archives ?? new()) with { Format = choice.Options.Format, Level = choice.Options.Level } });
+    }
+
+    internal async Task NewFolder()
+    {
+        var panel = _active;
+        if (panel.Location.Kind == LocationKind.Device) { await NewFolderOnDevice(panel); return; }
+        if (panel.Location.Kind == LocationKind.Archive && panel.Archive is { } index)
+        {
+            var archive = index.ArchivePath;
+            if (!await PrepareEdit(archive)) return;
+            var taken = index.List(panel.Location.Inner).Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var folderName = await Prompt("New folder", $"In {Path.GetFileName(archive)}", "New folder", "Create", text =>
+            {
+                try { return taken.Contains(FolderListing.ValidateName(text)) ? $"There is already something called {text.Trim()} here." : null; }
+                catch (IOException e) { return e.Message; }
+            });
+            if (folderName == null) return;
+            var key = (panel.Location.Inner.Length == 0 ? "" : panel.Location.Inner + "/") + FolderListing.ValidateName(folderName);
+            if (!await RunJob($"Adding a folder to {Path.GetFileName(archive)}", op => Archives.AddFolder(archive, key, op))) return;
+            await RefreshArchive(archive);
+            panel.Select(FolderListing.ValidateName(folderName));
+            panel.FocusList();
+            return;
+        }
+        if (panel.Location.Kind != LocationKind.Folder) { ShowNotice("New folders go in a folder on disk."); return; }
+        var parent = panel.Location.Path;
+        var name = await Prompt("New folder", $"In {parent}", Path.GetFileName(PathRules.FreeName(parent, "New folder")), "Create", CheckName(parent, null));
+        if (name == null) return;
+        var path = FileOperations.CreateFolder(parent, name);
+        await panel.Navigate(panel.Location, Path.GetFileName(path), record: false);
+        panel.FocusList();
+    }
+
+    private async Task Rename()
+    {
+        var panel = _active;
+        if (panel.Location.Kind == LocationKind.Device && panel.Current is { } onDevice) { await RenameOnDevice(panel, onDevice); return; }
+        if (panel.Current is not { } entry || panel.Location.Kind != LocationKind.Folder || entry.IsDrive) return;
+        var stem = entry.IsFolder ? entry.Name.Length : Path.GetFileNameWithoutExtension(entry.Name).Length;
+        var name = await Prompt("Rename", $"In {panel.Location.Path}", entry.Name, "Rename", CheckName(panel.Location.Path, entry.Name), selectLength: stem);
+        if (name == null || name.Trim() == entry.Name) return;
+        var renamed = FileOperations.Rename(entry.Path, name);
+        await panel.Navigate(panel.Location, Path.GetFileName(renamed), record: false);
+        panel.FocusList();
+    }
+
+    // A name that Windows takes and that isn't already used here (the old name itself is fine, for changing case).
+    private static Func<string, string?> CheckName(string folder, string? current) => text =>
+    {
+        try
+        {
+            var name = FolderListing.ValidateName(text);
+            if (current != null && string.Equals(name, current, StringComparison.OrdinalIgnoreCase)) return null;
+            var path = Path.Combine(folder, name);
+            return File.Exists(path) || Directory.Exists(path) ? $"There is already something called {name} here." : null;
+        }
+        catch (IOException e) { return e.Message; }
+    };
+
+    private async Task Delete(bool permanently)
+    {
+        var panel = _active;
+        var selected = panel.SelectedEntries;
+        if (selected.Count == 0) return;
+        if (panel.Location.Kind == LocationKind.Device) { await DeleteOnDevice(panel, selected); return; }
+        var archive = panel.Location.Kind == LocationKind.Archive ? panel.Location.ArchivePath : null;
+        if (archive == null && panel.Location.Kind != LocationKind.Folder) return;
+        if (archive != null && !await PrepareEdit(archive)) return;
+        var recycle = archive == null && Operations.UseRecycleBin && !permanently;
+        var what = selected.Count == 1 ? selected[0].Name : $"these {selected.Count} items";
+        // Nothing comes back from inside an archive, so that always asks.
+        var question = archive != null ? $"Delete {what} from {Path.GetFileName(archive)}? This can't be undone."
+            : recycle ? $"Send {what} to the Recycle Bin?" : $"Delete {what} for good? The Recycle Bin won't have them.";
+        if ((Operations.ConfirmDelete || !recycle) && !await Confirm(recycle ? "Delete?" : "Delete for good?", question, "Delete"))
+            return;
+        // The cursor goes to the row after the last one deleted, so a run of deletes keeps moving down.
+        var names = selected.Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var rows = panel.List.ItemsSource as IList<FileRow> ?? [];
+        var last = rows.Select((r, i) => (r, i)).LastOrDefault(x => names.Contains(x.r.Name)).i;
+        var next = rows.Skip(last + 1).FirstOrDefault(r => !names.Contains(r.Name))?.Name
+            ?? rows.Take(last).LastOrDefault(r => !names.Contains(r.Name))?.Name;
+        var paths = selected.Select(e => e.Path).ToList();
+        if (archive != null)
+        {
+            var keys = selected.Select(e => e.Key!).ToList();
+            await RunJob($"Deleting {Describe(paths)} from {Path.GetFileName(archive)}", op => Archives.Delete(archive, keys, op));
+            await RefreshArchive(archive);
+            if (next != null) panel.Select(next);
+            return;
+        }
+        await RunJob(recycle ? $"Recycling {Describe(paths)}" : $"Deleting {Describe(paths)}", op => FileOperations.Delete(paths, recycle, op));
+        await panel.Navigate(panel.Location, next, record: false);
+        await RefreshShowing(Other(panel).Location.Path);
+    }
+
+    // Enter on a file inside an archive: a copy goes to a temporary folder and opens from there.
+    internal async Task OpenArchiveEntry(FilePanel panel, FileEntry entry, bool edit = false)
+    {
+        if (await ExtractForOpening(panel, entry) is not { } copy) return;
+        if (edit) OpenInEditor(copy);
+        else ShellOpen(copy);
+    }
+
+    private async Task<string?> ExtractForOpening(FilePanel panel, FileEntry entry)
+    {
+        if (panel.Archive is not { } index || entry.Key is not { } key) return null;
+        var items = index.Select([key]);
+        var (ok, password) = await EnsurePassword(index.ArchivePath, items);
+        if (!ok) return null;
+        var folder = Path.Combine(OpenedFolder, Guid.NewGuid().ToString("N")[..8]);
+        var inner = key.Contains('/') ? key[..key.LastIndexOf('/')] : "";
+        if (!await RunJob($"Opening {entry.Name}", op => Archives.Extract(index.ArchivePath, password, items, inner, folder, op))) return null;
+        StatusText.Text = $"Opened a copy of {entry.Name}; changes to it stay out of the archive.";
+        return Path.Combine(folder, entry.Name);
+    }
+
+    // Best effort: an app may still have a copy open.
+    private static void CleanOpenedCopies()
+    {
+        try { if (Directory.Exists(OpenedFolder)) Directory.Delete(OpenedFolder, true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    internal void ShellOpen(string path)
+    {
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path) ?? "" }); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice($"Can't open {Path.GetFileName(path)}: {e.Message}"); }
+    }
+
+    // F3: the file in its own app, a folder in Explorer, an archive with whatever Windows uses for it.
+    private async void OpenWithWindows()
+    {
+        var panel = _active;
+        if (panel.Current is not { } entry) return;
+        if (panel.Location.Kind == LocationKind.Archive)
+        {
+            if (!entry.IsFolder) await OpenArchiveEntry(panel, entry);
+            return;
+        }
+        if (Devices.IsDevicePath(entry.Path))
+        {
+            if (!entry.IsFolder) await OpenDeviceFile(entry);
+            return;
+        }
+        ShellOpen(entry.Path);
+    }
+
+    private async void EditCurrent()
+    {
+        var panel = _active;
+        if (panel.Current is not { IsFolder: false } entry) return;
+        if (panel.Location.Kind == LocationKind.Archive) await OpenArchiveEntry(panel, entry, edit: true);
+        else if (panel.Location.Kind == LocationKind.Device) await OpenDeviceFile(entry, edit: true);
+        else OpenInEditor(entry.Path);
+    }
+
+    private void OpenInEditor(string path)
+    {
+        var editor = (_settings.Programs ?? new()).Editor is { Length: > 0 } chosen ? chosen : "notepad.exe";
+        try { Process.Start(new ProcessStartInfo(editor) { ArgumentList = { path }, UseShellExecute = true }); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice($"Can't start {editor}: {e.Message}"); }
+    }
+
+    // Windows Terminal when it's there, otherwise Command Prompt. A custom command can use {folder}.
+    internal void OpenTerminal(string folder)
+    {
+        var custom = (_settings.Programs ?? new()).Terminal;
+        string command;
+        if (custom is { Length: > 0 }) command = custom.Contains("{folder}") ? custom.Replace("{folder}", folder) : custom;
+        else command = FindOnPath("wt.exe") is { } terminal ? $"\"{terminal}\" -d \"{folder}\"" : "cmd.exe";
+        var (file, arguments) = SplitCommand(command);
+        try { Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = true, WorkingDirectory = folder }); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice($"Can't start {file}: {e.Message}"); }
+    }
+
+    // Fills in the command's codes from the panel and starts it in the panel's folder.
+    internal void RunCommand(CustomCommand command, FilePanel panel)
+    {
+        SetActive(panel);
+        static bool OnDisk(FilePanel p) => p.Location.Kind is LocationKind.Folder or LocationKind.Computer;
+        var other = Other(panel);
+        var context = new CommandContext(panel.Location.DiskFolder, other.Location.DiskFolder,
+            OnDisk(panel) ? panel.Current?.Path : null, OnDisk(panel) ? panel.SelectedEntries.Select(e => e.Path).ToList() : [],
+            OnDisk(other) ? other.Current?.Path : null);
+        var (line, missing) = CustomCommands.Expand(command.Command, context);
+        if (line == null) { ShowNotice($"{command.Name} needs {missing}."); return; }
+        var (file, arguments) = SplitCommand(line);
+        if (file.Length == 0) { ShowNotice($"{command.Name} has no command to run."); return; }
+        var folder = context.Folder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        try
+        {
+            var started = Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = true, WorkingDirectory = folder });
+            StatusText.Text = $"Started {command.Name}";
+            if (started != null) _ = WatchStart(started, command.Name);
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice($"Can't start {command.Name}: {e.Message}"); }
+    }
+
+    // A program that quits at once with an error usually means a wrong command line. Say so, rather than nothing.
+    // Quitting cleanly at once is normal: many editors hand the file to a copy that's already open.
+    private async Task WatchStart(Process started, string name)
+    {
+        using (started)
+        {
+            try
+            {
+                using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await started.WaitForExitAsync(wait.Token);
+                if (started.ExitCode != 0)
+                    ShowNotice($"{name} stopped straight away (exit code {started.ExitCode}). Check its command in Settings > Commands.");
+            }
+            catch (Exception e) when (e is OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
+    }
+
+    internal static (string File, string Arguments) SplitCommand(string command)
+    {
+        command = command.Trim();
+        if (command.StartsWith('"'))
+        {
+            var end = command.IndexOf('"', 1);
+            return end < 0 ? (command.Trim('"'), "") : (command[1..end], command[(end + 1)..].Trim());
+        }
+        var space = command.IndexOf(' ');
+        return space < 0 ? (command, "") : (command[..space], command[(space + 1)..].Trim());
+    }
+
+    internal static string? FindOnPath(string exe)
+    {
+        var apps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", exe);
+        if (File.Exists(apps)) return apps;
+        foreach (var folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            try { if (File.Exists(Path.Combine(folder, exe))) return Path.Combine(folder, exe); }
+            catch (ArgumentException) { }
+        }
+        return null;
+    }
+
+    private void ShowInExplorer(string path)
+    {
+        try { Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { "/select," + path }, UseShellExecute = true }); }
+        catch (System.ComponentModel.Win32Exception e) { ShowNotice("Can't start Explorer: " + e.Message); }
+    }
+
+    // The Windows Properties window for the row with the cursor, or this folder.
+    private void ShowProperties()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var panel = _active;
+        if (panel.Location.Kind == LocationKind.Device || panel.Current is { } item && Devices.IsDevicePath(item.Path)) return;
+        var path = panel.Location.Kind == LocationKind.Archive ? panel.Location.ArchivePath
+            : panel.Current?.Path ?? (panel.Location.Kind == LocationKind.Folder ? panel.Location.Path : null);
+        if (path == null) return;
+        var info = new ShellExecuteInfo
+        {
+            Size = Marshal.SizeOf<ShellExecuteInfo>(), Mask = 0x0000000C /* SEE_MASK_INVOKEIDLIST */, Verb = "properties", File = path, Show = 1
+        };
+        if (!ShellExecuteExW(ref info)) ShowNotice($"Can't show the properties of {Path.GetFileName(path)}.");
+    }
+
+    private async Task ClipboardCopy(bool cut)
+    {
+        var panel = _active;
+        if (panel.Location.Kind != LocationKind.Folder) { ShowNotice("Copy and cut work on files on disk. To take files out of an archive, use Copy (F5)."); return; }
+        var selected = panel.SelectedEntries;
+        if (selected.Count == 0 || Clipboard == null) return;
+        var data = new DataTransfer();
+        foreach (var entry in selected)
+        {
+            IStorageItem? item = entry.IsFolder ? await StorageProvider.TryGetFolderFromPathAsync(entry.Path) : await StorageProvider.TryGetFileFromPathAsync(entry.Path);
+            if (item != null) data.Add(DataTransferItem.CreateFile(item));
+        }
+        // Explorer reads this to tell a cut (2, move) from a copy (5, copy or link).
+        data.Add(DataTransferItem.Create(DropEffect, cut ? new byte[] { 2, 0, 0, 0 } : new byte[] { 5, 0, 0, 0 }));
+        await Clipboard.SetDataAsync(data);
+        StatusText.Text = (cut ? "Cut " : "Copied ") + Describe(selected.Select(e => e.Path).ToList()) + ". Ctrl+V pastes.";
+    }
+
+    private async Task ClipboardPaste()
+    {
+        var panel = _active;
+        if (Clipboard == null) return;
+        if (panel.Location.Kind == LocationKind.Computer) { ShowNotice("Paste into a folder or an archive."); return; }
+        var files = await Clipboard.TryGetFilesAsync() ?? [];
+        var paths = files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
+        if (paths.Count == 0) { StatusText.Text = "Nothing to paste"; return; }
+        var effect = await Clipboard.TryGetValueAsync(DropEffect);
+        var move = effect is { Length: > 0 } && (effect[0] & 2) != 0 && (effect[0] & 1) == 0;
+        if (panel.Location.Kind == LocationKind.Archive) await AddToArchive(panel.Location, paths, move, confirm: false);
+        else if (panel.Location.Kind == LocationKind.Device) await SendToDevice(panel, paths, move);
+        else await Transfer(paths, panel.Location.Path, move, confirm: false);
+        // A cut is used up once pasted, as in Explorer.
+        if (move) await Clipboard.ClearAsync();
+    }
+
+    private async Task CopyPaths()
+    {
+        var panel = _active;
+        var paths = panel.SelectedEntries.Select(e => e.Path).ToList();
+        if (paths.Count == 0 && panel.Location.Kind != LocationKind.Computer) paths.Add(panel.Location.Path);
+        if (paths.Count == 0 || Clipboard == null) return;
+        await Clipboard.SetTextAsync(string.Join(Environment.NewLine, paths));
+        StatusText.Text = paths.Count == 1 ? "Copied the path" : $"Copied {paths.Count} paths";
+    }
+
+    // The right-click menu, for the rows picked in a panel (or the panel itself when none are). Returned for the tests.
+    // Blank is a right-click on no row: it's about the folder itself, so Calculate sizes does every folder.
+    internal ContextMenu ShowContextMenu(FilePanel panel, Control target, bool blank = false)
+    {
+        SetActive(panel);
+        var menu = new ContextMenu();
+        var selected = panel.SelectedEntries;
+        var current = panel.Current;
+        var kind = panel.Location.Kind;
+        // While a line of buttons is being built, Add only notes what the item would be.
+        List<(string Header, Func<Task> Action, string? Gesture, bool Enabled)>? capture = null;
+        void Add(string header, Func<Task> action, string? gesture = null, bool enabled = true)
+        {
+            if (capture != null)
+            {
+                capture.Add((header, action, gesture, enabled));
+                return;
+            }
+            var item = new MenuItem { Header = header, IsEnabled = enabled };
+            // Some shortcuts, like \ and *, aren't gestures Avalonia can show.
+            try { if (gesture != null) item.InputGesture = KeyGesture.Parse(gesture); } catch (ArgumentException) { }
+            item.Click += async (_, _) => await Run(action);
+            menu.Items.Add(item);
+        }
+        void Line()
+        {
+            if (menu.Items.Count > 0 && menu.Items[^1] is not Separator) menu.Items.Add(new Separator());
+        }
+        Task Sync(Action action) { action(); return Task.CompletedTask; }
+        void EditOnRightClick(Control control, CustomCommand command) => control.AddHandler(PointerPressedEvent, async (_, e) =>
+        {
+            if (!e.GetCurrentPoint(control).Properties.IsRightButtonPressed) return;
+            e.Handled = true;
+            menu.Close();
+            await Run(() => OpenSettings(SettingsDialog.CommandsTab, command.Id));
+        }, RoutingStrategies.Tunnel);
+        string CommandTip(CustomCommand command) => (command.Description is { Length: > 0 } about ? about + "\n" : "") + "Right-click to edit it";
+        void AddCommand(CustomCommand command)
+        {
+            var item = new MenuItem { Header = command.Name };
+            if (CustomCommands.Icon(command) is { } icon) item.Icon = new Image { Source = icon, Width = 16, Height = 16 };
+            ToolTip.SetTip(item, CommandTip(command));
+            item.Click += (_, _) => RunCommand(command, panel);
+            EditOnRightClick(item, command);
+            menu.Items.Add(item);
+        }
+        // A line of buttons. Each closes the menu and does its job; the line itself does nothing.
+        // Ones that don't fit what's picked are greyed rather than left out, so the line keeps its shape.
+        void AddButtons(IEnumerable<string> keys)
+        {
+            var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
+            Button Make(object content, string tip, bool enabled, Func<Task> action)
+            {
+                var button = new Button { Content = content, IsEnabled = enabled, MinWidth = 70, Padding = new Thickness(10, 4), HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center };
+                ToolTip.SetTip(button, tip);
+                button.Click += async (_, _) =>
+                {
+                    menu.Close();
+                    await Run(action);
+                };
+                row.Children.Add(button);
+                return button;
+            }
+            foreach (var key in keys)
+            {
+                if (CustomCommands.Find(key, _settings.Commands) is { } command)
+                {
+                    var content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
+                    if (CustomCommands.Icon(command) is { } icon) content.Children.Add(new Image { Source = icon, Width = 16, Height = 16 });
+                    content.Children.Add(new TextBlock { Text = command.Label is { Length: > 0 } label ? label : command.Name, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+                    EditOnRightClick(Make(content, $"{command.Name}\n{CommandTip(command)}", true, () => Sync(() => RunCommand(command, panel))), command);
+                    continue;
+                }
+                if (FindCommand(key) is not { } builtIn) continue;
+                capture = [];
+                var shown = Emit(builtIn);
+                var found = capture.FirstOrDefault();
+                capture = null;
+                var text = shown?.Button ?? MenuItems.ButtonLabel(key);
+                var tip = (found.Header ?? builtIn.Name) + (found.Gesture != null ? $" ({found.Gesture})" : "");
+                Make(text, tip, found.Header != null && found.Enabled, found.Action ?? (() => Task.CompletedTask));
+            }
+            menu.Items.Add(new MenuItem { Header = row, Classes = { "buttons" }, StaysOpenOnClick = true });
+        }
+
+        var spot = new MenuSpot(this, panel, blank);
+
+        // The user's order. Each item only shows where it makes sense.
+        foreach (var key in MenuItems.Parse(_settings.Display?.Menu, _settings.Commands))
+        {
+            if (MenuItems.IsGroup(key)) AddButtons(MenuItems.Members(key));
+            else if (key == MenuItems.Separator) Line();
+            else if (FindCommand(key) is { } builtIn) Emit(builtIn);
+            else if (CustomCommands.Find(key, _settings.Commands) is { } command) AddCommand(command);
+        }
+        if (menu.Items.Count > 0 && menu.Items[^1] is Separator) menu.Items.RemoveAt(menu.Items.Count - 1);
+        menu.Open(target);
+        return menu;
+
+        MenuShow? Emit(AppCommand command)
+        {
+            var show = command.InMenu != null ? command.InMenu(spot) : new MenuShow(command.Name);
+            if (show != null) Add(show.Label, show.Run ?? (() => command.Run(this, panel)), show.ShowShortcut ? command.Shortcut : null, show.Enabled);
+            return show;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ShellExecuteInfo
+    {
+        public int Size;
+        public uint Mask;
+        public IntPtr Window;
+        public string? Verb, File, Parameters, Directory;
+        public int Show;
+        public IntPtr InstanceApp, IdList;
+        public string? Class;
+        public IntPtr ClassKey;
+        public uint HotKey;
+        public IntPtr Icon, Process;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool ShellExecuteExW(ref ShellExecuteInfo info);
+}

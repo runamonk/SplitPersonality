@@ -1,0 +1,234 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SplitPersonality.SettingsDialog"
+        Title="Settings" Width="760" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource AppSurfaceBrush}">
+  <Window.Styles>
+    <!-- Fluent's tab headers are sized for page titles. -->
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="Padding" Value="10,4" />
+    </Style>
+    <!-- The rows are moved around as controls, which the virtualizing panel loses track of and draws on top of each other.
+         These lists are short, so a plain panel costs nothing. -->
+    <Style Selector="ListBox">
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate>
+          <StackPanel />
+        </ItemsPanelTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="TextBlock.heading">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Opacity" Value="0.65" />
+      <Setter Property="Margin" Value="28,-8,0,0" />
+    </Style>
+  </Window.Styles>
+  <StackPanel Margin="26" Spacing="14">
+    <TextBlock Text="Settings" FontSize="23" FontWeight="SemiBold" />
+
+    <!-- Every tab gets the same height, so switching doesn't resize the window. -->
+    <TabControl x:Name="Tabs" Padding="0,12,0,0">
+      <TabItem Header="General">
+        <StackPanel Spacing="14" MinHeight="470">
+          <TextBlock Classes="heading" Text="WHEN IT STARTS" />
+          <RadioButton x:Name="RememberFolders" GroupName="Startup" Content="Open the folders from last time" />
+          <RadioButton x:Name="FixedFolders" GroupName="Startup" Content="Always open these folders" />
+          <Grid x:Name="FixedRows" ColumnDefinitions="50,*,Auto" RowDefinitions="Auto,Auto" RowSpacing="8" ColumnSpacing="8" Margin="28,0,0,0">
+            <TextBlock Text="Left" VerticalAlignment="Center" />
+            <TextBox x:Name="LeftFolder" Grid.Column="1" PlaceholderText="Your home folder" AutomationProperties.Name="Left folder" />
+            <Button Grid.Column="2" Content="Browse…" Click="BrowseLeft_Click" />
+            <TextBlock Grid.Row="1" Text="Right" VerticalAlignment="Center" />
+            <TextBox x:Name="RightFolder" Grid.Row="1" Grid.Column="1" PlaceholderText="Your home folder" AutomationProperties.Name="Right folder" />
+            <Button Grid.Row="1" Grid.Column="2" Content="Browse…" Click="BrowseRight_Click" />
+          </Grid>
+
+          <TextBlock Classes="heading" Text="WINDOWS" Margin="0,10,0,0" />
+          <CheckBox x:Name="AllowMultipleCopies" Content="Allow more than one copy of Split Personality" />
+          <TextBlock Classes="hint" Text="Otherwise starting it again brings the open window forward." />
+          <CheckBox x:Name="RunAsAdministrator" Content="Always run as administrator" Margin="0,6,0,0" />
+          <TextBlock Classes="hint" TextWrapping="Wrap" Text="Asks Windows for admin rights each time it starts, from the next start. Windows then blocks dragging files in from Explorer. Without this, a copy or move that needs admin rights asks for them on its own." />
+
+          <TextBlock Classes="heading" Text="UPDATES" Margin="0,10,0,0" />
+          <CheckBox x:Name="CheckOnStartup" Content="Check for updates when Split Personality starts" />
+          <StackPanel x:Name="EveryDaysRow" Orientation="Horizontal" Spacing="10" Margin="28,0,0,0">
+            <TextBlock Text="Only once every" VerticalAlignment="Center" />
+            <NumericUpDown x:Name="EveryDays" Width="120" Minimum="0" Maximum="365" Increment="1" FormatString="0" AutomationProperties.Name="Days between update checks" />
+            <TextBlock Text="days (0 checks every time)" VerticalAlignment="Center" Opacity="0.65" />
+          </StackPanel>
+        </StackPanel>
+      </TabItem>
+
+      <TabItem Header="Panels">
+        <StackPanel Spacing="14" MinHeight="470">
+          <TextBlock Classes="heading" Text="WHAT SHOWS" />
+          <CheckBox x:Name="ShowHidden" Content="Show hidden files and folders" />
+          <CheckBox x:Name="ShowSystem" Content="Show protected Windows files too" />
+          <TextBlock Classes="hint" Text="Hidden system files such as desktop.ini and $Recycle.Bin. Best left off." />
+          <CheckBox x:Name="ShowIcons" Content="Show Windows file icons" />
+          <TextBlock Classes="hint" Text="Off draws simple outlines instead, which is a little quicker on huge folders." />
+          <CheckBox x:Name="ExactSizes" Content="Show sizes in bytes (1,234,567) instead of 1.18 MB" />
+
+          <TextBlock Classes="heading" Text="BEHAVIOR" Margin="0,10,0,0" />
+          <CheckBox x:Name="FoldersFirst" Content="Keep folders above files, however the list is sorted" />
+          <CheckBox x:Name="ClearFilter" Content="Clear a panel's filter when it opens another folder" />
+          <TextBlock Classes="hint" Text="Press * in a panel and type to filter it. The filter shows in the panel's status bar; Esc clears it." />
+          <CheckBox x:Name="AutoRefresh" Content="Refresh a panel when its folder changes" />
+          <TextBlock Classes="hint" Text="Some network folders can't be watched; Ctrl+R refreshes them." />
+
+          <TextBlock Classes="heading" Text="TABS" Margin="0,10,0,0" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Show a panel's tabs" VerticalAlignment="Center" />
+            <ComboBox x:Name="TabsWhere" Width="260" AutomationProperties.Name="Where tabs go">
+              <ComboBoxItem Content="Above the list" />
+              <ComboBoxItem Content="Below the list" />
+              <ComboBoxItem Content="Between the panels, up and down" />
+            </ComboBox>
+          </StackPanel>
+          <TextBlock Classes="hint" TextWrapping="Wrap" Text="Tabs only show once a panel has two. Ctrl+T opens one, Ctrl+W closes it, Ctrl+Tab moves between them." />
+
+          <TextBlock Classes="heading" Text="TOOLBAR AND MENU" Margin="0,10,0,0" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="action" Content="Customize the toolbar…" Click="CustomizeToolbar_Click" />
+            <Button Classes="action" Content="Customize the right-click menu…" Click="CustomizeMenu_Click" />
+          </StackPanel>
+          <TextBlock Classes="hint" Margin="0,-6,0,0" Text="Also from right-clicking a panel's toolbar, or Customize this menu… at the bottom of the right-click menu." />
+        </StackPanel>
+      </TabItem>
+
+      <TabItem Header="Commands">
+        <Grid ColumnDefinitions="190,*" ColumnSpacing="18" MinHeight="470">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+              <Button Content="New" Click="CommandNew_Click" />
+              <Button x:Name="CommandDelete" Content="Delete" Click="CommandDelete_Click" />
+            </StackPanel>
+            <TextBlock DockPanel.Dock="Top" Classes="heading" Text="YOUR COMMANDS" Margin="0,0,0,6" />
+            <ListBox x:Name="CommandList" AutomationProperties.Name="Your commands" />
+          </DockPanel>
+          <StackPanel x:Name="CommandEditor" Grid.Column="1" Spacing="8">
+            <TextBlock Classes="heading" Text="NAME" />
+            <TextBox x:Name="CommandName" AutomationProperties.Name="Command name" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="6" Margin="0,6,0,0">
+              <TextBlock Classes="heading" Text="BUTTON LABEL" />
+              <TextBlock Grid.Column="1" Classes="heading" Text="DESCRIPTION" />
+              <TextBox x:Name="CommandLabel" Grid.Row="1" PlaceholderText="Icon only" AutomationProperties.Name="Button label" />
+              <TextBox x:Name="CommandDescription" Grid.Row="1" Grid.Column="1" PlaceholderText="Shown when hovering" AutomationProperties.Name="Description" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,0">
+              <TextBlock Classes="heading" Text="COMMAND" VerticalAlignment="Bottom" />
+              <Button Grid.Column="1" Content="Browse…" Click="BrowseCommand_Click" />
+            </Grid>
+            <TextBox x:Name="CommandLine" Height="90" TextWrapping="Wrap" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12"
+                     PlaceholderText="&quot;C:\Program Files\Git\git-bash.exe&quot; --cd={folder}" AutomationProperties.Name="Command" />
+            <TextBlock x:Name="CommandHelp" TextWrapping="Wrap" Opacity="0.65" />
+            <TextBlock Text="To use one, add it from Available in Panels > Customize the toolbar or menu. Right-click its button or menu item to come back here."
+                       TextWrapping="Wrap" Opacity="0.65" Margin="0,6,0,0" />
+          </StackPanel>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="Copying">
+        <StackPanel Spacing="14" MinHeight="470">
+          <TextBlock Classes="heading" Text="COPY AND MOVE" />
+          <CheckBox x:Name="ConfirmCopyMove" Content="Ask where to before copying or moving (F5 and F6)" />
+          <TextBlock Classes="hint" Text="Shows the other panel's folder, so it can be changed first. Dragging and pasting never ask." />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="When a file is already there" VerticalAlignment="Center" />
+            <ComboBox x:Name="Conflicts" Width="240" AutomationProperties.Name="When a file is already there">
+              <ComboBoxItem Content="Ask each time" />
+              <ComboBoxItem Content="Replace it" />
+              <ComboBoxItem Content="Skip it" />
+              <ComboBoxItem Content="Keep both (rename the new one)" />
+              <ComboBoxItem Content="Replace it only if older" />
+            </ComboBox>
+          </StackPanel>
+
+          <TextBlock Classes="heading" Text="DELETE" Margin="0,10,0,0" />
+          <CheckBox x:Name="UseRecycleBin" Content="Send deleted files to the Recycle Bin" />
+          <TextBlock Classes="hint" Text="Shift+Delete always deletes for good, and always asks first." />
+          <CheckBox x:Name="ConfirmDelete" Content="Ask before deleting" />
+        </StackPanel>
+      </TabItem>
+
+      <TabItem Header="Archives">
+        <StackPanel Spacing="14" MinHeight="470">
+          <TextBlock Classes="heading" Text="OPENING" />
+          <CheckBox x:Name="OpenAsFolders" Content="Open archives in the panel, like folders" />
+          <TextBlock Classes="hint" Text="Zip, 7z, rar, tar, tar.gz, tar.bz2 and tar.xz. Otherwise Enter opens them with their Windows app; Shift+Enter always does." />
+          <CheckBox x:Name="RememberPasswords" Content="Remember archive passwords until Split Personality closes" />
+          <TextBlock Classes="hint" Text="They're kept in memory only and never saved." />
+
+          <TextBlock Classes="heading" Text="NEW ARCHIVES START AS" Margin="0,10,0,0" />
+          <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
+            <TextBlock Text="Format" VerticalAlignment="Center" />
+            <ComboBox x:Name="ArchiveFormat" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Archive format">
+              <ComboBoxItem Content="Zip (.zip)" />
+              <ComboBoxItem Content="Tar (.tar)" />
+              <ComboBoxItem Content="Gzipped tar (.tar.gz)" />
+            </ComboBox>
+            <TextBlock Grid.Row="1" Text="Compression" VerticalAlignment="Center" />
+            <ComboBox x:Name="ArchiveLevel" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Compression">
+              <ComboBoxItem Content="None" Tag="0" />
+              <ComboBoxItem Content="Fast" Tag="3" />
+              <ComboBoxItem Content="Normal" Tag="6" />
+              <ComboBoxItem Content="Smallest" Tag="9" />
+            </ComboBox>
+            <TextBlock Grid.Row="2" Text="Encryption" VerticalAlignment="Center" />
+            <ComboBox x:Name="ArchiveEncryption" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Encryption">
+              <ComboBoxItem Content="AES-256 (strong)" />
+              <ComboBoxItem Content="ZipCrypto (weak; Windows Explorer can open it)" />
+            </ComboBox>
+          </Grid>
+          <TextBlock Text="The new-archive window remembers what you last picked, so these change as you use it." TextWrapping="Wrap" Opacity="0.65" />
+        </StackPanel>
+      </TabItem>
+
+      <TabItem Header="Quick open">
+        <StackPanel Spacing="14" MinHeight="470">
+          <TextBlock Text="Ctrl+Shift+O finds a folder by name: favorites, recent folders and drives, and every folder on the computer through Everything."
+                     TextWrapping="Wrap" Opacity="0.65" />
+          <CheckBox x:Name="UseEverything" Content="Search the whole computer with Everything" />
+          <TextBlock x:Name="EverythingState" Classes="hint" />
+          <CheckBox x:Name="IncludeFiles" Content="Find files too; opening one shows it in its folder" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Show at most" VerticalAlignment="Center" />
+            <NumericUpDown x:Name="MaxResults" Width="120" Minimum="5" Maximum="500" Increment="5" FormatString="0" AutomationProperties.Name="Most results" />
+            <TextBlock Text="results from Everything" VerticalAlignment="Center" Opacity="0.65" />
+          </StackPanel>
+          <TextBlock Text="Leave out (one per line, %variables% work)" />
+          <TextBox x:Name="Excluded" AcceptsReturn="True" Height="70" TextWrapping="NoWrap" AutomationProperties.Name="Folders to leave out" />
+        </StackPanel>
+      </TabItem>
+
+      <TabItem Header="Programs">
+        <StackPanel Spacing="14" MinHeight="470">
+          <TextBlock Classes="heading" Text="EDIT (F4)" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBox x:Name="Editor" PlaceholderText="notepad.exe" AutomationProperties.Name="Editor" />
+            <Button Grid.Column="1" Content="Browse…" Click="BrowseEditor_Click" />
+          </Grid>
+          <TextBlock Text="The program F4 opens files in. Empty uses Notepad." TextWrapping="Wrap" Opacity="0.65" Margin="0,-8,0,0" />
+
+          <TextBlock Classes="heading" Text="TERMINAL" Margin="0,10,0,0" />
+          <TextBox x:Name="Terminal" PlaceholderText="wt.exe -d &quot;{folder}&quot;" AutomationProperties.Name="Terminal command" />
+          <TextBlock Text="The command for Open terminal here. {folder} becomes the folder. Empty uses Windows Terminal, or Command Prompt without it."
+                     TextWrapping="Wrap" Opacity="0.65" Margin="0,-8,0,0" />
+        </StackPanel>
+      </TabItem>
+    </TabControl>
+
+    <TextBlock x:Name="ErrorText" Foreground="{DynamicResource AppErrorBrush}" TextWrapping="Wrap" IsVisible="False" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Classes="action quiet" Content="Cancel" Click="Cancel_Click" />
+      <Button Classes="action" Content="Apply" Click="Apply_Click" ToolTip.Tip="Save the changes and keep this open" />
+      <Button Classes="action primary" Content="Save" Click="Save_Click" />
+    </StackPanel>
+  </StackPanel>
+</Window>
