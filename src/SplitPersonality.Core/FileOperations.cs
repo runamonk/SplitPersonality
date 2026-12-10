@@ -5,29 +5,31 @@ public static class FileOperations
 {
     private static readonly EnumerationOptions All = new() { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = true };
 
-    public static void Copy(IReadOnlyList<string> sources, string destination, Operation op)
+    // A new name is for a single source: it lands as that name instead of its own.
+    public static void Copy(IReadOnlyList<string> sources, string destination, Operation op, string? newName = null)
     {
         Check(sources, destination, "copy");
         Measure(sources, op);
         foreach (var source in sources)
         {
             op.Token.ThrowIfCancellationRequested();
-            var target = Path.Combine(destination, Path.GetFileName(source));
+            var name = newName ?? Path.GetFileName(source);
+            var target = Path.Combine(destination, name);
             // Copying something into the folder it's already in makes a second copy beside it.
-            if (PathRules.AreEqual(source, target)) target = PathRules.FreeName(destination, Path.GetFileName(source));
+            if (PathRules.AreEqual(source, target)) target = PathRules.FreeName(destination, name);
             if (Directory.Exists(source)) CopyFolder(source, target, op);
             else CopyFile(source, target, op);
         }
     }
 
-    public static void Move(IReadOnlyList<string> sources, string destination, Operation op)
+    public static void Move(IReadOnlyList<string> sources, string destination, Operation op, string? newName = null)
     {
         Check(sources, destination, "move");
         Measure(sources, op);
         foreach (var source in sources)
         {
             op.Token.ThrowIfCancellationRequested();
-            var target = Path.Combine(destination, Path.GetFileName(source));
+            var target = Path.Combine(destination, newName ?? Path.GetFileName(source));
             if (PathRules.AreEqual(source, target)) continue;
             if (Directory.Exists(source)) MoveFolder(source, target, op);
             else MoveFile(source, target, op);

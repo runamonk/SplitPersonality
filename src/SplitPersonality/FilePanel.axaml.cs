@@ -64,6 +64,7 @@ public partial class FilePanel : UserControl
         _refreshSoon.Tick += async (_, _) => { _refreshSoon.Stop(); await Refresh(); };
         AddHandler(GotFocusEvent, (_, _) => Host?.SetActive(this), RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerPressedEvent, (_, _) => Host?.SetActive(this), RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, MouseBackForward, RoutingStrategies.Tunnel);
         List.AddHandler(KeyDownEvent, List_KeyDown, RoutingStrategies.Tunnel);
         List.AddHandler(TextInputEvent, List_TextInput, RoutingStrategies.Tunnel);
         List.AddHandler(PointerPressedEvent, List_PointerPressed, RoutingStrategies.Tunnel);
@@ -227,6 +228,15 @@ public partial class FilePanel : UserControl
     internal async Task GoRoot()
     {
         if (Root() is { } root) await Navigate(root);
+    }
+
+    // A mouse's thumb buttons go back and forward in the panel under it.
+    private async void MouseBackForward(object? sender, PointerPressedEventArgs e)
+    {
+        var kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        if (kind is not (PointerUpdateKind.XButton1Pressed or PointerUpdateKind.XButton2Pressed)) return;
+        e.Handled = true;
+        await Run(kind == PointerUpdateKind.XButton1Pressed ? GoBack : GoForward);
     }
 
     internal bool CanGoBack => _back.Count > 0;
@@ -968,8 +978,18 @@ public partial class FilePanel : UserControl
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Shift) && !e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             e.DragEffects = DragDropEffects.Copy;
-            asked = await AskCopyOrMove(anchor, e.GetPosition(anchor), place.Kind == LocationKind.Archive);
-            if (asked == null) return;
+            // Archives dropped on a folder can also be unpacked there.
+            var extractable = place.Kind == LocationKind.Folder && sources.All(s => ArchiveFormats.IsArchive(s) && File.Exists(s)) ? sources : null;
+            // Moving things into the folder they're already in does nothing, so it isn't offered.
+            var canMove = place.Kind != LocationKind.Folder || !sources.All(s => PathRules.AreEqual(Path.GetDirectoryName(s) ?? "", folder!));
+            var choice = await AskCopyOrMove(anchor, e.GetPosition(anchor), place.Kind == LocationKind.Archive, extractable, canMove);
+            if (choice == null) return;
+            if (choice is DropChoice.ExtractHere or DropChoice.ExtractToFolder)
+            {
+                await Host.Run(() => Host.ExtractArchiveFiles(sources, folder!, ownFolder: choice == DropChoice.ExtractToFolder));
+                return;
+            }
+            asked = choice == DropChoice.Move;
         }
         if (place.Kind == LocationKind.Device)
         {
@@ -987,13 +1007,20 @@ public partial class FilePanel : UserControl
         }
         var move = asked ?? EffectFor(e, sources, folder!) == DragDropEffects.Move;
         if (asked == null) e.DragEffects = move ? DragDropEffects.Move : DragDropEffects.Copy;
+        if (!move && sources.Count == 1 && PathRules.AreEqual(Path.GetDirectoryName(sources[0]) ?? "", folder!))
+        {
+            await Host.Run(() => Host.CopyBeside(sources[0]));
+            return;
+        }
         await Host.Transfer(sources, folder!, move, confirm: false);
     }
 
-    // True to move, false to copy, null when the menu is dismissed.
-    private Task<bool?> AskCopyOrMove(Control anchor, Point at, bool archive)
+    private enum DropChoice { Copy, Move, ExtractHere, ExtractToFolder }
+
+    // Null when the menu is dismissed. Extract choices show only when archives are given.
+    private Task<DropChoice?> AskCopyOrMove(Control anchor, Point at, bool archive, IReadOnlyList<string>? archives, bool canMove)
     {
-        var answer = new TaskCompletionSource<bool?>();
+        var answer = new TaskCompletionSource<DropChoice?>();
         var menu = new ContextMenu
         {
             PlacementTarget = anchor,
@@ -1002,15 +1029,22 @@ public partial class FilePanel : UserControl
             PlacementAnchor = Avalonia.Controls.Primitives.PopupPositioning.PopupAnchor.TopLeft,
             PlacementGravity = Avalonia.Controls.Primitives.PopupPositioning.PopupGravity.BottomRight,
         };
-        MenuItem Choice(string header, bool? move)
+        MenuItem Choice(string header, DropChoice? choice)
         {
             var item = new MenuItem { Header = header };
-            item.Click += (_, _) => answer.TrySetResult(move);
+            item.Click += (_, _) => answer.TrySetResult(choice);
             return item;
         }
-        menu.Items.Add(Choice(archive ? "Add to the archive" : "Copy here", false));
-        menu.Items.Add(Choice(archive ? "Move into the archive" : "Move here", true));
+        menu.Items.Add(Choice(archive ? "Add to the archive" : "Copy here", DropChoice.Copy));
+        if (canMove) menu.Items.Add(Choice(archive ? "Move into the archive" : "Move here", DropChoice.Move));
         menu.Items.Add(new Separator());
+        if (archives != null)
+        {
+            menu.Items.Add(Choice("Extract here", DropChoice.ExtractHere));
+            menu.Items.Add(Choice(archives.Count == 1 ? $"Extract to \"{MainWindow.StripArchiveExtension(Path.GetFileName(archives[0]))}\\\"" : "Extract each to its own folder",
+                DropChoice.ExtractToFolder));
+            menu.Items.Add(new Separator());
+        }
         menu.Items.Add(Choice("Cancel", null));
         // Closed comes before a click's handler runs, so the answer waits a turn before giving up.
         menu.Closed += (_, _) => Dispatcher.UIThread.Post(() => answer.TrySetResult(null));

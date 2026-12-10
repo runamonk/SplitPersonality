@@ -140,6 +140,12 @@ public partial class MainWindow
                 _ => null
             }
         },
+        new("CopyAs", "Copy as…", "M 2,3 L 10,3 L 10,13 L 2,13 Z M 6,13 L 6,17 L 9,17 M 10,18 L 11,15 L 17,9 L 19,11 L 13,17 Z",
+            (h, p) => h.CopyOrMoveAs(move: false))
+            { Shortcut = "Shift+F5", Button = "Copy as", InMenu = s => When(s.Picked && s.Kind == LocationKind.Folder, "Copy as…") },
+        new("MoveAs", "Move as…", "M 2,3 L 10,3 L 10,17 L 2,17 Z M 6,10 L 11,10 M 11,18 L 12,15 L 17,10 L 19,12 L 14,17 Z",
+            (h, p) => h.CopyOrMoveAs(move: true))
+            { Shortcut = "Shift+F6", Button = "Move as", InMenu = s => When(s.Picked && s.Kind == LocationKind.Folder, "Move as…") },
         new("Copy", "Copy", "M 7,7 L 17,7 L 17,17 L 7,17 Z M 4,13 L 3,13 L 3,3 L 13,3 L 13,4", (h, p) => h.ClipboardCopy(cut: false))
             { Shortcut = "Ctrl+C", InMenu = s => When(s.Picked && s.Kind == LocationKind.Folder, "Copy") },
         new("Cut", "Cut", "M 3.5,14.5 A 2.5,2.5 0 1 0 8.5,14.5 A 2.5,2.5 0 1 0 3.5,14.5 M 11.5,14.5 A 2.5,2.5 0 1 0 16.5,14.5 A 2.5,2.5 0 1 0 11.5,14.5 M 7.5,12.5 L 15,2 M 12.5,12.5 L 5,2",

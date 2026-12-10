@@ -63,7 +63,7 @@ internal sealed record DisplaySettings(bool ShowHidden = false, bool ShowSystem 
     bool ShowIcons = true, bool ExactSizes = false, bool ClearFilterOnFolderChange = true,
     bool AutoRefresh = true, string[]? Toolbar = null, string[]? Menu = null, TabPlacement Tabs = TabPlacement.Top);
 
-internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecycleBin = true, bool ConfirmCopyMove = true,
+internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecycleBin = true, bool ConfirmCopyMove = false,
     ConflictMode Conflicts = ConflictMode.Ask);
 
 // OpenAsFolders browses archives inside the panel; otherwise Enter opens them with their Windows app.

@@ -111,6 +111,22 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void CopyAndMoveCanGiveANewName()
+    {
+        var a = Write("a.txt", "one");
+        var to = Path.Combine(_root, "to");
+        Directory.CreateDirectory(to);
+        FileOperations.Copy([a], to, new Operation(), "b.txt");
+        Assert.Equal("one", File.ReadAllText(Path.Combine(to, "b.txt")));
+        // The same name in the same folder still makes a second copy.
+        FileOperations.Copy([a], _root, new Operation(), "a.txt");
+        Assert.True(File.Exists(Path.Combine(_root, "a (2).txt")));
+        FileOperations.Move([a], to, new Operation(), "c.txt");
+        Assert.False(File.Exists(a));
+        Assert.Equal("one", File.ReadAllText(Path.Combine(to, "c.txt")));
+    }
+
+    [Fact]
     public void AFolderCantGoIntoItself()
     {
         var folder = Folder("box");

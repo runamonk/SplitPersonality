@@ -151,7 +151,7 @@ public partial class MainWindow
         paths.Count == 1 ? Path.GetFileName(Path.TrimEndingDirectorySeparator(paths.First())) : $"{paths.Count} items";
 
     // Copy or move on disk, from anywhere (the other panel, a drop, the clipboard) into a folder.
-    internal async Task Transfer(IReadOnlyList<string> sources, string destination, bool move, bool confirm = true)
+    internal async Task Transfer(IReadOnlyList<string> sources, string destination, bool move, bool confirm = true, string? newName = null)
     {
         var verb = move ? "Move" : "Copy";
         if (confirm && Operations.ConfirmCopyMove)
@@ -167,19 +167,24 @@ public partial class MainWindow
             // Caught here, not left to the job, so a debugger doesn't stop on it.
             try
             {
-                if (move) FileOperations.Move(sources, destination, op);
-                else FileOperations.Copy(sources, destination, op);
+                if (move) FileOperations.Move(sources, destination, op, newName);
+                else FileOperations.Copy(sources, destination, op, newName);
             }
             catch (UnauthorizedAccessException) { denied = true; }
         });
         // Somewhere like C:\ needs admin rights. Windows' own copy engine asks for them, the way Explorer does;
-        // anything already moved is left out, and anything already copied it asks about.
-        if (denied)
+        // anything already moved is left out, and anything already copied it asks about. It can't rename on the way.
+        if (denied && newName != null)
+        {
+            ShowNotice($"Windows needs admin rights to write to {destination}. {(move ? "Move" : "Copy")} it there without a new name, then rename it.");
+            done = false;
+        }
+        else if (denied)
         {
             var left = sources.Where(s => File.Exists(s) || Directory.Exists(s)).ToList();
             done = left.Count > 0 && await RunDevice($"{(move ? "Moving" : "Copying")} {Describe(left)} with admin rights", left, destination, move);
         }
-        await RefreshShowing(destination, select: done && sources.Count == 1 ? Path.GetFileName(sources[0]) : null);
+        await RefreshShowing(destination, select: done && sources.Count == 1 ? newName ?? Path.GetFileName(sources[0]) : null);
         if (move) foreach (var folder in sources.Select(Path.GetDirectoryName).OfType<string>().Distinct(PathRules.Comparer)) await RefreshShowing(folder);
     }
 
@@ -230,6 +235,50 @@ public partial class MainWindow
         }
         if (source.Location.Kind != LocationKind.Folder) return;
         await Transfer(selected.Select(e => e.Path).ToList(), target.Location.Path, move);
+    }
+
+    // One item copied into the folder it's already in: ask what the copy should be called.
+    internal async Task CopyBeside(string source)
+    {
+        var folder = Path.GetDirectoryName(source)!;
+        var name = Path.GetFileName(source);
+        var stem = Directory.Exists(source) ? name.Length : Path.GetFileNameWithoutExtension(name).Length;
+        var chosen = await Prompt($"Copy {name}", $"In {folder}, as:", name, "Copy", CheckName(folder, null), selectLength: stem);
+        if (chosen == null) return;
+        await Transfer([source], folder, move: false, confirm: false, newName: FolderListing.ValidateName(chosen));
+    }
+
+    // Copy or move on disk, always asking where to. One item can get a new name on the way;
+    // it starts in the other panel's folder, or this one when that isn't a folder.
+    private async Task CopyOrMoveAs(bool move)
+    {
+        var source = _active;
+        var selected = source.SelectedEntries;
+        if (selected.Count == 0) return;
+        if (source.Location.Kind != LocationKind.Folder || selected.Any(e => e.IsDrive)) { ShowNotice("Copy as and Move as work on files and folders on disk."); return; }
+        var folder = Other(source).Location.Kind == LocationKind.Folder ? Other(source).Location.Path : source.Location.Path;
+        var verb = move ? "Move" : "Copy";
+        var sources = selected.Select(e => e.Path).ToList();
+        if (selected.Count > 1)
+        {
+            var chosen = await Prompt($"{verb} {Describe(sources)} as", "To this folder:", folder, verb,
+                text => Directory.Exists(text.Trim().Trim('"')) ? null : "That folder isn't there. Pick a folder that exists.");
+            if (chosen != null) await Transfer(sources, PathRules.Normalize(chosen), move, confirm: false);
+            return;
+        }
+        var entry = selected[0];
+        var initial = Path.Combine(folder, entry.Name);
+        var stem = entry.IsFolder ? entry.Name.Length : Path.GetFileNameWithoutExtension(entry.Name).Length;
+        var target = await Prompt($"{verb} {entry.Name} as", "To this path, with the name it should have:", initial, verb, text =>
+        {
+            var path = text.Trim().Trim('"');
+            if (!Directory.Exists(Path.GetDirectoryName(path))) return "That folder isn't there. Pick a folder that exists.";
+            try { FolderListing.ValidateName(Path.GetFileName(path)); return null; }
+            catch (IOException e) { return e.Message; }
+        }, selectStart: initial.Length - entry.Name.Length, selectLength: stem);
+        if (target == null) return;
+        target = target.Trim().Trim('"');
+        await Transfer(sources, PathRules.Normalize(Path.GetDirectoryName(target)!), move, confirm: false, newName: FolderListing.ValidateName(Path.GetFileName(target)));
     }
 
     // A password-protected archive stays shut until its password is given, even where the names could be
@@ -393,26 +442,29 @@ public partial class MainWindow
         var archives = panel.SelectedEntries.Where(e => !e.IsFolder && ArchiveFormats.IsArchive(e.Path)).ToList();
         if (archives.Count == 0) { ShowNotice("Pick one or more archives to extract."); return; }
         if (where == ExtractTo.OtherPanel && Other(panel).Location.Kind != LocationKind.Folder) { ShowNotice("Open a folder in the other panel first."); return; }
+        var folder = where == ExtractTo.OtherPanel ? Other(panel).Location.Path : panel.Location.Path;
+        await ExtractArchiveFiles(archives.Select(a => a.Path).ToList(), folder, ownFolder: where == ExtractTo.OwnFolder);
+    }
+
+    // Archives on disk into a folder, or each into a new folder there named after it. Also used by a drop.
+    internal async Task ExtractArchiveFiles(IReadOnlyList<string> archives, string folder, bool ownFolder)
+    {
         foreach (var archive in archives)
         {
-            var index = await ReadArchive(archive.Path);
+            var index = await ReadArchive(archive);
             if (index == null) continue;
-            var destination = where switch
-            {
-                ExtractTo.OtherPanel => Other(panel).Location.Path,
-                ExtractTo.OwnFolder => PathRules.FreeName(panel.Location.Path, StripArchiveExtension(archive.Name)),
-                _ => panel.Location.Path
-            };
-            var (ok, password) = await EnsurePassword(archive.Path, index.Items);
+            var name = Path.GetFileName(archive);
+            var destination = ownFolder ? PathRules.FreeName(folder, StripArchiveExtension(name)) : folder;
+            var (ok, password) = await EnsurePassword(archive, index.Items);
             if (!ok) return;
-            if (!await RunJob($"Extracting {archive.Name}", op => Archives.Extract(archive.Path, password, index.Items, "", destination, op))) break;
+            if (!await RunJob($"Extracting {name}", op => Archives.Extract(archive, password, index.Items, "", destination, op))) break;
             await RefreshShowing(Path.GetDirectoryName(destination.TrimEnd('\\')) ?? destination, Path.GetFileName(destination));
             await RefreshShowing(destination);
         }
     }
 
     // "photos.tar.gz" → "photos".
-    private static string StripArchiveExtension(string name)
+    internal static string StripArchiveExtension(string name)
     {
         var stem = Path.GetFileNameWithoutExtension(name);
         return stem.EndsWith(".tar", StringComparison.OrdinalIgnoreCase) ? stem[..^4] : stem;
