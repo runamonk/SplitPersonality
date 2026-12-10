@@ -135,6 +135,50 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task MouseThumbButtonsGoBackAndForward()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        left.Select("photos");
+        await left.OpenCurrent();
+        await Settle(() => left.Location.Path == Path.Combine(Left, "photos"));
+        var point = left.List.TranslatePoint(new Point(20, 20), window)!.Value;
+
+        window.MouseDown(point, MouseButton.XButton1);
+        window.MouseUp(point, MouseButton.XButton1);
+        await Settle(() => left.Location.Path == Left);
+        window.MouseDown(point, MouseButton.XButton2);
+        window.MouseUp(point, MouseButton.XButton2);
+        await Settle(() => left.Location.Path == Path.Combine(Left, "photos"));
+    }
+
+    [AvaloniaFact]
+    public async Task ShiftF5CopiesAsANewName()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        left.Select("notes.md");
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.F5, RawInputModifiers.Shift);
+        var dialog = await DialogOf(window);
+        var input = dialog.FindDescendantOfType<TextBox>()!;
+        Assert.Equal(Path.Combine(Right, "notes.md"), input.Text);
+        Assert.Equal("notes", input.SelectedText);
+
+        // A name Windows won't take is refused before anything happens.
+        input.Text = Path.Combine(Right, "no?.md");
+        Key(dialog, Avalonia.Input.Key.Enter);
+        Assert.Contains(dialog, window.OwnedWindows);
+
+        input.Text = Path.Combine(Right, "renamed.md");
+        Key(dialog, Avalonia.Input.Key.Enter);
+        await Settle(() => File.Exists(Path.Combine(Right, "renamed.md")) && Names(Panel(window, "RightPanel")).Contains("renamed.md"));
+        Assert.Equal("notes", File.ReadAllText(Path.Combine(Right, "renamed.md")));
+        Assert.False(File.Exists(Path.Combine(Right, "notes.md")));
+        Assert.True(File.Exists(Path.Combine(Left, "notes.md")));
+    }
+
+    [AvaloniaFact]
     public async Task TabSwitchesPanelsAndF7MakesAFolderThere()
     {
         var window = await Open();
@@ -556,6 +600,72 @@ public sealed class WindowTests : IDisposable
         await Settle(() => File.Exists(Path.Combine(Right, "report 2.txt")), tries: 200);
         Assert.True(File.Exists(report));
         Assert.Same(menu, right.DropMenu);
+    }
+
+    [AvaloniaFact]
+    public async Task CopyingADropIntoItsOwnFolderAsksForAName()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var file = await window.StorageProvider.TryGetFileFromPathAsync(new Uri(Path.Combine(Left, "notes.md")));
+        var data = new DataTransfer();
+        data.Add(DataTransferItem.CreateFile(file!));
+        left.List.RaiseEvent(new DragEventArgs(DragDrop.DropEvent, data, left.List, new Point(5, 5), KeyModifiers.None));
+        // Moving it where it already is would do nothing, so that isn't offered.
+        Assert.Equal(["Copy here", "Cancel"], left.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        left.DropMenu!.Items.OfType<MenuItem>().Single(i => i.Header as string == "Copy here")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+
+        var dialog = await DialogOf(window);
+        var input = dialog.FindDescendantOfType<TextBox>()!;
+        Assert.Equal("notes.md", input.Text);
+        Assert.Equal("notes", input.SelectedText);
+        // Its own name is taken, so that's refused.
+        Key(dialog, Avalonia.Input.Key.Enter);
+        Assert.Contains(dialog, window.OwnedWindows);
+        input.Text = "notes copy.md";
+        Key(dialog, Avalonia.Input.Key.Enter);
+        await Settle(() => File.Exists(Path.Combine(Left, "notes copy.md")) && Names(left).Contains("notes copy.md"));
+        Assert.False(File.Exists(Path.Combine(Left, "notes (2).md")));
+    }
+
+    [AvaloniaFact]
+    public async Task DroppingAnArchiveOffersToExtractIt()
+    {
+        var window = await Open();
+        var right = Panel(window, "RightPanel");
+        var pack = Path.Combine(Left, "pack.zip");
+        Archives.Create(pack, [Path.Combine(Left, "notes.md")], new ArchiveOptions(), new Operation());
+        var file = await window.StorageProvider.TryGetFileFromPathAsync(new Uri(pack));
+        Assert.NotNull(file);
+        void Drop()
+        {
+            var data = new DataTransfer();
+            data.Add(DataTransferItem.CreateFile(file));
+            right.List.RaiseEvent(new DragEventArgs(DragDrop.DropEvent, data, right.List, new Point(5, 5), KeyModifiers.None));
+        }
+        void Pick(string header) => right.DropMenu!.Items.OfType<MenuItem>().Single(i => i.Header as string == header)
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+
+        Drop();
+        Assert.Equal(["Copy here", "Move here", "Extract here", "Extract to \"pack\\\"", "Cancel"],
+            right.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        Pick("Extract to \"pack\\\"");
+        await Settle(() => File.Exists(Path.Combine(Right, "pack", "notes.md")), tries: 200);
+
+        Drop();
+        Pick("Extract here");
+        await Settle(() => File.Exists(Path.Combine(Right, "notes.md")), tries: 200);
+        Assert.True(File.Exists(pack));
+        Assert.False(File.Exists(Path.Combine(Right, "pack.zip")));
+
+        // A plain file gets no extract choices.
+        var report = await window.StorageProvider.TryGetFileFromPathAsync(new Uri(Path.Combine(Left, "report 2.txt")));
+        var plain = new DataTransfer();
+        plain.Add(DataTransferItem.CreateFile(report!));
+        right.List.RaiseEvent(new DragEventArgs(DragDrop.DropEvent, plain, right.List, new Point(5, 5), KeyModifiers.None));
+        Assert.Equal(["Copy here", "Move here", "Cancel"], right.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        Pick("Cancel");
     }
 
     [AvaloniaFact]

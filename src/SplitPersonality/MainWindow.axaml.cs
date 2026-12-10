@@ -456,6 +456,8 @@ public partial class MainWindow : Window
             (Key.F4, _) when none => () => { EditCurrent(); return Task.CompletedTask; },
             (Key.F5, _) when none => () => CopyOrMove(move: false),
             (Key.F6, _) when none => () => CopyOrMove(move: true),
+            (Key.F5, _) when shift => () => CopyOrMoveAs(move: false),
+            (Key.F6, _) when shift => () => CopyOrMoveAs(move: true),
             (Key.F2, false) when none => Rename,
             (Key.F7, _) when none => NewFolder,
             (Key.N, _) when ctrlShift => NewFolder,
@@ -526,7 +528,7 @@ public partial class MainWindow : Window
 
     // A one-line question. Check returns an error to show, or null when the text is fine.
     internal async Task<string?> Prompt(string title, string description, string initial, string action, Func<string, string?>? check = null,
-        bool password = false, int selectLength = -1)
+        bool password = false, int selectLength = -1, int selectStart = 0)
     {
         var input = new TextBox { Text = initial };
         if (password) input.PasswordChar = '●';
@@ -558,7 +560,7 @@ public partial class MainWindow : Window
         dialog.Opened += (_, _) =>
         {
             input.Focus();
-            if (selectLength >= 0) { input.SelectionStart = 0; input.SelectionEnd = selectLength; }
+            if (selectLength >= 0) { input.SelectionStart = selectStart; input.SelectionEnd = selectStart + selectLength; }
             else input.SelectAll();
         };
         return await ShowOwnedDialogAsync<string?>(dialog);
