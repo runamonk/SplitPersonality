@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SplitPersonality.Core/SplitPersonality.Core.csproj" />
+    <Project Path="src/SplitPersonality/SplitPersonality.csproj" />
+    <Project Path="src/SplitPersonality.Updater/SplitPersonality.Updater.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SplitPersonality.Tests/SplitPersonality.Tests.csproj" />
+  </Folder>
+</Solution>

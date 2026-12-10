@@ -1,0 +1,238 @@
+# Split Personality
+
+![Split Personality icon](src/SplitPersonality/Assets/SplitPersonality.png)
+
+**Two panels. One of them is always right.**
+
+A portable two-panel file manager in the spirit of Directory Opus and DirMaster,
+built with C# / .NET 10 and Avalonia. Same look, themes, versioning and update
+checks as Brain Pending.
+
+## Run in VS Code
+
+Install the .NET 10 SDK and Microsoft's C# extension. Open this folder, select
+**Split Personality** in Run and Debug, and press **F5**.
+
+Or from a terminal:
+
+```powershell
+dotnet run --project src/SplitPersonality -- "C:\left\folder" "D:\right\folder"
+```
+
+Both folder arguments are optional. Without them each panel opens the folder it
+had last time (or the fixed folders set in Settings), then your home folder.
+
+## What works
+
+- Two panels side by side. Tab switches panels; drag the splitter to resize, double-click it to split evenly.
+- Folders, files and drives. Up past a drive root lists all drives with free space.
+  USB sticks, cards and mapped drives show up when plugged in; a panel on a drive that's pulled out goes back to the drive list.
+- Phones, watches and cameras that connect over MTP show up in the drive list too, though they have no drive letter.
+  Browse them, copy and move files to and from them (F5/F6, drag and drop, paste), rename, delete and make folders.
+  Their copies run in Windows' own copy window, which also asks about names already there.
+  Files on a device open from a copy; devices have no Recycle Bin, so deleting there is for good.
+- Tabs, when you want them. A panel shows no tabs until it has two: Ctrl+T, the toolbar's new tab button,
+  or "Open in a new tab" on a folder's right-click menu. Each tab keeps its own folder, history and sort.
+  Click a tab to pick it, drag it along the strip to move it, middle-click or Ctrl+W to close it, Ctrl+Tab to move
+  between them. Files dropped on a tab go into its folder, the same as dropping them on its list. They go above the list,
+  below it, or between the panels on one shared bar, written up and down (Settings > Panels). Tabs are remembered, and swap with their panel.
+- A toolbar on each panel: back, forward, up, root of the drive (`\`), a drive dropdown, the folder box, favorites, refresh,
+  swap panels and new tab.
+  Home, same-folder-in-the-other-panel, new folder, terminal and Explorer buttons can be added, and your own commands.
+  Right-click the toolbar ("Customize the toolbar…") to add, remove and reorder buttons in their own window.
+- The folder box is editable, and its dropdown (or Alt+Down) lists the last 20 folders.
+- The star opens favorites: add or remove this folder (or Ctrl+D), jump to one, or "Edit favorites…" to reorder,
+  add and remove them in their own window, where folders that are gone are marked.
+- Columns for name, size, type and modified. Click a header to sort. Names sort naturally (`report 2` before `report 10`).
+- Press `*` in a panel and type to filter it; the filter and its match count show in the panel's status bar.
+  Arrow keys still move through what's left, Backspace takes back a letter and Esc clears it.
+  Wildcards work once the filter has started (`*` then `*.jpg` shows only jpgs), spaces separate terms, and `!` hides matches.
+- Copy (F5) and move (F6) to the other panel, with a progress strip and Cancel.
+  Moves on the same drive are instant renames.
+- When a name already exists: Replace, Skip, Keep both (`name (2).txt`) or Stop,
+  optionally for the rest of the job. A default can be set in Settings.
+- Rename (F2), new folder (F7), delete to the Recycle Bin (F8 / Delete), or permanently (Shift+Delete).
+- Drag and drop between panels and to or from Explorer. Ctrl copies, Shift moves; a plain drop asks which.
+- Copying or moving somewhere that needs admin rights, like `C:\`, hands over to Windows' own copy engine,
+  which asks for them the way Explorer does.
+- Clipboard cut, copy and paste work with Explorer. Ctrl+Shift+C copies paths as text.
+- Panels refresh by themselves when files change on disk.
+- Open (Enter) with the Windows default program, F4 opens in your editor, Alt+Enter shows Windows properties.
+- The right-click menu starts short: copy path, clipboard, a line of Copy / Move / Rename buttons, and Properties.
+  Everything else (open, extract, delete, terminal, favorites and so on) can be added from "Customize this menu…"
+  at its bottom, which opens its own window. Items only show when they fit what's picked.
+  Any items, your commands included, can share a line of buttons: Ctrl-click up to five there
+  and press Group as buttons. Buttons that don't fit what's picked are greyed, so the line keeps its shape.
+- Calculate sizes works out folder sizes and shows them in the Size column until the panel moves on.
+  Ctrl+Shift+S, or right-clicking a folder, does the picked folders (just the one under the cursor if that's all);
+  right-clicking blank space or the toolbar button does every folder. With only files picked it does them all.
+  The menu item says what it will do. While it runs, the folder being measured
+  shows a spinner and a running total, the status bar shows progress, and Esc stops it.
+- Ctrl+P lists every command by name, your own included. Type a few letters and press Enter.
+  The palette, the toolbar and the right-click menu all draw on the same list, so any command can go in any of them.
+
+### Your own commands
+
+Settings > Commands holds programs you run from a toolbar button, the right-click menu or Ctrl+P,
+such as Git Bash or Claude Code in the current folder. A new command waits in Available in the toolbar
+and menu windows until added there. Right-click its button or menu item to edit it. Each has a name, an optional button label
+(otherwise the button shows the program's icon), a description for the tooltip, and a command line.
+Right-click the command box to put in a code; they're filled in when it runs.
+Directory Opus's `{sourcepath}`, `{destpath}` and `{filepath}` work too, so its commands paste straight in:
+
+| Code | Becomes |
+| --- | --- |
+| `{folder}` / `{foldername}` | This panel's folder, as a path / just its name |
+| `{file}` / `{name}` | The item under the cursor, as a path / just its name |
+| `{basename}` / `{ext}` | Its name without the extension / the extension without the dot |
+| `{files}` / `{names}` | Everything picked, as paths / just names |
+| `{other}` / `{otherfile}` | The other panel's folder / the item under its cursor (for diff tools) |
+
+Paths with spaces get quotes, unless the code is already in quotes. `%VARIABLES%` are expanded.
+Commands start in the panel's folder. A command that needs a code with nothing to stand for
+(a folder on a device, say) says so instead of running.
+
+```
+"C:\Program Files\Git\git-bash.exe" --cd={sourcepath}
+"%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe" new-tab --startingDirectory {sourcepath}
+"C:\Program Files\WinMerge\WinMergeU.exe" {file} {otherfile}
+```
+
+### Archives
+
+- Press Enter on a zip, 7z, rar, tar, tar.gz, tar.bz2 or tar.xz to browse it like a folder.
+- Copy files out of an archive with F5, move them out with F6, or extract whole archives with Alt+F9
+  (to the other panel, beside the archive, or into a folder named after it).
+- Zip, tar and tar.gz archives can be changed: F5/F6, drag and drop or paste into an archive panel adds files,
+  Delete removes them, and F7 makes a folder inside. New files in a password-protected zip get its password.
+- Open a file inside an archive and it is extracted to a temporary folder,
+  which is cleaned up when the app closes.
+- Password-protected archives (zip ZipCrypto and AES, 7z, rar) don't open at all until the password is given,
+  and say plainly when it is wrong. The password lasts while the archive is open in a panel, or for the
+  whole session if you allow it, and is never written to disk.
+- Alt+F5 creates a zip, tar or tar.gz from the selection. Zips can have a password
+  with AES-256 (7-Zip, WinRAR, WinZip) or ZipCrypto (opens in Windows Explorer, weak).
+- "New archive…" makes an empty zip, tar or tar.gz to drop or paste files into later. It can be added to the
+  right-click menu or the toolbar, and is in Ctrl+P. An empty archive can't have a password, since files added
+  later take the archive's; for a protected one, pick the files first and use Alt+F5.
+
+7z, rar, tar.bz2 and tar.xz can be opened but not changed or created: nothing free and managed writes them.
+Files in an archive can't be renamed yet. Adding to an AES-encrypted zip rewrites the whole archive,
+because the zip library can't add AES files in place.
+
+### Quick open
+
+Ctrl+Shift+O opens a small search box for folders. It lists favorites, recent
+folders and drives, and completes typed paths (`~`, `%APPDATA%`, `\\server\share`).
+If [Everything](https://www.voidtools.com/) is running, it searches every folder on
+your drives as you type. Enter opens in the active panel; Ctrl+Enter opens in the other one.
+Settings can include files too, change the result limit and exclude folders.
+
+### Keys
+
+| Key | Does |
+| --- | --- |
+| Ctrl+Shift+O | Quick open |
+| Ctrl+P | Find and run any command |
+| Tab | Switch panel |
+| Enter / Backspace | Open / go up |
+| Alt+Left / Alt+Right / Alt+Up | Back / forward / up |
+| \\ | Root of the drive |
+| F2 | Rename |
+| F3 / F4 | Open with Windows / edit |
+| F5 / F6 | Copy / move to the other panel |
+| F7 or Ctrl+Shift+N | New folder |
+| F8 or Delete | Recycle; Shift+Delete deletes permanently |
+| Alt+F5 / Alt+F9 | Create archive / extract |
+| * or Ctrl+F | Filter (Esc clears) |
+| Ctrl+L or Alt+D | Edit the path (Alt+Down for recent folders) |
+| Ctrl+D | Favorite this folder |
+| Ctrl+R | Refresh |
+| Ctrl+Shift+S | Calculate folder sizes |
+| Ctrl+A, Insert | Select all, toggle selection and move down |
+| Ctrl+C / Ctrl+X / Ctrl+V | Clipboard |
+| Ctrl+Shift+C | Copy paths |
+| Ctrl+U | Swap panels (and their tabs) |
+| Ctrl+T / Ctrl+W | New tab / close tab |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+= | Show this folder in the other panel |
+| Alt+Enter | Properties |
+| Ctrl+, | Settings |
+
+Typing letters in a list jumps to the first matching name.
+
+## Settings
+
+Ctrl+, or the gear in the bottom bar. Apply saves without closing.
+
+- **General**: open last time's folders or fixed ones, allow more than one copy, always run as administrator
+  (which stops Windows letting you drag files in from Explorer), update checks.
+- **Panels**: hidden and system files, folders first, icons, exact sizes,
+  clearing the filter on folder change, auto-refresh, where tabs go, and buttons for the toolbar and menu windows.
+- **Commands**: your own commands.
+- **Copying**: confirm copy/move and delete, Recycle Bin, what to do when a name exists.
+- **Archives**: open archives as folders, default format, compression and encryption,
+  remembering passwords for the session.
+- **Quick open**: Everything on or off, include files, result limit, excluded folders.
+- **Programs**: your editor (Notepad by default) and terminal (Windows Terminal, else cmd;
+  a custom command can use `{folder}`).
+
+Preferences live under `%LOCALAPPDATA%\SplitPersonality`, per computer.
+
+## Themes
+
+The palette button in the bottom bar switches themes. **Edit themes…** opens the same
+editor as Brain Pending. Themes are stored in `%LOCALAPPDATA%\SplitPersonality\themes.json`
+in the same format, so a palette can be copied between the two apps.
+The bundled defaults are in `src/SplitPersonality/DefaultThemes.json`.
+
+Each theme also has a corner radius (Shape, at the bottom of the editor), used by everything:
+buttons, boxes, lists and menus. 0 is square, and is what the bundled themes use; up to 20 rounds them.
+Brain Pending ignores the radius, so themes still copy between the two apps.
+
+## Updates and releases
+
+On start (or every N days, set in Settings) the app checks GitHub for the latest release of
+`runamonk/SplitPersonality`. If there is a newer one, the update button offers to install it:
+the download is checked against `SHA256SUMS`, the current files are kept in a `backup` folder,
+and a small updater swaps the files and restarts the app.
+
+Pushing a tag such as `v1.2.3` builds the release zip and checksums in GitHub Actions.
+Tags with a `-` (`v1.2.3-beta`) become pre-releases, which the update check ignores.
+
+## Portable Windows build
+
+```powershell
+dotnet publish src/SplitPersonality -c Release -r win-x64 --self-contained true -o artifacts/SplitPersonality
+```
+
+Copy the whole output folder anywhere and run `SplitPersonality.exe`. No .NET install needed.
+`publish.cmd` does the same into the local tools folder.
+
+## Tests
+
+```powershell
+dotnet test SplitPersonality.slnx
+```
+
+Tests cover copy, move, conflicts, delete and rename, every archive format with and without
+passwords, Quick open ranking, the updater, and the main window driven headlessly.
+Everything tests are skipped when Everything isn't running. Set `SPLIT_SCREENSHOTS` to a
+folder to render screenshots of the window and dialogs in each theme.
+
+## App icon
+
+One window, two panels, two moods. Regenerate the PNG and multi-size ICO with:
+
+```powershell
+pwsh -File scripts/Generate-AppIcon.ps1
+```
+
+## Source layout
+
+- `src/SplitPersonality`: Avalonia application and UI.
+- `src/SplitPersonality.Core`: file operations, archives, locations, filters and the update installer.
+- `src/SplitPersonality.Updater`: the small updater that replaces the app's files.
+- `tests/SplitPersonality.Tests`: core, archive, updater and window tests.
+
+See `THIRD-PARTY-NOTICES.md`.

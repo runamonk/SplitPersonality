@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SplitPersonality.Tests" />
+    <!-- Zips: SharpZipLib reads and writes them, passwords (ZipCrypto and AES) included. -->
+    <PackageReference Include="SharpZipLib" Version="1.4.2" />
+    <!-- Everything else: 7z, rar, tar and the compressed tars. -->
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
+  </ItemGroup>
+
+</Project>

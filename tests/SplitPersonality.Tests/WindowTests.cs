@@ -1,0 +1,1188 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using SplitPersonality.Core;
+using Location = SplitPersonality.Core.Location;
+
+[assembly: AvaloniaTestApplication(typeof(SplitPersonality.Tests.TestApplication))]
+// All UI tests share one dispatcher.
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+namespace SplitPersonality.Tests;
+
+public static class TestApplication
+{
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
+        .UseSkia()
+        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+}
+
+public sealed class WindowTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "SplitPersonality-window-" + Guid.NewGuid().ToString("N"));
+    private string Left => Path.Combine(_root, "left");
+    private string Right => Path.Combine(_root, "right");
+    private string SettingsFile => Path.Combine(_root, "settings", "settings.json");
+    private readonly List<Window> _windows = [];
+
+    public WindowTests()
+    {
+        Directory.CreateDirectory(Right);
+        Write("left/report 10.txt", "ten");
+        Write("left/report 2.txt", "two");
+        Write("left/notes.md", "notes");
+        Write("left/photos/beach.jpg", "sand");
+        Directory.CreateDirectory(Path.Combine(_root, "settings"));
+    }
+
+    private string Write(string relative, string text)
+    {
+        var path = Path.Combine(_root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    private async Task<MainWindow> Open(AppSettings? settings = null)
+    {
+        (settings ?? new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false))).Save(SettingsFile);
+        var window = new MainWindow(Left, Right, SettingsFile);
+        _windows.Add(window);
+        window.Show();
+        await Settle(() => Panel(window, "LeftPanel").Location.Path == Left && Panel(window, "RightPanel").Location.Path == Right);
+        return window;
+    }
+
+    // Lets background listings and jobs finish and the UI catch up.
+    private static async Task Settle(Func<bool> done, int tries = 60)
+    {
+        for (var i = 0; i < tries && !done(); i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(done(), "Timed out waiting for the window.");
+    }
+
+    private static FilePanel Panel(Window window, string name) => window.FindControl<FilePanel>(name)!;
+    private static List<string> Names(FilePanel panel) => ((IList<FileRow>)panel.List.ItemsSource!).Select(r => r.Name).ToList();
+
+    private static void Key(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None) =>
+        window.KeyPress(key, modifiers, PhysicalKey.None, null);
+
+    [AvaloniaFact]
+    public async Task PanelsListFoldersFirstInNaturalOrder()
+    {
+        var window = await Open();
+        Assert.Equal(["photos", "notes.md", "report 2.txt", "report 10.txt"], Names(Panel(window, "LeftPanel")));
+        Assert.Empty(Names(Panel(window, "RightPanel")));
+    }
+
+    [AvaloniaFact]
+    public async Task TheFilterKeepsMatchesAndSaysHowMany()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        left.FilterText = "*.txt";
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(["report 2.txt", "report 10.txt"], Names(left));
+        Assert.Equal("2 of 4", left.FindControl<TextBlock>("FilterCount")!.Text);
+        left.FilterText = "!report*";
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(["photos", "notes.md"], Names(left));
+    }
+
+    // * starts a filter, typing narrows it, Backspace takes a letter back and Esc drops it.
+    [AvaloniaFact]
+    public async Task StarThenTypingFiltersAndEscClears()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        left.FocusList();
+        window.KeyTextInput("*");
+        Assert.True(left.FindControl<StackPanel>("FilterChip")!.IsVisible);
+        Assert.Equal(4, Names(left).Count);
+        window.KeyTextInput("rep");
+        Assert.Equal(["report 2.txt", "report 10.txt"], Names(left));
+        Assert.Contains("rep", left.FindControl<TextBlock>("FilterLabel")!.Text);
+        Key(window, Avalonia.Input.Key.Back);
+        Assert.Equal("re", left.FilterText);
+        Key(window, Avalonia.Input.Key.Down);
+        Key(window, Avalonia.Input.Key.Escape);
+        Assert.False(left.FindControl<StackPanel>("FilterChip")!.IsVisible);
+        Assert.Equal(4, Names(left).Count);
+        // Without a filter, letters jump to a name instead.
+        window.KeyTextInput("n");
+        Assert.Equal("notes.md", left.Current?.Name);
+    }
+
+    [AvaloniaFact]
+    public async Task F5CopiesTheSelectionToTheOtherPanel()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        left.Select("notes.md");
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.F5);
+        await Settle(() => File.Exists(Path.Combine(Right, "notes.md")) && Names(Panel(window, "RightPanel")).Contains("notes.md"));
+        Assert.Equal("notes", File.ReadAllText(Path.Combine(Right, "notes.md")));
+    }
+
+    [AvaloniaFact]
+    public async Task TabSwitchesPanelsAndF7MakesAFolderThere()
+    {
+        var window = await Open();
+        Panel(window, "LeftPanel").FocusList();
+        Key(window, Avalonia.Input.Key.Tab);
+        Assert.Same(Panel(window, "RightPanel"), window.Active);
+        Key(window, Avalonia.Input.Key.F7);
+        var dialog = await DialogOf(window);
+        dialog.FindDescendantOfType<TextBox>()!.Text = "made";
+        Key(dialog, Avalonia.Input.Key.Enter);
+        await Settle(() => Directory.Exists(Path.Combine(Right, "made")) && Names(Panel(window, "RightPanel")).Contains("made"));
+    }
+
+    [AvaloniaFact]
+    public async Task ArchivesOpenLikeFoldersAndBackspaceLeaves()
+    {
+        Archives.Create(Path.Combine(Left, "pack.zip"), [Path.Combine(Left, "photos"), Path.Combine(Left, "notes.md")], new ArchiveOptions(), new Operation());
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        await Settle(() => Names(left).Contains("pack.zip"));
+        left.Select("pack.zip");
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.Enter);
+        await Settle(() => left.Location.Kind == LocationKind.Archive);
+        Assert.Equal(["photos", "notes.md"], Names(left));
+        Key(window, Avalonia.Input.Key.Back);
+        await Settle(() => left.Location.Kind == LocationKind.Folder);
+        Assert.Equal("pack.zip", left.Current?.Name);
+    }
+
+    // A protected archive doesn't open until its password is given; a wrong one is refused. Once open,
+    // taking a file out doesn't ask again.
+    [AvaloniaFact]
+    public async Task APasswordProtectedZipAsksBeforeOpeningAndExtracts()
+    {
+        Archives.Create(Path.Combine(Left, "secret.zip"), [Path.Combine(Left, "notes.md")], new ArchiveOptions(Password: "pw"), new Operation());
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        await Settle(() => Names(left).Contains("secret.zip"));
+        var opening = left.Navigate(Location.InArchive(Path.Combine(Left, "secret.zip")));
+        var wrong = await DialogOf(window);
+        wrong.FindDescendantOfType<TextBox>()!.Text = "nope";
+        Key(wrong, Avalonia.Input.Key.Enter);
+        await Settle(() => window.OwnedWindows.Count == 0 || window.OwnedWindows[0] != wrong);
+        var again = await DialogOf(window);
+        Assert.Contains(again.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("doesn't open") == true);
+        again.FindDescendantOfType<TextBox>()!.Text = "pw";
+        Key(again, Avalonia.Input.Key.Enter);
+        Assert.True(await opening);
+        Assert.True(((IList<FileRow>)left.List.ItemsSource!).Single(r => r.Name == "notes.md").IsLocked);
+        left.Select("notes.md");
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.F5);
+        await Settle(() => File.Exists(Path.Combine(Right, "notes.md")));
+        Assert.Empty(window.OwnedWindows);
+        Assert.Equal("notes", File.ReadAllText(Path.Combine(Right, "notes.md")));
+    }
+
+    [AvaloniaFact]
+    public async Task CancellingThePasswordKeepsTheArchiveShut()
+    {
+        Archives.Create(Path.Combine(Left, "secret.zip"), [Path.Combine(Left, "notes.md")], new ArchiveOptions(Password: "pw"), new Operation());
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        await Settle(() => Names(left).Contains("secret.zip"));
+        var opening = left.Navigate(Location.InArchive(Path.Combine(Left, "secret.zip")));
+        (await DialogOf(window)).Close();
+        Assert.False(await opening);
+        Assert.Equal(LocationKind.Folder, left.Location.Kind);
+    }
+
+    // F5 into a panel showing an archive adds to it; Delete there takes things out again.
+    [AvaloniaFact]
+    public async Task FilesGoIntoAndOutOfAnArchivePanel()
+    {
+        var pack = Path.Combine(Right, "pack.zip");
+        Archives.Create(pack, [Path.Combine(Left, "photos")], new ArchiveOptions(), new Operation());
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var right = Panel(window, "RightPanel");
+        await right.Navigate(Location.InArchive(pack, "photos"));
+        left.Select("notes.md");
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.F5);
+        await Settle(() => Names(right).Contains("notes.md"));
+        Assert.Contains("photos/notes.md", Archives.Read(pack).Items.Select(i => i.Key));
+        Assert.True(File.Exists(Path.Combine(Left, "notes.md")));
+
+        right.Select("beach.jpg");
+        right.FocusList();
+        Key(window, Avalonia.Input.Key.Delete);
+        var confirm = await DialogOf(window);
+        var delete = confirm.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Delete");
+        delete.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => !Names(right).Contains("beach.jpg"));
+        Assert.DoesNotContain("photos/beach.jpg", Archives.Read(pack).Items.Select(i => i.Key));
+    }
+
+    // The toolbar is built from settings, in the order given; the folder box is always there.
+    [AvaloniaFact]
+    public async Task TheToolbarFollowsTheSettings()
+    {
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
+            Display: new DisplaySettings(Toolbar: ["Swap", "Up", "NoSuchButton"])));
+        var toolbar = Panel(window, "LeftPanel").FindControl<Grid>("Toolbar")!;
+        var names = toolbar.Children.OrderBy(Grid.GetColumn)
+            .Select(c => c is TextBox ? "path" : Avalonia.Automation.AutomationProperties.GetName(c)).ToList();
+        Assert.Equal(["Swap panels", "Up a folder", "path"], names);
+    }
+
+    [AvaloniaFact]
+    public async Task CommandsGoOnTheToolbarAndInTheMenuInTheirOrder()
+    {
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
+            Commands: [new CustomCommand("abc", "Echo", "cmd.exe /c echo {file}", Label: "echo")],
+            Display: new DisplaySettings(Toolbar: ["Up", "Command:abc", "Path"],
+                Menu: ["Command:abc", "Separator", "Separator", "Rename", "Command:gone", "Separator"])));
+        var left = Panel(window, "LeftPanel");
+        var toolbar = left.FindControl<Grid>("Toolbar")!;
+        var names = toolbar.Children.OrderBy(Grid.GetColumn)
+            .Select(c => c is TextBox ? "path" : Avalonia.Automation.AutomationProperties.GetName(c)).ToList();
+        Assert.Equal(["Up a folder", "Echo", "path"], names);
+
+        left.Select("notes.md");
+        var menu = window.ShowContextMenu(left, left.List);
+        var items = menu.Items.Select(i => i is Separator ? "-" : (string)((MenuItem)i!).Header!).ToList();
+        menu.Close();
+        Assert.Equal(["Echo", "-", "Rename"], items);
+    }
+
+    [AvaloniaFact]
+    public async Task ACommandRunsWithThePanelsFilledIn()
+    {
+        var command = new CustomCommand("abc", "Copy it", "cmd.exe /c copy {file} {other}");
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false), Commands: [command]));
+        var left = Panel(window, "LeftPanel");
+        left.Select("report 2.txt");
+        window.RunCommand(command, left);
+        await Settle(() => File.Exists(Path.Combine(Right, "report 2.txt")), tries: 200);
+
+        await left.Navigate(Location.Computer);
+        window.RunCommand(command with { Command = "cmd.exe /c echo {other} {folder}" }, left);
+        Assert.Contains("needs a folder on disk", window.FindControl<TextBlock>("NoticeText")!.Text);
+    }
+
+    // Moving rows around used to leave two drawn on top of each other.
+    [AvaloniaFact]
+    public async Task ReorderingTheMenuKeepsEveryRowInItsOwnPlace()
+    {
+        var window = await Open();
+        var customizing = window.Customize(menu: true);
+        var dialog = await DialogOf(window);
+        var shown = dialog.FindControl<ListBox>("Shown")!;
+        Button Find(string text) => dialog.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == text);
+        void Click(string text)
+        {
+            Find(text).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+        }
+        shown.SelectedIndex = 5;
+        Click("Move up");
+        Click("Move up");
+        Click("Move down");
+        Click("Remove →");
+        shown.SelectedIndex = 2;
+        Click("Move down");
+        dialog.FindControl<ListBox>("Hidden")!.SelectedIndex = 1;
+        Click("← Add");
+        Click("Move up");
+
+        var rows = shown.GetVisualDescendants().OfType<ListBoxItem>().Where(i => i.IsVisible).ToList();
+        Assert.Equal(rows.Count, rows.Select(r => r.TranslatePoint(default, shown)!.Value.Y).Distinct().Count());
+        Assert.Equal(shown.Items.Count, shown.GetVisualDescendants().OfType<ListBoxItem>().Count(i => i.IsVisible));
+    }
+
+    [AvaloniaFact]
+    public async Task ACommandThatQuitsWithAnErrorSaysSo()
+    {
+        var command = new CustomCommand("x", "Broken", "cmd.exe /c exit 3");
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false), Commands: [command]));
+        window.RunCommand(command, Panel(window, "LeftPanel"));
+        Assert.Equal("Started Broken", window.FindControl<TextBlock>("StatusText")!.Text);
+        await Settle(() => window.FindControl<Border>("Notice")!.IsVisible, tries: 100);
+        Assert.Contains("exit code 3", window.FindControl<TextBlock>("NoticeText")!.Text);
+    }
+
+    [AvaloniaFact]
+    public async Task AddingAMenuItemPutsItBelowThePickedOne()
+    {
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
+            Display: new DisplaySettings(Menu: ["Open", "Edit", "Paste"])));
+        var customizing = window.Customize(menu: true);
+        var dialog = await DialogOf(window);
+        var shown = dialog.FindControl<ListBox>("Shown")!;
+        var available = dialog.FindControl<ListBox>("Hidden")!;
+        shown.SelectedIndex = 0;
+        available.SelectedItem = available.Items.OfType<ListBoxItem>().Single(i => (string)i.Tag! == "Rename");
+        dialog.FindControl<Button>("AddButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(["Open", "Rename", "Edit", "Paste"], shown.Items.OfType<ListBoxItem>().Select(i => (string)i.Tag!));
+        dialog.Close();
+        await customizing;
+        // Cancelled, so nothing changed.
+        Assert.Equal(["Open", "Edit", "Paste"], window.Settings.Display!.Menu!);
+    }
+
+    [AvaloniaFact]
+    public async Task TabsOpenSwitchAndCloseEachWithItsOwnHistory()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var strip = left.FindControl<Border>("TabsTop")!;
+        Assert.False(strip.IsVisible);
+
+        Key(window, Avalonia.Input.Key.T, RawInputModifiers.Control);
+        await Settle(() => left.TabCount == 2 && left.ShowingTab == 1 && strip.IsVisible);
+        Assert.Equal(Left, left.Location.Path);
+
+        // The new tab goes into photos; the first tab stays put and has no history of it.
+        left.Select("photos");
+        await left.OpenCurrent();
+        await Settle(() => left.Location.Path == Path.Combine(Left, "photos"));
+        Key(window, Avalonia.Input.Key.Tab, RawInputModifiers.Control);
+        await Settle(() => left.ShowingTab == 0 && left.Location.Path == Left);
+        await left.GoBack();
+        Assert.Equal(Left, left.Location.Path);
+        Assert.Equal([Left, Path.Combine(Left, "photos")], left.TabLocations.Select(l => l.Path));
+
+        // Its tab reads "photos", and Ctrl+Shift+Tab goes back to it with its history intact.
+        Assert.Contains(strip.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "photos");
+        Key(window, Avalonia.Input.Key.Tab, RawInputModifiers.Control | RawInputModifiers.Shift);
+        await Settle(() => left.ShowingTab == 1 && left.Location.Path == Path.Combine(Left, "photos"));
+        await left.GoBack();
+        await Settle(() => left.Location.Path == Left);
+
+        Key(window, Avalonia.Input.Key.W, RawInputModifiers.Control);
+        await Settle(() => left.TabCount == 1 && !strip.IsVisible);
+        // The last tab stays.
+        Key(window, Avalonia.Input.Key.W, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, left.TabCount);
+    }
+
+    // The strip's tabs, left to right.
+    private static List<Border> TabFaces(FilePanel panel) =>
+        panel.FindControl<Border>("TabsTop")!.GetVisualDescendants().OfType<StackPanel>().FirstOrDefault()
+            ?.Children.OfType<Border>().ToList() ?? [];
+
+    [AvaloniaFact]
+    public async Task DraggingATabMovesItAndAClickStillPicksIt()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var photos = Location.Folder(Path.Combine(Left, "photos"));
+        await left.NewTab(photos);
+        await left.NewTab(Location.Folder(Right));
+        await Settle(() => left.TabCount == 3 && TabFaces(left).Count == 3);
+
+        // The first tab dragged past the last one ends up last; nothing else changes.
+        var faces = TabFaces(left);
+        var from = faces[0].TranslatePoint(new Point(8, 8), window)!.Value;
+        var to = faces[2].TranslatePoint(new Point(faces[2].Bounds.Width - 4, 8), window)!.Value;
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(new Point(from.X + 20, from.Y));
+        window.MouseMove(to);
+        window.MouseUp(to, MouseButton.Left);
+        await Settle(() => left.TabLocations[2].Path == Left);
+        Assert.Equal([Path.Combine(Left, "photos"), Right, Left], left.TabLocations.Select(l => l.Path));
+        Assert.Equal(Right, left.Location.Path);
+
+        // A click without dragging picks the tab.
+        var first = TabFaces(left)[0].TranslatePoint(new Point(8, 8), window)!.Value;
+        window.MouseDown(first, MouseButton.Left);
+        window.MouseUp(first, MouseButton.Left);
+        await Settle(() => left.ShowingTab == 0 && left.Location.Path == Path.Combine(Left, "photos"));
+    }
+
+    [AvaloniaFact]
+    public async Task FilesDroppedOnATabGoIntoItsFolder()
+    {
+        var window = await Open();
+        var right = Panel(window, "RightPanel");
+        await right.NewTab(Location.Folder(Path.Combine(Left, "photos")));
+        await right.NewTab(Location.Folder(Right));
+        await Settle(() => right.TabCount == 3 && TabFaces(right).Count == 3);
+        var report = Path.Combine(Left, "report 2.txt");
+        var file = await window.StorageProvider.TryGetFileFromPathAsync(new Uri(report));
+        void Drop(Border face, KeyModifiers keys)
+        {
+            var data = new DataTransfer();
+            data.Add(DataTransferItem.CreateFile(file!));
+            face.RaiseEvent(new DragEventArgs(DragDrop.DropEvent, data, face, new Point(5, 5), keys));
+        }
+
+        // Ctrl copies into the photos tab, which isn't the one showing.
+        Drop(TabFaces(right)[1], KeyModifiers.Control);
+        await Settle(() => File.Exists(Path.Combine(Left, "photos", "report 2.txt")), tries: 200);
+        Assert.True(File.Exists(report));
+        Assert.Equal(Right, right.Location.Path);
+
+        // A plain drop asks, the same as on the list.
+        Drop(TabFaces(right)[0], KeyModifiers.None);
+        Assert.Equal(["Copy here", "Move here", "Cancel"], right.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        right.DropMenu.Items.OfType<MenuItem>().Single(i => i.Header as string == "Cancel")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+    }
+
+    [AvaloniaFact]
+    public async Task AFolderOpensInANewTabFromTheMenu()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        left.Select("photos");
+        var menu = window.ShowContextMenu(left, left.List);
+        var item = menu.Items.OfType<MenuItem>().Single(i => i.Header as string == "Open in a new tab");
+        item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        await Settle(() => left.TabCount == 2 && left.Location.Path == Path.Combine(Left, "photos"));
+        menu.Close();
+
+        menu = window.ShowContextMenu(left, left.List, blank: true);
+        Assert.Contains(menu.Items.OfType<MenuItem>(), i => i.Header as string == "New tab");
+        menu.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TabsBetweenThePanelsShareOneUprightBar()
+    {
+        var window = await Open(new AppSettings(Display: new DisplaySettings(Tabs: TabPlacement.Center)));
+        var left = Panel(window, "LeftPanel");
+        var right = Panel(window, "RightPanel");
+        var bar = window.FindControl<Border>("SharedTabs")!;
+        await left.NewTab();
+        await Settle(() => bar.IsVisible);
+        Assert.False(left.FindControl<Border>("TabsTop")!.IsVisible);
+        await right.NewTab(Location.Folder(Path.Combine(Left, "photos")));
+        await Settle(() => bar.GetVisualDescendants().OfType<LayoutTransformControl>().Count() == 4);
+
+        // The left panel's two tabs come first, then the right panel's, all standing up.
+        var tabs = bar.GetVisualDescendants().OfType<LayoutTransformControl>().ToList();
+        Assert.True(tabs[0].Bounds.Height > tabs[0].Bounds.Width);
+        Assert.Equal("photos", tabs[3].GetVisualDescendants().OfType<TextBlock>().First().Text);
+
+        // Picking one of the right panel's tabs makes the right panel the one in use.
+        window.SetActive(left);
+        var point = tabs[2].TranslatePoint(new Point(8, 20), window)!.Value;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        await Settle(() => window.Active == right && right.Location.Path == Right);
+
+        // Back to one tab each and the bar goes away.
+        await left.CloseTab();
+        await right.CloseTab();
+        await Settle(() => !bar.IsVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task TabsAreRememberedAndSwapWithTheirPanel()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var right = Panel(window, "RightPanel");
+        await left.NewTab(Location.Folder(Path.Combine(Left, "photos")));
+        await Settle(() => left.TabCount == 2);
+
+        await window.SwapPanels();
+        await Settle(() => right.TabCount == 2 && left.TabCount == 1);
+        Assert.Equal(Path.Combine(Left, "photos"), right.Location.Path);
+        Assert.Equal(Right, left.Location.Path);
+
+        window.SavePanels();
+        var saved = AppSettings.Read(SettingsFile).Right!;
+        Assert.Equal([Left, Path.Combine(Left, "photos")], saved.Tabs!.Select(t => t.Path));
+        Assert.Equal(1, saved.ActiveTab);
+        Assert.Null(AppSettings.Read(SettingsFile).Left!.Tabs);
+
+        // A fresh start brings them back, on the tab that was showing.
+        var again = new MainWindow(null, null, SettingsFile);
+        _windows.Add(again);
+        again.Show();
+        var restored = Panel(again, "RightPanel");
+        await Settle(() => restored.Location.Path == Path.Combine(Left, "photos"));
+        Assert.Equal(2, restored.TabCount);
+        Assert.Equal(1, restored.ShowingTab);
+        await restored.NextTab(1);
+        await Settle(() => restored.Location.Path == Left);
+    }
+
+    [AvaloniaFact]
+    public async Task APlainDropAsksWhetherToCopyOrMove()
+    {
+        var window = await Open();
+        var right = Panel(window, "RightPanel");
+        var report = Path.Combine(Left, "report 2.txt");
+        var file = await window.StorageProvider.TryGetFileFromPathAsync(new Uri(report));
+        Assert.NotNull(file);
+        void Drop(KeyModifiers keys)
+        {
+            var data = new DataTransfer();
+            data.Add(DataTransferItem.CreateFile(file));
+            right.List.RaiseEvent(new DragEventArgs(DragDrop.DropEvent, data, right.List, new Point(5, 5), keys));
+        }
+        MenuItem Choice(string header) => right.DropMenu!.Items.OfType<MenuItem>().Single(i => i.Header as string == header);
+
+        // Cancel leaves it where it is.
+        Drop(KeyModifiers.None);
+        Assert.Equal(["Copy here", "Move here", "Cancel"], right.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        Choice("Cancel").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        await Settle(() => true);
+        Assert.True(File.Exists(report));
+        Assert.False(File.Exists(Path.Combine(Right, "report 2.txt")));
+
+        Drop(KeyModifiers.None);
+        Choice("Move here").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        await Settle(() => File.Exists(Path.Combine(Right, "report 2.txt")) && !File.Exists(report), tries: 200);
+
+        // Ctrl copies without asking.
+        File.Move(Path.Combine(Right, "report 2.txt"), report);
+        var menu = right.DropMenu;
+        Drop(KeyModifiers.Control);
+        await Settle(() => File.Exists(Path.Combine(Right, "report 2.txt")), tries: 200);
+        Assert.True(File.Exists(report));
+        Assert.Same(menu, right.DropMenu);
+    }
+
+    [AvaloniaFact]
+    public async Task ClickingACommandInTheMenuOrToolbarRunsIt()
+    {
+        var copy = new CustomCommand("abc", "Copy it", "cmd.exe /c copy {file} {other}");
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false), Commands: [copy],
+            Display: new DisplaySettings(Toolbar: ["Command:abc", "Path"], Menu: ["Command:abc", "Group:Command:abc|Rename"])));
+        var left = Panel(window, "LeftPanel");
+        var target = Path.Combine(Right, "report 2.txt");
+
+        left.Select("report 2.txt");
+        var menu = window.ShowContextMenu(left, left.List);
+        var item = menu.Items.OfType<MenuItem>().First(i => i.Header as string == "Copy it");
+        Dispatcher.UIThread.RunJobs();
+        var point = item.TranslatePoint(new Point(10, 10), window)!.Value;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        await Settle(() => File.Exists(target), tries: 200);
+        File.Delete(target);
+
+        var button = left.FindControl<Grid>("Toolbar")!.Children.OfType<Button>().Single();
+        var at = button.TranslatePoint(new Point(10, 10), window)!.Value;
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        await Settle(() => File.Exists(target), tries: 200);
+    }
+
+    [AvaloniaFact]
+    public async Task ACommandMadeInSettingsLandsOnTheToolbar()
+    {
+        var window = await Open();
+        Key(window, Avalonia.Input.Key.OemComma, RawInputModifiers.Control);
+        var dialog = await DialogOf(window);
+        dialog.FindControl<TabControl>("Tabs")!.SelectedIndex = SettingsDialog.CommandsTab;
+        Dispatcher.UIThread.RunJobs();
+        Button Find(string text) => dialog.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == text);
+        Find("New").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        dialog.FindControl<TextBox>("CommandName")!.Text = "Bash";
+        dialog.FindControl<TextBox>("CommandLine")!.Text = "git-bash.exe --cd={sourcepath}";
+        var line = dialog.FindControl<TextBox>("CommandLine")!;
+        line.CaretIndex = line.Text!.IndexOf("={") + 1;
+        line.SelectionStart = line.SelectionEnd = line.CaretIndex;
+        var panelCodes = ((MenuFlyout)line.ContextFlyout!).Items.OfType<MenuItem>().Single(i => i.Header as string == "This panel");
+        panelCodes.Items.OfType<MenuItem>().Last().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Equal("git-bash.exe --cd={foldername}{sourcepath}", line.Text);
+        line.Text = "git-bash.exe --cd={sourcepath}";
+        Dispatcher.UIThread.RunJobs();
+
+        // New commands wait in Available for the menu and toolbar until added, before anything is saved.
+        bool IsCommand(ListBoxItem i) => ((string)i.Tag!).StartsWith(CustomCommands.KeyPrefix);
+        dialog.FindControl<TabControl>("Tabs")!.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+        Find("Customize the right-click menu…").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        var menu = await DialogOf(dialog);
+        Assert.Contains(menu.FindControl<ListBox>("Hidden")!.Items.OfType<ListBoxItem>(), IsCommand);
+        Assert.DoesNotContain(menu.FindControl<ListBox>("Shown")!.Items.OfType<ListBoxItem>(), IsCommand);
+        menu.Close();
+        await Settle(() => dialog.OwnedWindows.Count == 0);
+        Find("Customize the toolbar…").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        var bar = await DialogOf(dialog);
+        var available = bar.FindControl<ListBox>("Hidden")!;
+        available.SelectedItem = available.Items.OfType<ListBoxItem>().Single(IsCommand);
+        bar.FindControl<Button>("AddButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        bar.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Save")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => dialog.OwnedWindows.Count == 0);
+
+        // Apply saves and leaves the dialog open.
+        Find("Apply").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(dialog.FindControl<TextBlock>("ErrorText")!.IsVisible);
+        Assert.Single(window.OwnedWindows);
+        var saved = Assert.Single(window.Settings.Commands!);
+        Assert.Equal(("Bash", "git-bash.exe --cd={sourcepath}"), (saved.Name, saved.Command));
+        Assert.Equal(CustomCommands.Key(saved), window.Settings.Display!.Toolbar![^1]);
+        Assert.Null(window.Settings.Display.Menu);
+        var toolbar = Panel(window, "RightPanel").FindControl<Grid>("Toolbar")!;
+        Assert.Contains(toolbar.Children, c => Avalonia.Automation.AutomationProperties.GetName(c) == "Bash");
+
+        // Cancel after Apply keeps what was applied.
+        Find("Cancel").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => window.OwnedWindows.Count == 0);
+        Assert.Single(window.Settings.Commands!);
+    }
+
+    [AvaloniaFact]
+    public async Task EditingACommandOpensSettingsOnIt()
+    {
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
+            Commands: [new CustomCommand("a", "First", "cmd"), new CustomCommand("b", "Second", "cmd")]));
+        _ = window.OpenSettings(SettingsDialog.CommandsTab, "b");
+        var dialog = await DialogOf(window);
+        Assert.Equal(SettingsDialog.CommandsTab, dialog.FindControl<TabControl>("Tabs")!.SelectedIndex);
+        Assert.Equal("Second", dialog.FindControl<TextBox>("CommandName")!.Text);
+        dialog.Close();
+        await Settle(() => window.OwnedWindows.Count == 0);
+    }
+
+    [AvaloniaFact]
+    public async Task TheMenuStartsShortWithALineOfButtons()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        left.Select("notes.md");
+        var menu = window.ShowContextMenu(left, left.List);
+        string Describe(object? item) => item switch
+        {
+            Separator => "-",
+            MenuItem { Header: StackPanel row } => string.Join("|", row.Children.OfType<Button>().Select(b => b.Content)),
+            MenuItem m => (string)m.Header!,
+            _ => "?"
+        };
+        Assert.Equal(["Copy path", "New tab", "-", "Copy", "Cut", "Paste", "-", "Copy|Move|Rename", "-", "Properties", "-", "Customize this menu…"],
+            menu.Items.Select(Describe).ToList());
+
+        var copy = ((StackPanel)((MenuItem)menu.Items[7]!).Header!).Children.OfType<Button>().First();
+        copy.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => File.Exists(Path.Combine(Right, "notes.md")));
+        Assert.False(menu.IsOpen);
+    }
+
+    [AvaloniaFact]
+    public async Task CommandsAndAnyItemsCanShareALineOfButtons()
+    {
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
+            Commands: [new CustomCommand("abc", "Echo", "cmd.exe /c echo", Label: "Say")],
+            Display: new DisplaySettings(Menu: ["Group:Command:abc|Rename|ExtractAll"])));
+        var left = Panel(window, "LeftPanel");
+        left.Select("notes.md");
+        var menu = window.ShowContextMenu(left, left.List);
+        var row = Assert.IsType<StackPanel>(((MenuItem)Assert.Single(menu.Items)!).Header);
+        var buttons = row.Children.OfType<Button>().ToList();
+        menu.Close();
+        Assert.Equal("Say", ((StackPanel)buttons[0].Content!).Children.OfType<TextBlock>().Single().Text);
+        Assert.Equal(["Rename", "Extract all"], buttons.Skip(1).Select(b => b.Content as string));
+        // Extracting a whole archive makes no sense in a folder, so it's greyed rather than gone.
+        Assert.Equal([true, true, false], buttons.Select(b => b.IsEnabled));
+    }
+
+    [AvaloniaFact]
+    public async Task MenuItemsGroupAndUngroupInTheirWindow()
+    {
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
+            Commands: [new CustomCommand("abc", "Echo", "cmd")], Display: new DisplaySettings(Menu: ["Open", "Command:abc", "Edit", "Paste"])));
+        var customizing = window.Customize(menu: true);
+        var dialog = await DialogOf(window);
+        var shown = dialog.FindControl<ListBox>("Shown")!;
+        var available = dialog.FindControl<ListBox>("Hidden")!;
+        void Click(string name) => dialog.FindControl<Button>(name)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        List<string> Tags(ListBox list) => list.Items.OfType<ListBoxItem>().Select(i => (string)i.Tag!).ToList();
+
+        // Available is A to Z, separator first.
+        var names = available.Items.OfType<ListBoxItem>().Skip(1).Select(i => (string)i.Content!).ToList();
+        Assert.Equal(names.Order(StringComparer.CurrentCultureIgnoreCase), names);
+        Assert.Equal("Separator", Tags(available)[0]);
+
+        shown.SelectedItems!.Add(shown.Items[1]);
+        Assert.False(dialog.FindControl<Button>("GroupButton")!.IsEnabled);
+        shown.SelectedItems.Add(shown.Items[2]);
+        Click("GroupButton");
+        Assert.Equal(["Open", "Group:Command:abc|Edit", "Paste"], Tags(shown));
+        Assert.Equal("[ Echo | Edit ]", ((ListBoxItem)shown.Items[1]!).Content);
+
+        // Removing a line of buttons sends its items back to Available, in order.
+        shown.SelectedItem = shown.Items[1];
+        Click("RemoveButton");
+        Assert.Contains("Command:abc", Tags(available));
+        Assert.Contains("Edit", Tags(available));
+        names = available.Items.OfType<ListBoxItem>().Skip(1).Select(i => (string)i.Content!).ToList();
+        Assert.Equal(names.Order(StringComparer.CurrentCultureIgnoreCase), names);
+
+        shown.SelectedItems!.Clear();
+        shown.SelectedItems.Add(shown.Items[0]);
+        shown.SelectedItems.Add(shown.Items[1]);
+        Click("GroupButton");
+        Click("UngroupButton");
+        Assert.Equal(["Open", "Paste"], Tags(shown));
+
+        shown.SelectedItems!.Clear();
+        shown.SelectedItems.Add(shown.Items[0]);
+        shown.SelectedItems.Add(shown.Items[1]);
+        Click("GroupButton");
+        dialog.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Save")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await customizing;
+        Assert.Equal(["Group:Open|Paste"], window.Settings.Display!.Menu!);
+        Assert.Equal(["Group:Open|Paste"], AppSettings.Read(SettingsFile).Display!.Menu!);
+    }
+
+    [AvaloniaFact]
+    public async Task CalculateSizesFillsInFoldersUntilThePanelMoves()
+    {
+        Write("left/photos/more/sea.jpg", "waves");
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        FileRow Photos() => ((IList<FileRow>)left.List.ItemsSource!).Single(r => r.Name == "photos");
+        Assert.Equal("", Photos().SizeLabel);
+        Key(window, Avalonia.Input.Key.S, RawInputModifiers.Control | RawInputModifiers.Shift);
+        await Settle(() => Photos().SizeLabel == "9 bytes");
+
+        await left.Navigate(Location.Folder(Path.Combine(Left, "photos")));
+        await left.GoUp();
+        Assert.Equal("", Photos().SizeLabel);
+    }
+
+    [AvaloniaFact]
+    public async Task SizesFollowThePickedFoldersOrABlankClickDoesThemAll()
+    {
+        Write("left/music/song.mp3", "la");
+        Write("left/docs/letter.txt", "dear");
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
+            Display: new DisplaySettings(Menu: ["CalculateSizes"])));
+        var left = Panel(window, "LeftPanel");
+        IList<FileRow> Rows() => (IList<FileRow>)left.List.ItemsSource!;
+        string MenuLabel(bool blank = false)
+        {
+            var menu = window.ShowContextMenu(left, left.List, blank);
+            menu.Close();
+            return (string)((MenuItem)menu.Items[0]!).Header!;
+        }
+        string Size(string name) => Rows().Single(r => r.Name == name).SizeLabel;
+
+        left.Select("photos");
+        Assert.Equal("Calculate size of photos", MenuLabel());
+        Assert.Equal("Calculate sizes (all 3 folders)", MenuLabel(blank: true));
+        await left.CalculateSizes();
+        Assert.Equal(("4 bytes", "", ""), (Size("photos"), Size("music"), Size("docs")));
+
+        left.List.SelectedItems!.Add(Rows().Single(r => r.Name == "music"));
+        left.List.SelectedItems.Add(Rows().Single(r => r.Name == "notes.md"));
+        Assert.Equal("Calculate sizes (2 folders)", MenuLabel());
+
+        // Only files picked: nothing else it could mean but every folder.
+        left.Select("notes.md");
+        Assert.Equal("Calculate sizes (all 3 folders)", MenuLabel());
+        await left.CalculateSizes(all: true);
+        Assert.Equal(("4 bytes", "2 bytes", "4 bytes"), (Size("photos"), Size("music"), Size("docs")));
+    }
+
+    [AvaloniaFact]
+    public async Task SizingShowsProgressAndEscStopsIt()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        FileRow Photos() => ((IList<FileRow>)left.List.ItemsSource!).Single(r => r.Name == "photos");
+        left.Select("photos");
+        left.FocusList();
+        var sizing = left.CalculateSizes();
+        var status = left.FindControl<TextBlock>("StatusText")!;
+        Assert.Contains("Sizing photos", status.Text);
+        Assert.Contains("Esc stops", status.Text);
+        Assert.StartsWith("◐", Photos().SizeLabel);
+
+        // What Esc does. Called straight away: a key press lets this tiny folder finish first.
+        Assert.True(left.StopMeasuring());
+        await sizing;
+        Assert.DoesNotContain("Sizing", status.Text);
+        Assert.Equal("", Photos().SizeLabel);
+        Assert.False(left.StopMeasuring());
+    }
+
+    [AvaloniaFact]
+    public async Task LeavingWhileSizesAreWorkedOutStopsQuietly()
+    {
+        for (var i = 0; i < 40; i++) Write($"left/photos/deep{i}/a/b/c/file.txt", "x");
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var sizing = left.CalculateSizes();
+        await left.GoUp();
+        await sizing;
+        Assert.False(window.FindControl<Border>("Notice")!.IsVisible);
+        await left.Navigate(Location.Folder(Left));
+        Assert.All((IList<FileRow>)left.List.ItemsSource!, r => Assert.Equal("", r.IsFolder ? r.SizeLabel : ""));
+    }
+
+    [AvaloniaFact]
+    public async Task BackslashAndTheRootButtonGoToTheTopOfTheDrive()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        await left.Navigate(Location.Folder(Path.Combine(Left, "photos")));
+        left.FocusList();
+        window.KeyTextInput("\\");
+        var top = Path.GetPathRoot(Left)!;
+        await Settle(() => left.Location.Path == top);
+        Assert.Null(left.Root());
+        var button = left.FindControl<Grid>("Toolbar")!.Children.OfType<Button>()
+            .Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Root of the drive");
+        Assert.False(button.IsEnabled);
+    }
+
+    [AvaloniaFact]
+    public async Task TheThemesCornerRadiusRoundsEverythingAndZeroIsSquare()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var button = left.FindControl<Grid>("Toolbar")!.Children.OfType<Button>().First();
+        var path = left.FindControl<TextBox>("PathBox")!;
+        Assert.Equal(new CornerRadius(0), button.CornerRadius);
+        var theme = AppThemes.All[0];
+        try
+        {
+            AppThemes.Apply(theme with { CornerRadius = 6 });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new CornerRadius(6), button.CornerRadius);
+            Assert.Equal(new CornerRadius(6), path.CornerRadius);
+        }
+        finally { AppThemes.Apply(theme); }
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new CornerRadius(0), path.CornerRadius);
+    }
+
+    [Fact]
+    public void ThemesKeepTheirCornerRadiusAndCheckIt()
+    {
+        var theme = AppThemes.All[0] with { Name = "Round", CornerRadius = 6 };
+        var json = ThemeCatalog.Serialize([theme, AppThemes.All[1]]);
+        Assert.Equal([6, null], ThemeCatalog.Parse(json).Select(t => t.CornerRadius));
+        // Square themes leave it out, so the file stays as Brain Pending writes it.
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(json, "CornerRadius"));
+        var tooRound = ThemeCatalog.Serialize([theme with { CornerRadius = 99 }]);
+        Assert.Throws<InvalidDataException>(() => ThemeCatalog.Parse(tooRound));
+    }
+
+    [AvaloniaFact]
+    public async Task TheThemeEditorSetsAndPreviewsTheCornerRadius()
+    {
+        var catalog = new ThemeCatalog(SettingsFile);
+        var window = await Open();
+        var dialog = new ThemeEditorDialog(catalog, "Dark");
+        _windows.Add(dialog);
+        dialog.Show();
+        Dispatcher.UIThread.RunJobs();
+        var radius = dialog.GetVisualDescendants().OfType<NumericUpDown>().Single(n => n.Name == "CornerRadius");
+        Assert.Equal(0, radius.Value);
+        radius.Value = 8;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new CornerRadius(8), dialog.FindControl<Border>("PreviewAccent")!.CornerRadius);
+        // The editor previews only: the app keeps its corners until the themes are saved.
+        var path = Panel(window, "LeftPanel").FindControl<TextBox>("PathBox")!;
+        Assert.Equal(new CornerRadius(0), path.CornerRadius);
+    }
+
+    [AvaloniaFact]
+    public async Task ThePaletteFindsAndRunsCommands()
+    {
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
+            Commands: [new CustomCommand("a", "Git Bash", "git-bash.exe")]));
+        Key(window, Avalonia.Input.Key.P, RawInputModifiers.Control);
+        var dialog = await DialogOf(window);
+        var results = dialog.FindControl<ListBox>("Results")!;
+        dialog.FindControl<TextBox>("Query")!.Text = "bash";
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Git Bash", ((PaletteItem)results.SelectedItem!).Name);
+        dialog.FindControl<TextBox>("Query")!.Text = "copy";
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Copy", ((PaletteItem)results.SelectedItem!).Name);
+        dialog.FindControl<TextBox>("Query")!.Text = "swap";
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Swap panels", ((PaletteItem)results.SelectedItem!).Name);
+        Key(dialog, Avalonia.Input.Key.Enter);
+        await Settle(() => Panel(window, "LeftPanel").Location.Path == Right);
+    }
+
+    // One list feeds all three, so a new command can't turn up in one and not the others.
+    [AvaloniaFact]
+    public async Task EveryCommandIsInThePaletteTheToolbarAndTheMenu()
+    {
+        var window = await Open();
+        var palette = window.PaletteItems(Panel(window, "LeftPanel")).Select(i => i.Name).ToHashSet();
+        Assert.Equal(MainWindow.Commands.Count, MainWindow.Commands.Select(c => c.Key).Distinct().Count());
+        foreach (var command in MainWindow.Commands)
+        {
+            Assert.Contains(command.Name.TrimEnd('…'), palette);
+            Assert.Contains(command.Key, ToolbarItems.All);
+            Assert.Contains(command.Key, MenuItems.All);
+            Assert.NotNull(Avalonia.Media.Geometry.Parse(command.Icon));
+        }
+        // Old saved keys still mean what they meant.
+        Assert.Equal(ToolbarItems.DefaultKeys, ToolbarItems.Parse(ToolbarItems.DefaultKeys, []));
+        Assert.Equal(MenuItems.DefaultKeys, MenuItems.Parse(MenuItems.DefaultKeys, []));
+        Assert.Contains("CalculateAllSizes", ToolbarItems.Parse(["CalculateSizes"], []));
+    }
+
+    [Theory]
+    [InlineData("fenix 8 Pro - 51mm", "F8P")]
+    [InlineData("Galaxy S24 (Ron)", "GS")]
+    [InlineData("Pixel", "Pix")]
+    [InlineData("Apple iPhone 15 Pro Max", "AI1P")]
+    [InlineData("Wi-Fi Camera", "WC")]
+    public void DeviceNamesShortenForTheDriveButton(string name, string shown) => Assert.Equal(shown, FilePanel.ShortName(name));
+
+    [AvaloniaFact]
+    public async Task ConflictsAskAndKeepBothRenames()
+    {
+        File.WriteAllText(Path.Combine(Right, "notes.md"), "old");
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        left.Select("notes.md");
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.F5);
+        var dialog = await DialogOf(window);
+        var keepBoth = dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Keep both");
+        keepBoth.Command?.Execute(null);
+        keepBoth.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => File.Exists(Path.Combine(Right, "notes (2).md")));
+        Assert.Equal("old", File.ReadAllText(Path.Combine(Right, "notes.md")));
+    }
+
+    [AvaloniaFact]
+    public async Task UpFromADriveShowsTheDrives()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        await left.Navigate(Location.Folder(Path.GetPathRoot(_root)!));
+        await left.GoUp();
+        Assert.Equal(LocationKind.Computer, left.Location.Kind);
+        Assert.Contains(Names(left), n => n.Contains(Path.GetPathRoot(_root)!.TrimEnd('\\')));
+    }
+
+    [AvaloniaFact]
+    public async Task ANewArchiveStartsEmptyWithoutAPassword()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var making = window.NewArchive();
+        var dialog = await DialogOf(window);
+        Assert.Equal("New archive", dialog.FindControl<TextBox>("NameBox")!.Text);
+        Assert.False(dialog.FindControl<StackPanel>("PasswordRows")!.IsVisible);
+        dialog.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == "Create")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await making;
+        var path = Path.Combine(Left, "New archive.zip");
+        Assert.Empty(Archives.Read(path).Items);
+        await Settle(() => left.Current?.Name == "New archive.zip");
+
+        // The next one gets a free name.
+        making = window.NewArchive();
+        dialog = await DialogOf(window);
+        Assert.Equal("New archive (2)", dialog.FindControl<TextBox>("NameBox")!.Text);
+        dialog.Close();
+        await making;
+    }
+
+    [AvaloniaFact]
+    public async Task FavoritesAreEditedInTheirOwnDialog()
+    {
+        var gone = Path.Combine(_root, "gone");
+        var photos = Path.Combine(Left, "photos");
+        var window = await Open(new AppSettings(Favorites: [Left, gone, photos]));
+        var editing = window.EditFavorites();
+        var dialog = (FavoritesDialog)await DialogOf(window);
+        var list = dialog.FindControl<ListBox>("List")!;
+        var rows = list.Items.OfType<ListBoxItem>().ToList();
+        Assert.Equal([Left, gone, photos], dialog.Paths);
+        // A folder that's gone is marked.
+        Assert.Contains(rows[1].GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == "gone  (not found)");
+
+        // photos up one, the missing one out.
+        rows[2].IsSelected = true;
+        Button Find(string text) => dialog.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == text);
+        Find("Move up").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal([Left, photos, gone], dialog.Paths);
+        list.SelectedItems!.Clear();
+        list.Items.OfType<ListBoxItem>().Last().IsSelected = true;
+        Find("Remove").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Find("Save").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await editing;
+        Assert.Equal([Left, photos], AppSettings.Read(SettingsFile).Favorites!);
+        Assert.Equal([Left, photos], window.Settings.Favorites!);
+    }
+
+    [AvaloniaFact]
+    public async Task FavoritesAreRemembered()
+    {
+        var window = await Open();
+        Panel(window, "LeftPanel").FocusList();
+        Key(window, Avalonia.Input.Key.D, RawInputModifiers.Control);
+        Assert.Equal([Left], AppSettings.Read(SettingsFile).Favorites ?? []);
+    }
+
+    // Not a check: renders the window so it can be looked at. Set SPLIT_SCREENSHOTS to a folder to get the pictures.
+    [AvaloniaFact]
+    public async Task Screenshots()
+    {
+        var folder = Environment.GetEnvironmentVariable("SPLIT_SCREENSHOTS");
+        Assert.SkipWhen(string.IsNullOrEmpty(folder), "SPLIT_SCREENSHOTS isn't set.");
+        foreach (var theme in new[] { "Dark", "Light", "Dracula" })
+        {
+            var window = await Open(new AppSettings(ColorTheme: theme, Operations: new OperationSettings(ConfirmCopyMove: false),
+                Commands: [new CustomCommand("bash", "Bash", "cmd.exe /k cd /d {folder}", Label: "cmd", Description: "A prompt in this folder"),
+                    new CustomCommand("pad", "Notepad", "notepad.exe {file}")],
+                Display: new DisplaySettings(Toolbar: [.. ToolbarItems.DefaultKeys, "Command:bash", "Command:pad"],
+                    Menu: [.. MenuItems.DefaultKeys, "Separator", "Group:Command:bash|Command:pad|Terminal"])));
+            window.Width = 1100;
+            window.Height = 620;
+            Panel(window, "LeftPanel").Select("report 2.txt");
+            Panel(window, "LeftPanel").FocusList();
+            Dispatcher.UIThread.RunJobs();
+            window.CaptureRenderedFrame()?.Save(Path.Combine(folder!, $"window-{theme}.png"));
+            if (theme == "Dark")
+            {
+                window.KeyTextInput("*rep");
+                Dispatcher.UIThread.RunJobs();
+                window.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "window-filter.png"));
+                Key(window, Avalonia.Input.Key.Escape);
+                var left = Panel(window, "LeftPanel");
+                await left.CalculateSizes();
+                left.Select("notes.md");
+                var menu = window.ShowContextMenu(left, left.List);
+                await Task.Delay(500, TestContext.Current.CancellationToken);
+                Dispatcher.UIThread.RunJobs();
+                window.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "window-menu.png"));
+                menu.Close();
+                // Tabs above the list, then standing up between the panels.
+                await left.NewTab(Location.Folder(Path.Combine(Left, "photos")));
+                await Panel(window, "RightPanel").NewTab(Location.Computer);
+                Dispatcher.UIThread.RunJobs();
+                window.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "window-tabs.png"));
+                var center = await Open(new AppSettings(ColorTheme: theme, Display: new DisplaySettings(Tabs: TabPlacement.Center)));
+                center.Width = 1100;
+                center.Height = 620;
+                await Panel(center, "LeftPanel").NewTab(Location.Folder(Path.Combine(Left, "photos")));
+                await Panel(center, "RightPanel").NewTab(Location.Computer);
+                Dispatcher.UIThread.RunJobs();
+                center.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "window-tabs-center.png"));
+                center.Close();
+                window.Activate();
+                await DeviceShots(window, folder!);
+                await DialogShots(window, folder!);
+                var editor = new ThemeEditorDialog(new ThemeCatalog(SettingsFile), "Dark");
+                editor.Show();
+                Dispatcher.UIThread.RunJobs();
+                editor.GetVisualDescendants().OfType<NumericUpDown>().Single(n => n.Name == "CornerRadius").Value = 8;
+                editor.GetVisualDescendants().OfType<ScrollViewer>().First(v => v.Content is StackPanel { Name: "ColorRows" }).ScrollToEnd();
+                await Task.Delay(500, TestContext.Current.CancellationToken);
+                Dispatcher.UIThread.RunJobs();
+                editor.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "dialog-theme-editor.png"));
+                editor.Close();
+            }
+            window.Close();
+        }
+    }
+
+    // The drive list, and the first device plugged in, if there is one.
+    private async Task DeviceShots(MainWindow window, string folder)
+    {
+        var right = Panel(window, "RightPanel");
+        await right.Navigate(Location.Computer);
+        window.CaptureRenderedFrame()?.Save(Path.Combine(folder, "window-drives.png"));
+        if (Devices.List().FirstOrDefault() is not { } device)
+        {
+            await right.Navigate(Location.Folder(Right));
+            return;
+        }
+        await right.Navigate(Location.OnDevice(device.Path, device.Name, Location.Computer));
+        var storage = Names(right).FirstOrDefault();
+        if (storage != null)
+        {
+            right.Select(storage);
+            await right.OpenCurrent();
+        }
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Save(Path.Combine(folder, "window-device.png"));
+        await right.Navigate(Location.Folder(Right));
+    }
+
+    private async Task DialogShots(MainWindow window, string folder)
+    {
+        async Task Shot(Action open, string name, Action<Window>? fill = null)
+        {
+            open();
+            var dialog = await DialogOf(window);
+            fill?.Invoke(dialog);
+            await Task.Delay(1200, TestContext.Current.CancellationToken);
+            Dispatcher.UIThread.RunJobs();
+            dialog.CaptureRenderedFrame()?.Save(Path.Combine(folder, $"dialog-{name}.png"));
+            dialog.Close();
+            await Settle(() => window.OwnedWindows.Count == 0);
+        }
+        await Shot(() => Key(window, Avalonia.Input.Key.O, RawInputModifiers.Control | RawInputModifiers.Shift), "quickopen",
+            d => d.FindDescendantOfType<TextBox>()!.Text = "system32");
+        await Shot(() => Key(window, Avalonia.Input.Key.O, RawInputModifiers.Control | RawInputModifiers.Shift), "quickopen-empty");
+        await Shot(() => _ = window.EditFavorites(), "favorites", d =>
+        {
+            var list = d.FindControl<ListBox>("List")!;
+            foreach (var path in new[] { Left, Path.Combine(Left, "photos"), Path.Combine(_root, "gone") }) list.Items.Add(FavoritesDialog.Row(path));
+            ((ListBoxItem)list.Items[1]!).IsSelected = true;
+        });
+        await Shot(() => Key(window, Avalonia.Input.Key.P, RawInputModifiers.Control), "palette",
+            d => d.FindControl<TextBox>("Query")!.Text = "copy");
+        await Shot(() => Key(window, Avalonia.Input.Key.OemComma, RawInputModifiers.Control), "settings");
+        await Shot(() => _ = window.Customize(menu: false), "customize-toolbar");
+        await Shot(() => _ = window.Customize(menu: true), "customize-menu");
+        await Shot(() => Key(window, Avalonia.Input.Key.OemComma, RawInputModifiers.Control), "settings-panels",
+            d => d.FindControl<TabControl>("Tabs")!.SelectedIndex = 1);
+        await Shot(() => Key(window, Avalonia.Input.Key.OemComma, RawInputModifiers.Control), "settings-commands",
+            d => d.FindControl<TabControl>("Tabs")!.SelectedIndex = SettingsDialog.CommandsTab);
+        await Shot(() => Key(window, Avalonia.Input.Key.OemComma, RawInputModifiers.Control), "settings-codes", d =>
+        {
+            d.FindControl<TabControl>("Tabs")!.SelectedIndex = SettingsDialog.CommandsTab;
+            Dispatcher.UIThread.RunJobs();
+            var line = d.FindControl<TextBox>("CommandLine")!;
+            var menu = (MenuFlyout)line.ContextFlyout!;
+            menu.ShowAt(line);
+            Dispatcher.UIThread.RunJobs();
+            menu.Items.OfType<MenuItem>().Single(i => i.Header as string == "Under the cursor").IsSubMenuOpen = true;
+        });
+        Panel(window, "LeftPanel").SelectAll();
+        await Shot(() => Key(window, Avalonia.Input.Key.F5, RawInputModifiers.Alt), "archive");
+        File.WriteAllText(Path.Combine(Right, "notes.md"), "old");
+        Panel(window, "LeftPanel").Select("notes.md");
+        await Shot(() => Key(window, Avalonia.Input.Key.F5), "conflict");
+    }
+
+    private static async Task<Window> DialogOf(Window owner)
+    {
+        await Settle(() => owner.OwnedWindows.Count > 0);
+        var dialog = owner.OwnedWindows[^1];
+        Dispatcher.UIThread.RunJobs();
+        return dialog;
+    }
+
+    public void Dispose()
+    {
+        foreach (var window in _windows) window.Close();
+        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+    }
+}

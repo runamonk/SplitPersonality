@@ -1,0 +1,25 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:SplitPersonality"
+        x:Class="SplitPersonality.CommandPaletteDialog"
+        Title="Commands" Width="560" Height="480" MinWidth="360" MinHeight="260"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource AppSurfaceBrush}">
+  <Grid Margin="20" RowDefinitions="Auto,*,Auto">
+    <TextBox x:Name="Query" PlaceholderText="Type to find a command…" TextChanged="Query_Changed" AutomationProperties.Name="Command to run" />
+    <Grid Grid.Row="1" Margin="0,12,0,12">
+      <ListBox x:Name="Results" Background="Transparent" Tapped="Results_Tapped" AutomationProperties.Name="Matching commands">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="local:PaletteItem">
+            <Grid ColumnDefinitions="*,Auto" Margin="2,1">
+              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="{Binding Hint}" FontSize="11" Opacity="0.55" VerticalAlignment="Center" Margin="12,0,0,0" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock x:Name="EmptyMessage" Text="No matching commands" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Opacity="0.6" />
+    </Grid>
+    <TextBlock Grid.Row="2" Text="↑ ↓ select · Enter run · Esc cancel" FontSize="12" Opacity="0.6" />
+  </Grid>
+</Window>

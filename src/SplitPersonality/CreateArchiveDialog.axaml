@@ -1,0 +1,61 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SplitPersonality.CreateArchiveDialog"
+        Title="New archive" Width="520" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource AppSurfaceBrush}">
+  <StackPanel Margin="26" Spacing="14">
+    <TextBlock Text="New archive" FontSize="23" FontWeight="SemiBold" />
+    <TextBlock x:Name="WhatText" Opacity="0.65" TextWrapping="Wrap" />
+
+    <Grid ColumnDefinitions="100,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="8">
+      <TextBlock Text="Name" VerticalAlignment="Center" />
+      <TextBox x:Name="NameBox" Grid.Column="1" AutomationProperties.Name="Archive name" />
+      <TextBlock x:Name="ExtensionText" Grid.Column="2" VerticalAlignment="Center" Opacity="0.65" MinWidth="50" />
+
+      <TextBlock Grid.Row="1" Text="Format" VerticalAlignment="Center" />
+      <ComboBox x:Name="FormatChoice" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Format">
+        <ComboBoxItem Content="Zip (.zip) — opens anywhere, can have a password" />
+        <ComboBoxItem Content="Tar (.tar) — no compression" />
+        <ComboBoxItem Content="Gzipped tar (.tar.gz)" />
+      </ComboBox>
+
+      <TextBlock Grid.Row="2" Text="Compression" VerticalAlignment="Center" />
+      <ComboBox x:Name="LevelChoice" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Compression">
+        <ComboBoxItem Content="None (fastest, biggest)" Tag="0" />
+        <ComboBoxItem Content="Fast" Tag="3" />
+        <ComboBoxItem Content="Normal" Tag="6" />
+        <ComboBoxItem Content="Smallest (slowest)" Tag="9" />
+      </ComboBox>
+
+      <TextBlock Grid.Row="3" Text="Put it in" VerticalAlignment="Top" Margin="0,6,0,0" />
+      <StackPanel Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Spacing="4">
+        <RadioButton x:Name="HereOption" GroupName="Where" IsChecked="True" />
+        <RadioButton x:Name="OtherOption" GroupName="Where" />
+      </StackPanel>
+    </Grid>
+
+    <StackPanel x:Name="PasswordRows" Spacing="10">
+      <CheckBox x:Name="UsePassword" Content="Protect it with a password" />
+      <Grid x:Name="PasswordFields" ColumnDefinitions="100,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="8" Margin="28,0,0,0">
+        <TextBlock Text="Password" VerticalAlignment="Center" />
+        <TextBox x:Name="PasswordBox" Grid.Column="1" PasswordChar="●" AutomationProperties.Name="Password" />
+        <TextBlock Grid.Row="1" Text="Again" VerticalAlignment="Center" />
+        <TextBox x:Name="ConfirmBox" Grid.Row="1" Grid.Column="1" PasswordChar="●" AutomationProperties.Name="Password again" />
+        <TextBlock Grid.Row="2" Text="Encryption" VerticalAlignment="Center" />
+        <ComboBox x:Name="EncryptionChoice" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Encryption">
+          <ComboBoxItem Content="AES-256 (strong; needs 7-Zip, WinRAR or this app)" />
+          <ComboBoxItem Content="ZipCrypto (weak; Windows Explorer can open it)" />
+        </ComboBox>
+      </Grid>
+      <TextBlock Text="The password isn't saved anywhere. Forget it and the files are gone." TextWrapping="Wrap" Opacity="0.65" FontSize="12" Margin="28,0,0,0" />
+    </StackPanel>
+
+    <TextBlock x:Name="ErrorText" Foreground="{DynamicResource AppErrorBrush}" TextWrapping="Wrap" IsVisible="False" />
+
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Classes="action quiet" Content="Cancel" IsCancel="True" Click="Cancel_Click" />
+      <Button Classes="action primary" Content="Create" Click="Create_Click" />
+    </StackPanel>
+  </StackPanel>
+</Window>

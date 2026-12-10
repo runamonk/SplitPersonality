@@ -1,0 +1,42 @@
+namespace SplitPersonality.Core;
+
+public static class PathRules
+{
+    private static readonly StringComparison Comparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    public static StringComparer Comparer { get; } = StringComparer.FromComparison(Comparison);
+
+    public static bool AreEqual(string? left, string? right) => Comparer.Equals(left, right);
+
+    // Callers normalize paths first.
+    public static bool IsSameOrDescendant(string? path, string directory)
+    {
+        if (path == null) return false;
+        var prefix = Path.EndsInDirectorySeparator(directory) ? directory : directory + Path.DirectorySeparatorChar;
+        return AreEqual(path, directory) || path.StartsWith(prefix, Comparison);
+    }
+
+    // Full path without a trailing separator, except on a drive root ("C:\").
+    public static string Normalize(string path)
+    {
+        var full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')));
+        return Path.GetPathRoot(full) == full ? full : Path.TrimEndingDirectorySeparator(full);
+    }
+
+    // "name (2).txt", "name (3).txt"… until one is free.
+    public static string FreeName(string folder, string name, Func<string, bool>? exists = null)
+    {
+        exists ??= p => File.Exists(p) || Directory.Exists(p);
+        var candidate = Path.Combine(folder, name);
+        if (!exists(candidate)) return candidate;
+        var isFolder = Directory.Exists(candidate);
+        var stem = isFolder ? name : Path.GetFileNameWithoutExtension(name);
+        var extension = isFolder ? "" : Path.GetExtension(name);
+        for (var n = 2; ; n++)
+        {
+            candidate = Path.Combine(folder, $"{stem} ({n}){extension}");
+            if (!exists(candidate)) return candidate;
+        }
+    }
+}
