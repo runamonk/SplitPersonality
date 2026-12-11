@@ -105,7 +105,8 @@ public partial class MainWindow : Window
     private bool _started;
     private bool _openingSent;
 
-    // Folders Windows sent through SplitPersonalityOpen.exe: each in a new tab of the panel in use.
+    // Folders Windows sent through SplitPersonalityOpen.exe: each in a new tab of the panel in use,
+    // unless a tab already shows it (this panel's first, then the other's): then that tab comes up.
     // Waits until the start folders are open, so one sent while starting isn't overwritten by them.
     internal async void OpenSentFolders()
     {
@@ -118,7 +119,15 @@ public partial class MainWindow : Window
                 // Only a folder or the drives list: anyone of this user's may send, even to a copy run as administrator.
                 var place = folder == "Computer" ? Location.Computer : Directory.Exists(folder) ? Location.Parse(folder) : null;
                 if (place is not { Kind: LocationKind.Folder or LocationKind.Computer }) { ShowNotice($"Can't open {folder}: it isn't a folder."); continue; }
-                await Run(() => _active.NewTab(place));
+                var open = new[] { _active, Other(_active) }
+                    .Select(p => (Panel: p, Index: p.TabLocations.ToList().FindIndex(l => l.Kind == place.Kind && PathRules.AreEqual(l.Path, place.Path))))
+                    .FirstOrDefault(t => t.Index >= 0);
+                if (open.Panel != null)
+                {
+                    SetActive(open.Panel);
+                    await Run(() => open.Panel.SwitchTab(open.Index));
+                }
+                else await Run(() => _active.NewTab(place));
                 _active.FocusList();
             }
         }

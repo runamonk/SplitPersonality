@@ -146,6 +146,18 @@ public sealed class WindowTests : IDisposable
         await Settle(() => right.TabCount == 2 && right.Location.Path == Path.Combine(Left, "photos"));
         Assert.Equal(Right, right.TabLocations[0].Path);
         Assert.Empty(Program.FoldersToOpen);
+
+        // One already in a tab brings that tab up instead of opening another, in either panel.
+        Program.FoldersToOpen.Enqueue(Right.ToUpperInvariant() + "\\");
+        window.OpenSentFolders();
+        await Settle(() => right.ShowingTab == 0 && right.Location.Path == Right);
+        Assert.Equal(2, right.TabCount);
+        var left = Panel(window, "LeftPanel");
+        Program.FoldersToOpen.Enqueue(Left);
+        window.OpenSentFolders();
+        await Settle(() => window.Active == left);
+        Assert.Equal(1, left.TabCount);
+        Assert.Equal(2, right.TabCount);
     }
 
     [AvaloniaFact]

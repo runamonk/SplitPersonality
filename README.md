@@ -251,7 +251,7 @@ it changes Windows, so turn it on per PC.
 ### Instead of File Explorer
 
 With "Open folders in Split Personality instead of File Explorer" on, folders and drives opened from
-the desktop, Win+E and other programs open in a new tab in the panel in use, and start Split Personality
+the desktop, Win+E and other programs open in a new tab in the panel in use (or switch to a tab already showing them), and start Split Personality
 if it isn't running. Win+E, This PC and Home show the drives list.
 
 It sets this user's default folder action (under `HKCU\Software\Classes`, no admin rights) to
