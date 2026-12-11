@@ -112,7 +112,7 @@
           <DataGridTemplateColumn Header="Size" Width="90" SortMemberPath="Size" CanUserSort="True">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="local:FileRow">
-                <TextBlock Text="{Binding SizeLabel}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="4,0,10,0" Opacity="0.85" />
+                <local:FitText Long="{Binding SizeLabel}" Short="{Binding ShortSizeLabel}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="4,0,10,0" Opacity="0.85" />
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
