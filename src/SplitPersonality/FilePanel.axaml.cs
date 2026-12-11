@@ -335,6 +335,8 @@ public partial class FilePanel : UserControl
             Rebuild(Current?.Name, SelectedEntries.Select(s => s.Name).ToList(), scroll: false);
         });
         search.Changed += _searchChanged;
+        // It may have found more, or finished, between the listing and listening; catch up once.
+        _searchChanged();
     }
 
     // After a delete or move: results that are gone go.
