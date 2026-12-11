@@ -184,6 +184,7 @@ public partial class ThemeEditorDialog : Window
             Child = new TextBlock { Text = "Shape", FontSize = 16 },
         });
         ColorRows.Children.Add(CornerRow());
+        ColorRows.Children.Add(LineIconsRow());
         Changed();
     }
 
@@ -278,6 +279,27 @@ public partial class ThemeEditorDialog : Window
         grid.Children.Add(label);
         Grid.SetColumn(radius, 1);
         grid.Children.Add(radius);
+        return grid;
+    }
+
+    private Control LineIconsRow()
+    {
+        var box = new CheckBox { IsChecked = Current.LineIconsOrDefault, Name = "LineIcons", VerticalAlignment = VerticalAlignment.Center };
+        Avalonia.Automation.AutomationProperties.SetName(box, "Line icons");
+        box.IsCheckedChanged += (_, _) => Edit(Current with { LineIcons = box.IsChecked == true ? null : false });
+        var label = new StackPanel
+        {
+            Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = "Line icons", FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = "Files and folders as outlines in the icon color. Off shows Windows' own icons.", TextWrapping = TextWrapping.Wrap, Opacity = 0.65, FontSize = 12 },
+            }
+        };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(0, 8, 0, 0) };
+        grid.Children.Add(label);
+        Grid.SetColumn(box, 1);
+        grid.Children.Add(box);
         return grid;
     }
 

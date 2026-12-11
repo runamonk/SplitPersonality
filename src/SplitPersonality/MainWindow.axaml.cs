@@ -451,8 +451,13 @@ public partial class MainWindow : Window
     private void ApplyTheme()
     {
         var theme = _themes.Resolve(_settings);
+        var lines = AppThemes.LineIcons;
         AppThemes.Apply(theme);
         AppThemes.ApplyTitleBar(this, theme);
+        // The rows hold their icons, so a switch between line and Windows icons redraws them.
+        if (lines != AppThemes.LineIcons)
+            foreach (var panel in new[] { LeftPanel, RightPanel })
+                panel.Rebuild(panel.Current?.Name, panel.SelectedEntries.Select(e => e.Name).ToList(), scroll: false);
     }
 
     private void Dismiss_Click(object? sender, RoutedEventArgs e) => Notice.IsVisible = false;

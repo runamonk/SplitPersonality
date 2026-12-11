@@ -26,6 +26,26 @@ public class CommandIconTests : IDisposable
         return path;
     }
 
+    // A real picture used to come back as its own thumbnail, which then stood for every file of its type.
+    [AvaloniaFact]
+    public void PicturesGetTheirTypesIconNotAThumbnail()
+    {
+        var shell32 = Path.Combine(Environment.SystemDirectory, "shell32.dll");
+        var real = Path.Combine(_root, "real.png");
+        ShellIcons.FromResource(shell32, 3, 64)!.Save(real);
+        var fake = Picture("fake.png", 7);
+        static byte[] Pixels(Avalonia.Media.Imaging.Bitmap bitmap)
+        {
+            var size = bitmap.PixelSize;
+            var pixels = new byte[size.Width * size.Height * 4];
+            var handle = System.Runtime.InteropServices.GCHandle.Alloc(pixels, System.Runtime.InteropServices.GCHandleType.Pinned);
+            try { bitmap.CopyPixels(new Avalonia.PixelRect(size), handle.AddrOfPinnedObject(), pixels.Length, size.Width * 4); }
+            finally { handle.Free(); }
+            return pixels;
+        }
+        Assert.Equal(Pixels(ShellIcons.Get(fake, 32)!), Pixels(ShellIcons.Get(real, 32)!));
+    }
+
     [Fact]
     public void PicturesAndIcoFilesAreCopiedButProgramsArePointedAt()
     {
