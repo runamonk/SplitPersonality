@@ -58,16 +58,16 @@ static class Program
         if (!File.Exists(app)) { Log($"{app} isn't there, so Explorer"); return false; }
         // Lets Split Personality take the foreground; Windows gave that right to this process, not to it.
         AllowSetForegroundWindow(-1);
-        var pipeName = "SplitPersonality-" + Environment.UserName;
+        var name = "SplitPersonality-" + Environment.UserName;
         try
         {
-            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.Out);
-            try { pipe.Connect(300); }
-            catch (TimeoutException)
+            using var pipe = new NamedPipeClientStream(".", name, PipeDirection.Out);
+            if (IsRunning(name)) pipe.Connect(10000);
+            else
             {
                 // Not running: start it, then wait for it to listen. The folder opens once its start folders have.
                 Log($"Not running; starting {app}");
-                Process.Start(new ProcessStartInfo(app) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
+                Start(app);
                 pipe.Connect(20000);
             }
             var bytes = Encoding.UTF8.GetBytes(target);
@@ -82,6 +82,52 @@ static class Program
             Log($"Couldn't send ({e.GetType().Name}: {e.Message}), so Explorer");
             return false;
         }
+    }
+
+    // Split Personality holds a lock named like its pipe for as long as it runs. Asking for the lock is
+    // instant, where trying the pipe has to wait to find out nobody is there.
+    internal static bool IsRunning(string name)
+    {
+        try
+        {
+            if (!Mutex.TryOpenExisting(name, out var running)) return false;
+            running.Dispose();
+            return true;
+        }
+        // Held by a copy run as administrator: there, just out of reach.
+        catch (UnauthorizedAccessException) { return true; }
+    }
+
+    // Run as administrator, it would only start again elevated; starting it elevated here saves that second start.
+    // If the prompt is turned down, it runs without, and is told not to ask again.
+    private static void Start(string app)
+    {
+        if (WantsAdministrator())
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(app) { UseShellExecute = true, Verb = "runas", WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
+                return;
+            }
+            catch (System.ComponentModel.Win32Exception) { Log("Not run as administrator"); }
+            Process.Start(new ProcessStartInfo(app, NoElevate) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
+            return;
+        }
+        Process.Start(new ProcessStartInfo(app) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
+    }
+
+    // Tells Split Personality not to ask for administrator rights this time. Matches its Program.NoElevate.
+    internal const string NoElevate = "--no-elevate";
+
+    // The setting, read straight from the file: this exe is too small to take in Split Personality's settings code.
+    internal static bool WantsAdministrator(string? file = null)
+    {
+        try
+        {
+            file ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SplitPersonality", "settings.json");
+            return File.Exists(file) && System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(file), "\"RunAsAdministrator\"\\s*:\\s*true");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     // Explorer's own command line opens the folder itself, without asking Windows again (which would come back here).
