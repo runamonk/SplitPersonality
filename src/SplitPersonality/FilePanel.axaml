@@ -23,6 +23,10 @@
       <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
       <Setter Property="SeparatorBrush" Value="{DynamicResource AppLineBrush}" />
     </Style>
+    <!-- The theme keeps a 32 px slot for its own sort arrow; ours is drawn in the label, so the label gets that room too. -->
+    <Style Selector="DataGridColumnHeader /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+    </Style>
     <Style Selector="DataGridRow:selected /template/ Rectangle#BackgroundRectangle">
       <Setter Property="Fill" Value="{DynamicResource AppSelectionBrush}" />
       <Setter Property="Opacity" Value="1" />
@@ -74,7 +78,7 @@
     <Border x:Name="TabsTop" Grid.Row="2" IsVisible="False" Padding="6,0,6,4" />
 
     <Grid Grid.Row="3">
-      <DataGrid x:Name="List" IsReadOnly="True" SelectionMode="Extended" CanUserReorderColumns="True" CanUserResizeColumns="True"
+      <DataGrid x:Name="List" IsReadOnly="True" SelectionMode="Extended" CanUserReorderColumns="False" CanUserResizeColumns="True"
                 CanUserSortColumns="True" GridLinesVisibility="None" HeadersVisibility="Column" Background="Transparent"
                 BorderThickness="0,1,0,0" BorderBrush="{DynamicResource AppLineBrush}"
                 AutomationProperties.Name="Files and folders" Sorting="List_Sorting" DoubleTapped="List_DoubleTapped">
