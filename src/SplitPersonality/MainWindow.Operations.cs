@@ -54,10 +54,12 @@ public partial class MainWindow
         Jobs.Children.Add(strip);
         _jobs.Add(job);
 
+        var rate = new TransferRate();
         var progress = new Progress<OperationProgress>(p =>
         {
             var count = p.FilesTotal > 0 ? $"{Math.Min(p.FilesDone + 1, p.FilesTotal)} of {p.FilesTotal}" : "";
-            label.Text = string.Join("  ·  ", new[] { title, count, p.Current }.Where(s => s.Length > 0));
+            var speed = rate.Add(Environment.TickCount64, p.Copied) is { } r ? TransferRate.Text(r, p.BytesDone, p.BytesTotal) : "";
+            label.Text = string.Join("  ·  ", new[] { title, count, speed, p.Current }.Where(s => s.Length > 0));
             var fraction = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : p.FilesTotal > 0 ? (double)p.FilesDone / p.FilesTotal : -1;
             bar.IsIndeterminate = fraction < 0;
             if (fraction >= 0) bar.Value = fraction * 100;
@@ -581,10 +583,15 @@ public partial class MainWindow
         if (archive != null && !await PrepareEdit(archive)) return;
         var recycle = archive == null && Operations.UseRecycleBin && !permanently;
         var what = selected.Count == 1 ? selected[0].Name : $"these {selected.Count} items";
+        // Network and removable drives have no Recycle Bin, so those go for good and that always asks.
+        var stuck = recycle ? selected.Count(e => !FileOperations.CanRecycle(e.Path)) : 0;
         // Nothing comes back from inside an archive, so that always asks.
         var question = archive != null ? $"Delete {what} from {Path.GetFileName(archive)}? This can't be undone."
+            : stuck == selected.Count ? $"Delete {what} for good? This drive has no Recycle Bin."
+            : stuck > 0 ? $"Delete {what}? {stuck} of them are on a drive with no Recycle Bin and will be gone for good."
             : recycle ? $"Send {what} to the Recycle Bin?" : $"Delete {what} for good? The Recycle Bin won't have them.";
-        if ((Operations.ConfirmDelete || !recycle) && !await Confirm(recycle ? "Delete?" : "Delete for good?", question, "Delete"))
+        var forGood = !recycle || stuck > 0;
+        if ((Operations.ConfirmDelete || forGood) && !await Confirm(forGood ? "Delete for good?" : "Delete?", question, "Delete"))
             return;
         // The cursor goes to the row after the last one deleted, so a run of deletes keeps moving down.
         var names = selected.Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -601,7 +608,7 @@ public partial class MainWindow
             if (next != null) panel.Select(next);
             return;
         }
-        await RunJob(recycle ? $"Recycling {Describe(paths)}" : $"Deleting {Describe(paths)}", op => FileOperations.Delete(paths, recycle, op));
+        await RunJob(recycle && stuck == 0 ? $"Recycling {Describe(paths)}" : $"Deleting {Describe(paths)}", op => FileOperations.Delete(paths, recycle, op));
         if (panel.Location.Kind == LocationKind.Search) panel.PruneResults();
         else await panel.Navigate(panel.Location, next, record: false);
         await RefreshShowing(Other(panel).Location.Path);

@@ -37,6 +37,7 @@ public static class FileOperations
     }
 
     // To the Recycle Bin where it can be, so a slip can be undone from there.
+    // Network and removable drives have none: Windows would delete those for good anyway.
     public static void Delete(IReadOnlyList<string> paths, bool recycle, Operation op)
     {
         op.FilesTotal = paths.Count;
@@ -44,7 +45,7 @@ public static class FileOperations
         {
             op.Token.ThrowIfCancellationRequested();
             op.Starting(Path.GetFileName(path));
-            if (recycle && OperatingSystem.IsWindows()) Recycle(path);
+            if (recycle && OperatingSystem.IsWindows() && CanRecycle(path)) Recycle(path);
             else if (Directory.Exists(path)) DeleteFolder(path);
             else if (File.Exists(path)) DeleteFile(path);
             op.FileDone();
@@ -242,6 +243,14 @@ public static class FileOperations
         foreach (var folder in Directory.EnumerateDirectories(path, "*", All)) new DirectoryInfo(folder).Attributes = FileAttributes.Directory;
         new DirectoryInfo(path).Attributes = FileAttributes.Directory;
         Directory.Delete(path, true);
+    }
+
+    // Only fixed local drives keep a Recycle Bin.
+    public static bool CanRecycle(string path)
+    {
+        if (path.StartsWith(@"\\")) return false;
+        try { return new DriveInfo(Path.GetPathRoot(path)!).DriveType == DriveType.Fixed; }
+        catch (Exception e) when (e is ArgumentException or IOException) { return false; }
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]

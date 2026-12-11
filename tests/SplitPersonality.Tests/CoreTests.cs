@@ -140,7 +140,7 @@ public sealed class CoreTests : IDisposable
         Assert.True(File.Exists(a));
         Assert.Equal(2, op.FilesTotal);
         Assert.Equal(5, op.BytesTotal);
-        Assert.Equal(new OperationProgress("b.txt", 2, 2, 5, 5), reports[^1]);
+        Assert.Equal(new OperationProgress("b.txt", 2, 2, 5, 5, 5), reports[^1]);
     }
 
     [Fact]
@@ -272,11 +272,37 @@ public sealed class CoreTests : IDisposable
         Assert.Throws<IOException>(() => FileOperations.Rename(renamed, "taken.txt"));
     }
 
+    [Fact]
+    public void OnlyLocalDrivesHaveARecycleBin()
+    {
+        Assert.True(FileOperations.CanRecycle(Write("here.txt")));
+        Assert.False(FileOperations.CanRecycle(@"\\server\share\file.txt"));
+        Assert.False(FileOperations.CanRecycle(@"\\wsl.localhost\Ubuntu\home"));
+    }
+
     public void Dispose()
     {
         if (!Directory.Exists(_root)) return;
         foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
         Directory.Delete(_root, true);
+    }
+
+    [Fact]
+    public void TransferRateWaitsASecondThenGivesSpeedAndTimeLeft()
+    {
+        var rate = new TransferRate();
+        Assert.Null(rate.Add(0, 0));
+        Assert.Null(rate.Add(500, 5_000_000));
+        var speed = rate.Add(1000, 10_000_000);
+        Assert.Equal(10_000_000, speed);
+        // Only the last few seconds count, so an old fast patch doesn't hold it up; a stall shows no speed.
+        rate.Add(4000, 10_000_000);
+        Assert.Null(rate.Add(8000, 10_000_000));
+        Assert.Equal(1_000_000, rate.Add(9000, 11_000_000)!.Value, 0);
+        Assert.Equal("9.54 MB/s  ·  9 s left", TransferRate.Text(10_000_000, 10_000_000, 100_000_000));
+        Assert.Equal("1 KB/s  ·  2 min left", TransferRate.Text(1024, 0, 100 * 1024));
+        Assert.Equal("1 KB/s  ·  1 h 0 min left", TransferRate.Text(1024, 0, 3600 * 1024));
+        Assert.Equal("1 KB/s", TransferRate.Text(1024, 5, 0));
     }
 }
 
@@ -284,5 +310,5 @@ public sealed class CoreTests : IDisposable
 internal sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
 {
     public void Report(T value) => report(value);
-}
 
+}
