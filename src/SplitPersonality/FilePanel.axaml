@@ -91,7 +91,7 @@
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
           <!-- Search results only. -->
-          <DataGridTemplateColumn Tag="Folder" Header="Folder" Width="220" SortMemberPath="Folder" IsVisible="False">
+          <DataGridTemplateColumn Tag="Folder" Header="Folder" Width="220" SortMemberPath="Folder" CanUserSort="True" IsVisible="False">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="local:FileRow">
                 <TextBlock Text="{Binding FolderLabel}" ToolTip.Tip="{Binding FolderLabel}" VerticalAlignment="Center" Margin="8,0,4,0" Opacity="0.7" TextTrimming="LeadingCharacterEllipsis" />
@@ -106,21 +106,21 @@
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <DataGridTemplateColumn Header="Size" Width="90" SortMemberPath="Size">
+          <DataGridTemplateColumn Header="Size" Width="90" SortMemberPath="Size" CanUserSort="True">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="local:FileRow">
                 <TextBlock Text="{Binding SizeLabel}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="4,0,10,0" Opacity="0.85" />
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <DataGridTemplateColumn Header="Type" Width="90" SortMemberPath="Type">
+          <DataGridTemplateColumn Header="Type" Width="90" SortMemberPath="Type" CanUserSort="True">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="local:FileRow">
                 <TextBlock Text="{Binding TypeLabel}" VerticalAlignment="Center" Margin="8,0,4,0" Opacity="0.7" TextTrimming="CharacterEllipsis" />
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <DataGridTemplateColumn Header="Modified" Width="140" SortMemberPath="Modified">
+          <DataGridTemplateColumn Header="Modified" Width="140" SortMemberPath="Modified" CanUserSort="True">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="local:FileRow">
                 <TextBlock Text="{Binding ModifiedLabel}" VerticalAlignment="Center" Margin="8,0,4,0" Opacity="0.7" TextTrimming="CharacterEllipsis" />

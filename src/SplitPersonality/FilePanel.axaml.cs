@@ -73,6 +73,9 @@ public partial class FilePanel : UserControl
         List.AddHandler(PointerPressedEvent, List_PointerPressed, RoutingStrategies.Tunnel);
         List.AddHandler(PointerMovedEvent, List_PointerMoved, RoutingStrategies.Tunnel);
         List.AddHandler(PointerReleasedEvent, List_PointerReleased, RoutingStrategies.Tunnel);
+        List.AddHandler(PointerPressedEvent, NameHeader_Pressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        List.AddHandler(PointerReleasedEvent, (_, _) => Dispatcher.UIThread.Post(NameFillsAgain, DispatcherPriority.Background), RoutingStrategies.Bubble, handledEventsToo: true);
+        List.SizeChanged += (_, _) => NameFillsAgain();
         List.SelectionChanged += (_, _) => UpdateStatus();
         List.ContextRequested += List_ContextRequested;
         DragDrop.SetAllowDrop(List, true);
@@ -839,6 +842,30 @@ public partial class FilePanel : UserControl
     }
 
     private void PathBox_LostFocus(object? sender, RoutedEventArgs e) => PathBox.Text = Location.Display;
+
+    // Name fills the room the other columns leave. A fill column can only take room from the columns after it,
+    // so while its edge is dragged it gets a fixed width and can grow past the panel, pushing the others over.
+    private DataGridColumn NameColumn => List.Columns.First(c => c.SortMemberPath == "Name");
+
+    private void NameHeader_Pressed(object? sender, PointerPressedEventArgs e)
+    {
+        var column = NameColumn;
+        if (!column.Width.IsStar || (e.Source as Visual)?.FindAncestorOfType<DataGridColumnHeader>(includeSelf: true) is not { } header) return;
+        // Its own header, or the left edge of the next one, which drags the same line.
+        var next = List.Columns.Where(c => c.IsVisible && c.DisplayIndex > column.DisplayIndex).MinBy(c => c.DisplayIndex);
+        if (Equals(header.Content, column.Header) || (next != null && Equals(header.Content, next.Header) && e.GetPosition(header).X < 8))
+            column.Width = new DataGridLength(column.ActualWidth);
+    }
+
+    // Back to filling once it's no wider than the room it would fill anyway.
+    private void NameFillsAgain()
+    {
+        var name = NameColumn;
+        if (name.Width.IsStar) return;
+        var bar = List.GetVisualDescendants().OfType<ScrollBar>().FirstOrDefault(b => b.Orientation == Orientation.Vertical && b.IsVisible);
+        var room = List.Bounds.Width - (bar?.Bounds.Width ?? 0) - List.Columns.Where(c => c.IsVisible && c != name).Sum(c => c.ActualWidth);
+        if (name.ActualWidth <= room + 1) name.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
+    }
 
     private void List_Sorting(object? sender, DataGridColumnEventArgs e)
     {
