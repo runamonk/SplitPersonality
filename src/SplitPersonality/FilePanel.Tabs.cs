@@ -137,7 +137,9 @@ public partial class FilePanel
     internal PanelState SaveState()
     {
         SaveTab();
-        static string? PathOf(Location at) => at.Kind is LocationKind.Computer or LocationKind.Device ? null : at.Path;
+        // A nested archive's copy is gone after a restart, so the tab comes back where it was opened.
+        static string? PathOf(Location at) => at.Kind is LocationKind.Computer or LocationKind.Device ? null
+            : at is { Kind: LocationKind.Archive, Parent: { } outer } ? PathOf(outer) : at.Path;
         var tabs = _tabs.Count > 1 ? _tabs.Select(t => new PanelState(PathOf(t.Location), t.Sort, t.Descending)).ToArray() : null;
         return new PanelState(PathOf(Location), Sort, Descending, tabs, tabs == null ? 0 : ShowingTab);
     }
@@ -154,7 +156,7 @@ public partial class FilePanel
     // Where a folder row leads, to open it somewhere else. Null for files.
     internal Location? Into(FileEntry entry) =>
         !entry.IsFolder ? null
-        : Location.Kind == LocationKind.Archive ? Location.InArchive(Location.ArchivePath!, entry.Key!)
+        : Location.Kind == LocationKind.Archive ? Location.Inside(entry.Key!)
         : Location.Kind == LocationKind.Device || entry.IsDrive && Devices.IsDevicePath(entry.Path) ? Location.OnDevice(entry.Path, entry.Name, Location)
         : Location.Folder(entry.Path);
 

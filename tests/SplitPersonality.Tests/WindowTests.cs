@@ -267,6 +267,50 @@ public sealed class WindowTests : IDisposable
         Assert.Equal("pack.zip", left.Current?.Name);
     }
 
+    // An archive inside an archive opens like a folder, reads as outer.zip\inner.zip, and can't be changed.
+    [AvaloniaFact]
+    public async Task ArchivesInsideArchivesOpenToo()
+    {
+        var inner = Path.Combine(Right, "inner.zip");
+        Archives.Create(inner, [Path.Combine(Left, "photos"), Path.Combine(Left, "notes.md")], new ArchiveOptions(), new Operation());
+        Archives.Create(Path.Combine(Left, "outer.zip"), [inner], new ArchiveOptions(), new Operation());
+        File.Delete(inner);
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        await Settle(() => Names(left).Contains("outer.zip"));
+        left.Select("outer.zip");
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.Enter);
+        await Settle(() => left.Location.Kind == LocationKind.Archive && Names(left).Contains("inner.zip"));
+        left.Select("inner.zip");
+        Key(window, Avalonia.Input.Key.Enter);
+        await Settle(() => left.Location.Name == "inner.zip");
+        Assert.Equal(Path.Combine(Left, "outer.zip", "inner.zip"), left.Location.Display);
+        Assert.Equal(["photos", "notes.md"], Names(left));
+        Assert.Equal(Left, left.Location.DiskFolder);
+        Assert.Equal(Path.Combine(Left, "outer.zip"), left.SaveState().Path);
+
+        left.Select("photos");
+        Key(window, Avalonia.Input.Key.Enter);
+        await Settle(() => left.Location.Inner == "photos");
+        Assert.Equal(Path.Combine(Left, "outer.zip", "inner.zip", "photos"), left.Location.Display);
+
+        // Nothing goes in or out of the copy.
+        left.Select(Names(left)[0]);
+        Key(window, Avalonia.Input.Key.Delete);
+        await Settle(() => window.FindControl<Border>("Notice")!.IsVisible);
+        Assert.Contains("inside another archive", window.FindControl<TextBlock>("NoticeText")!.Text);
+
+        Key(window, Avalonia.Input.Key.Back);
+        await Settle(() => left.Location.Inner == "" && left.Location.Name == "inner.zip");
+        Key(window, Avalonia.Input.Key.Back);
+        await Settle(() => left.Location.Parent == null && Names(left).Contains("inner.zip"));
+        Assert.Equal("inner.zip", left.Current?.Name);
+        Key(window, Avalonia.Input.Key.Back);
+        await Settle(() => left.Location.Kind == LocationKind.Folder);
+        Assert.Equal("outer.zip", left.Current?.Name);
+    }
+
     // A protected archive doesn't open until its password is given; a wrong one is refused. Once open,
     // taking a file out doesn't ask again.
     [AvaloniaFact]

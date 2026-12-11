@@ -7,6 +7,7 @@ public enum LocationKind { Computer, Folder, Archive, Device, Search }
 // On a device, Path is the shell's name for the folder; Name is what people see, and Parent is how it was reached,
 // since a device folder's parent can't be worked out from its path.
 // A search's results are a place too: Path is the folder searched, and Search holds what was found.
+// An archive inside an archive is browsed from a copy: ArchivePath is the copy, Name its name, Parent where it was opened.
 public sealed record Location(LocationKind Kind, string Path, string? ArchivePath = null, string Inner = "", string? Name = null, Location? Parent = null,
     SearchRun? Search = null)
 {
@@ -18,6 +19,7 @@ public sealed record Location(LocationKind Kind, string Path, string? ArchivePat
         LocationKind.Computer => "Computer",
         LocationKind.Search => $"Search: {Name} in {Path}",
         LocationKind.Device => Parent?.Kind == LocationKind.Device ? Parent.Display + "\\" + Name : Name ?? Path,
+        LocationKind.Archive when Parent != null => Parent.Display.TrimEnd('\\') + "\\" + Name + (Inner.Length > 0 ? "\\" + Inner.Replace('/', '\\') : ""),
         _ => Path
     };
 
@@ -59,6 +61,9 @@ public sealed record Location(LocationKind Kind, string Path, string? ArchivePat
         return new Location(LocationKind.Archive, inner.Length == 0 ? archive : System.IO.Path.Combine(archive, inner.Replace('/', '\\')), archive, inner);
     }
 
+    // Another folder in the same archive, keeping how a nested one was reached.
+    public Location Inside(string inner) => InArchive(ArchivePath!, inner) with { Name = Name, Parent = Parent };
+
     // One level up, and the name to select there so the cursor lands where it came from.
     // Null at Computer, which has nothing above it.
     public (Location Location, string? Select)? Up()
@@ -67,7 +72,9 @@ public sealed record Location(LocationKind Kind, string Path, string? ArchivePat
         {
             case LocationKind.Archive when Inner.Length > 0:
                 var cut = Inner.LastIndexOf('/');
-                return (InArchive(ArchivePath!, cut < 0 ? "" : Inner[..cut]), cut < 0 ? Inner : Inner[(cut + 1)..]);
+                return (Inside(cut < 0 ? "" : Inner[..cut]), cut < 0 ? Inner : Inner[(cut + 1)..]);
+            case LocationKind.Archive when Parent != null:
+                return (Parent, Name);
             case LocationKind.Archive:
                 return (Folder(System.IO.Path.GetDirectoryName(ArchivePath!)!), System.IO.Path.GetFileName(ArchivePath!));
             case LocationKind.Folder:
@@ -87,7 +94,7 @@ public sealed record Location(LocationKind Kind, string Path, string? ArchivePat
     public string? DiskFolder => Kind switch
     {
         LocationKind.Folder => Path,
-        LocationKind.Archive => System.IO.Path.GetDirectoryName(ArchivePath),
+        LocationKind.Archive => Parent?.DiskFolder ?? System.IO.Path.GetDirectoryName(ArchivePath),
         _ => null
     };
 }
