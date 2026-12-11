@@ -32,7 +32,8 @@ had last time (or the fixed folders set in Settings), then your home folder.
   Their copies run in Windows' own copy window, which also asks about names already there.
   Files on a device open from a copy; devices have no Recycle Bin, so deleting there is for good.
 - Tabs, when you want them. A panel shows no tabs until it has two: Ctrl+T, the toolbar's new tab button,
-  or "Open in a new tab" on a folder's right-click menu. Each tab keeps its own folder, history and sort.
+  or "Open in a new tab" on a folder's right-click menu. Ctrl+Enter opens every picked folder in new tabs after this one,
+  staying where you are; past 10 at once it asks first (Settings > Panels, 0 never asks). Each tab keeps its own folder, history and sort.
   Click a tab to pick it, drag it along the strip to move it, middle-click or Ctrl+W to close it, Ctrl+Tab to move
   between them. Files dropped on a tab go into its folder, the same as dropping them on its list. They go above the list,
   below it, or between the panels on one shared bar, written up and down (Settings > Panels). Tabs are remembered, and swap with their panel.
@@ -42,7 +43,11 @@ had last time (or the fixed folders set in Settings), then your home folder.
   Right-click the toolbar ("Customize the toolbar…") to add, remove and reorder buttons in their own window.
 - The folder box is editable, and its dropdown (or Alt+Down) lists the last 20 folders.
 - The star opens favorites: add or remove this folder (or Ctrl+D), jump to one, or "Edit favorites…" to reorder,
-  add and remove them in their own window, where folders that are gone are marked.
+  add and remove them in their own window, where folders that are gone are marked. It starts with Desktop and Downloads (added once to an older list; remove them and they stay gone);
+  the arrow on "Add folder…" lists Windows' other folders (Documents, Pictures, OneDrive and so on) to add in one click.
+- Windows' own folders go by Explorer's names anywhere a path does: `shell:Downloads`, `shell:Desktop`, `shell:Documents`,
+  `shell:Pictures`, `shell:Music`, `shell:Videos`, `shell:Profile`, `shell:OneDrive` and so on, wherever Windows has put them.
+  A favorite saved that way follows the folder to another PC.
 - Columns for name, size, type and modified. Click a header to sort. Names sort naturally (`report 2` before `report 10`).
 - Press `*` in a panel and type to filter it; the filter and its match count show in the panel's status bar.
   Arrow keys still move through what's left, Backspace takes back a letter and Esc clears it.
@@ -60,7 +65,7 @@ had last time (or the fixed folders set in Settings), then your home folder.
   which asks for them the way Explorer does.
 - Clipboard cut, copy and paste work with Explorer. Ctrl+Shift+C copies paths as text.
 - Panels refresh by themselves when files change on disk.
-- Open (Enter) with the Windows default program, F4 opens in your editor, Alt+Enter shows Windows properties.
+- Open (Enter) with the Windows default program, F4 opens in Notepad (or your own command on F4), Alt+Enter shows Windows properties.
 - The right-click menu starts short: copy path, clipboard, a line of Copy / Move / Rename buttons, and Properties.
   Everything else (open, extract, delete, terminal, favorites and so on) can be added from "Customize this menu…"
   at its bottom, which opens its own window. Items only show when they fit what's picked.
@@ -79,7 +84,11 @@ had last time (or the fixed folders set in Settings), then your home folder.
 Settings > Commands holds programs you run from a toolbar button, the right-click menu or Ctrl+P,
 such as Git Bash or Claude Code in the current folder. A new command waits in Available in the toolbar
 and menu windows until added there. Right-click its button or menu item to edit it. Each has a name, an optional button label
-(otherwise the button shows the program's icon), a description for the tooltip, and a command line.
+(otherwise the button shows its icon), a description for the tooltip, a shortcut, an icon and a command line.
+
+A shortcut is a function key, or anything with Ctrl or Alt. One a built-in command has, the command takes over:
+put your editor on F4 to edit with it. The icon is the program's own unless you choose one: any icon inside
+an exe or dll, or an `.ico` or picture from anywhere, which is copied in with the settings so an export carries it.
 Right-click the command box to put in a code; they're filled in when it runs.
 Directory Opus's `{sourcepath}`, `{destpath}` and `{filepath}` work too, so its commands paste straight in:
 
@@ -126,7 +135,7 @@ because the zip library can't add AES files in place.
 ### Quick open
 
 Ctrl+Shift+O opens a small search box for folders. It lists favorites, recent
-folders and drives, and completes typed paths (`~`, `%APPDATA%`, `\\server\share`).
+folders and drives, and completes typed paths (`~`, `%APPDATA%`, `shell:Downloads`, `\\server\share`).
 If [Everything](https://www.voidtools.com/) is running, it searches every folder on
 your drives as you type. Enter opens in the active panel; Ctrl+Enter opens in the other one.
 Settings can include files too, change the result limit and exclude folders.
@@ -159,6 +168,7 @@ Settings can include files too, change the result limit and exclude folders.
 | Ctrl+Shift+C | Copy paths |
 | Ctrl+U | Swap panels (and their tabs) |
 | Ctrl+T / Ctrl+W | New tab / close tab |
+| Ctrl+Enter | Open picked folders in new tabs |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+= | Show this folder in the other panel |
 | Alt+Enter | Properties |
@@ -173,14 +183,12 @@ Ctrl+, or the gear in the bottom bar. Apply saves without closing.
 - **General**: open last time's folders or fixed ones, allow more than one copy, always run as administrator
   (which stops Windows letting you drag files in from Explorer), open folders instead of File Explorer, update checks.
 - **Panels**: hidden and system files, folders first, icons, exact sizes,
-  clearing the filter on folder change, auto-refresh, where tabs go, and buttons for the toolbar and menu windows.
-- **Commands**: your own commands.
+  clearing the filter on folder change, auto-refresh, where tabs go, when to ask before opening many tabs, and buttons for the toolbar and menu windows.
+- **Commands**: your own commands. An editor or terminal from an older version's Programs tab became one.
 - **Copying**: confirm copy/move and delete, Recycle Bin, what to do when a name exists.
 - **Archives**: open archives as folders, default format, compression and encryption,
   remembering passwords for the session.
 - **Quick open**: Everything on or off, include files, result limit, excluded folders.
-- **Programs**: your editor (Notepad by default) and terminal (Windows Terminal, else cmd;
-  a custom command can use `{folder}`).
 
 Preferences live under `%LOCALAPPDATA%\SplitPersonality`, per computer.
 

@@ -21,6 +21,35 @@ public partial class FavoritesDialog : Window
         List.SelectionChanged += (_, _) => UpdateButtons();
     }
 
+    internal MenuFlyout KnownMenu => (MenuFlyout)AddButton.Flyout!;
+
+    // Windows' folders, by Explorer's name so they follow the folder to another PC. One already in the list,
+    // or one this PC doesn't have, can't be picked.
+    internal void FillKnownMenu()
+    {
+        KnownMenu.Items.Clear();
+        foreach (var name in Core.KnownFolders.Offered)
+        {
+            var path = "shell:" + name;
+            var folder = Core.KnownFolders.Resolve(path);
+            if (folder == path || !Directory.Exists(folder)) continue;
+            var item = new MenuItem { Header = name, IsEnabled = !Has(path) };
+            ToolTip.SetTip(item, folder);
+            item.Click += (_, _) => Add(path);
+            KnownMenu.Items.Add(item);
+        }
+    }
+
+    // Compared by where they lead, so shell:Downloads and the Downloads folder count as the same.
+    internal bool Has(string path) =>
+        Paths.Any(p => PathRules.Comparer.Equals(Core.KnownFolders.Resolve(p), Core.KnownFolders.Resolve(path)));
+
+    internal void Add(string path)
+    {
+        if (!Has(path)) List.Items.Add(Row(path));
+        UpdateButtons();
+    }
+
     internal FavoritesDialog(IEnumerable<string> favorites) : this()
     {
         foreach (var path in favorites) List.Items.Add(Row(path));
@@ -32,8 +61,9 @@ public partial class FavoritesDialog : Window
     // The folder's name over its full path. One that isn't there any more is dimmed and says so.
     internal static ListBoxItem Row(string path)
     {
-        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-        var missing = !Directory.Exists(path) && Core.Location.Parse(path) == null;
+        // A shell:Downloads favorite is named for the folder it stands for.
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(Core.KnownFolders.Resolve(path)));
+        var missing = !Directory.Exists(Core.KnownFolders.Resolve(path)) && Core.Location.Parse(path) == null;
         var text = new StackPanel { Spacing = 1, Margin = new Avalonia.Thickness(2, 3) };
         text.Children.Add(new TextBlock { Text = (name.Length > 0 ? name : path) + (missing ? "  (not found)" : ""), FontWeight = Avalonia.Media.FontWeight.SemiBold });
         text.Children.Add(new TextBlock { Text = path, FontSize = 11, Opacity = 0.6, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
@@ -47,6 +77,8 @@ public partial class FavoritesDialog : Window
         DownButton.IsEnabled = picked.Count > 0 && picked[^1] < List.Items.Count - 1;
         RemoveButton.IsEnabled = picked.Count > 0;
         EmptyText.IsVisible = List.Items.Count == 0;
+        // Filled ahead, not as it opens: a menu filled while opening showed up empty.
+        FillKnownMenu();
     }
 
     private List<int> Picked() =>
@@ -55,12 +87,7 @@ public partial class FavoritesDialog : Window
     private async void Add_Click(object? sender, RoutedEventArgs e)
     {
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Add a favorite folder", AllowMultiple = true });
-        foreach (var path in folders.Select(f => f.TryGetLocalPath()).OfType<string>())
-        {
-            if (Paths.Contains(path, PathRules.Comparer)) continue;
-            List.Items.Add(Row(path));
-        }
-        UpdateButtons();
+        foreach (var path in folders.Select(f => f.TryGetLocalPath()).OfType<string>()) Add(path);
     }
 
     // Moves the picked rows one place, keeping them picked.

@@ -1,10 +1,16 @@
 using System.Text.RegularExpressions;
+using Avalonia.Input;
+using InputKey = Avalonia.Input.Key;
 using Avalonia.Media.Imaging;
 
 namespace SplitPersonality;
 
-// A program the user runs from a toolbar button or the right-click menu. Label is the button's text; empty shows only the icon.
-internal sealed record CustomCommand(string Id, string Name, string Command, string? Label = null, string? Description = null);
+// A program the user runs from a toolbar button, the right-click menu or its shortcut. Label is the button's text;
+// empty shows only the icon. Shortcut is a key gesture ("F4", "Ctrl+Shift+E"); one a built-in command has, it takes over.
+// IconFile null shows the program's own icon; otherwise an exe or dll (with IconIndex) or an image, which is a copy
+// kept with the settings (see CommandIcons).
+internal sealed record CustomCommand(string Id, string Name, string Command, string? Label = null, string? Description = null,
+    string? Shortcut = null, string? IconFile = null, int IconIndex = 0);
 
 // What the codes stand for when a command runs. Null when there's nothing on disk to point at.
 internal sealed record CommandContext(string? Folder, string? OtherFolder, string? File, IReadOnlyList<string> Files, string? OtherFile = null);
@@ -86,8 +92,26 @@ internal static partial class CustomCommands
         return MainWindow.FindOnPath(file) ?? (Path.HasExtension(file) ? null : MainWindow.FindOnPath(file + ".exe"));
     }
 
-    public static Bitmap? Icon(CustomCommand command, int size = 16) =>
-        Program(command.Command) is { } program ? ShellIcons.Get(program, size) : null;
+    public static Bitmap? Icon(CustomCommand command, int size = 16) => CommandIcons.Get(command, size);
+
+    // A function key, with or without modifiers, or anything with Ctrl or Alt. A plain letter would take
+    // the key away from typing to jump to a name. Null when it's fine.
+    public static string? ShortcutProblem(KeyGesture gesture)
+    {
+        if (gesture.Key is InputKey.None or InputKey.LeftCtrl or InputKey.RightCtrl or InputKey.LeftShift or InputKey.RightShift
+            or InputKey.LeftAlt or InputKey.RightAlt or InputKey.LWin or InputKey.RWin)
+            return "Hold the modifiers and press a key with them.";
+        if (gesture.Key is >= InputKey.F1 and <= InputKey.F24) return null;
+        return gesture.KeyModifiers.HasFlag(KeyModifiers.Control) || gesture.KeyModifiers.HasFlag(KeyModifiers.Alt)
+            ? null : "Use a function key (F1–F12), or add Ctrl or Alt.";
+    }
+
+    public static KeyGesture? Gesture(CustomCommand command)
+    {
+        if (string.IsNullOrEmpty(command.Shortcut)) return null;
+        try { return KeyGesture.Parse(command.Shortcut); }
+        catch (ArgumentException) { return null; }
+    }
 
     [GeneratedRegex(@"\{(\w+)\}")]
     private static partial Regex Code();

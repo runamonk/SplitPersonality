@@ -665,8 +665,8 @@ public partial class FilePanel : UserControl
         };
         toggle.Click += (_, _) => host.ToggleFavorite(this);
         menu.Items.Add(toggle);
-        var favorites = host.Settings.Favorites ?? [];
-        if (favorites.Length > 0) menu.Items.Add(new Separator());
+        var favorites = host.Settings.FavoriteList.Select(KnownFolders.Resolve).ToList();
+        if (favorites.Count > 0) menu.Items.Add(new Separator());
         foreach (var path in favorites) menu.Items.Add(FolderItem(FolderHeader(path), path, here && PathRules.AreEqual(path, Location.Path)));
         menu.Items.Add(new Separator());
         var edit = new MenuItem { Header = "Edit favorites…" };

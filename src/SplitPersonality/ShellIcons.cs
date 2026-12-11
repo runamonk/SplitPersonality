@@ -21,6 +21,33 @@ internal static class ShellIcons
         return Cache[parsingName] = icon;
     }
 
+    // One of the icons stored in an exe or dll, counting from 0, at the size asked for.
+    public static Bitmap? FromResource(string file, int index, int size)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var key = $"{file}|{index}|{size}";
+        if (Cache.TryGetValue(key, out var cached)) return cached;
+        Bitmap? icon = null;
+        var handles = new IntPtr[1];
+        if (PrivateExtractIcons(file, index, size, size, handles, null, 1, 0) == 1 && handles[0] != IntPtr.Zero)
+        {
+            try
+            {
+                if (GetIconInfo(handles[0], out var info))
+                {
+                    try { icon = ToBitmap(info.Color); }
+                    finally { DeleteObject(info.Color); DeleteObject(info.Mask); }
+                }
+            }
+            finally { DestroyIcon(handles[0]); }
+        }
+        return Cache[key] = icon;
+    }
+
+    // How many icons an exe or dll holds; 0 for none, or for a file that isn't one.
+    public static int CountResources(string file) =>
+        OperatingSystem.IsWindows() ? Math.Max(0, (int)ExtractIconEx(file, -1, null, null, 0)) : 0;
+
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static Bitmap? Load(string parsingName, int size)
     {
@@ -114,4 +141,24 @@ internal static class ShellIcons
 
     [DllImport("user32.dll")]
     private static extern int ReleaseDC(IntPtr window, IntPtr dc);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IconInfo
+    {
+        public bool IsIcon;
+        public int HotspotX, HotspotY;
+        public IntPtr Mask, Color;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint PrivateExtractIcons(string file, int index, int width, int height, IntPtr[] icons, int[]? ids, uint count, uint flags);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint ExtractIconEx(string file, int index, IntPtr[]? large, IntPtr[]? small, uint count);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetIconInfo(IntPtr icon, out IconInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr icon);
 }

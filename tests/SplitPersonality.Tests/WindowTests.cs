@@ -149,6 +149,50 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task ACommandsShortcutTakesTheBuiltInsKey()
+    {
+        var copy = new CustomCommand("abc", "Copy it", "cmd.exe /c copy {file} {other}", Shortcut: "F4");
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false), Commands: [copy]));
+        var left = Panel(window, "LeftPanel");
+        left.Select("notes.md");
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.F4);
+        await Settle(() => File.Exists(Path.Combine(Right, "notes.md")), tries: 200);
+
+        // Edit no longer claims F4; the command shows it instead.
+        var palette = window.PaletteItems(left);
+        Assert.Equal("", palette.Single(i => i.Name == "Edit").Hint);
+        Assert.Equal("F4", palette.Single(i => i.Name == "Copy it").Hint);
+    }
+
+    [AvaloniaFact]
+    public async Task CtrlEnterOpensPickedFoldersInNewTabs()
+    {
+        foreach (var name in new[] { "a", "b", "c" }) Directory.CreateDirectory(Path.Combine(Left, name));
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false), Display: new DisplaySettings(ConfirmTabsOver: 3)));
+        var left = Panel(window, "LeftPanel");
+        await Settle(() => Names(left).Contains("c"));
+
+        // One folder: its tab, and it shows.
+        left.Select("photos");
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.Enter, RawInputModifiers.Control);
+        await Settle(() => left.TabCount == 2 && left.Location.Path == Path.Combine(Left, "photos"));
+        await left.CloseTab();
+        await Settle(() => left.TabCount == 1 && left.Location.Path == Left);
+
+        // Four folders (files are skipped) is over the limit of 3, so it asks; they open behind this tab, in order.
+        left.SelectAll();
+        Key(window, Avalonia.Input.Key.Enter, RawInputModifiers.Control);
+        var dialog = await DialogOf(window);
+        Assert.Contains(dialog.GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Open 4 tabs");
+        Key(dialog, Avalonia.Input.Key.Enter);
+        await Settle(() => left.TabCount == 5);
+        Assert.Equal(0, left.ShowingTab);
+        Assert.Equal(new[] { "", "a", "b", "c", "photos" }.Select(n => n.Length == 0 ? Left : Path.Combine(Left, n)), left.TabLocations.Select(l => l.Path));
+    }
+
+    [AvaloniaFact]
     public async Task MouseThumbButtonsGoBackAndForward()
     {
         var window = await Open();
@@ -1130,7 +1174,7 @@ public sealed class WindowTests : IDisposable
     {
         var gone = Path.Combine(_root, "gone");
         var photos = Path.Combine(Left, "photos");
-        var window = await Open(new AppSettings(Favorites: [Left, gone, photos]));
+        var window = await Open(new AppSettings(Favorites: [Left, gone, photos], DefaultFavoritesAdded: true));
         var editing = window.EditFavorites();
         var dialog = (FavoritesDialog)await DialogOf(window);
         var list = dialog.FindControl<ListBox>("List")!;
@@ -1159,7 +1203,8 @@ public sealed class WindowTests : IDisposable
         var window = await Open();
         Panel(window, "LeftPanel").FocusList();
         Key(window, Avalonia.Input.Key.D, RawInputModifiers.Control);
-        Assert.Equal([Left], AppSettings.Read(SettingsFile).Favorites ?? []);
+        // It joins the usual folders a fresh start has.
+        Assert.Equal([.. AppSettings.DefaultFavorites, Left], AppSettings.Read(SettingsFile).Favorites ?? []);
     }
 
     // Not a check: renders the window so it can be looked at. Set SPLIT_SCREENSHOTS to a folder to get the pictures.

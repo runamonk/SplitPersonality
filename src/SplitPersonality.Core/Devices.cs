@@ -20,7 +20,8 @@ public static class Devices
 
     private const string Prefix = "shell:";
 
-    public static bool IsDevicePath(string path) => path.StartsWith(Prefix, StringComparison.Ordinal);
+    // shell:Downloads and the like are folders on disk, not devices.
+    public static bool IsDevicePath(string path) => path.StartsWith(Prefix, StringComparison.Ordinal) && !KnownFolders.IsKnown(path);
 
     // The devices plugged in now: This PC's entries that aren't drives on disk but lead to a USB device.
     public static List<FileEntry> List() => Sta(() => Children(ThisPc)

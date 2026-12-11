@@ -78,6 +78,7 @@ public partial class SettingsDialog : Window
         CommandList.SelectionChanged += (_, _) => LoadCommand();
         CommandList.SelectedIndex = Math.Max(_commands.FindIndex(c => c.Id == commandId), _commands.Count > 0 ? 0 : -1);
         foreach (var box in new[] { CommandName, CommandLabel, CommandDescription, CommandLine }) box.TextChanged += (_, _) => StoreCommand();
+        CommandShortcut.AddHandler(KeyDownEvent, CommandShortcut_KeyDown, RoutingStrategies.Tunnel);
         CommandHelp.Text = CustomCommands.Help;
         CommandLine.ContextFlyout = CodeMenu();
         LoadCommand();
@@ -85,6 +86,7 @@ public partial class SettingsDialog : Window
         ClearFilter.IsChecked = display.ClearFilterOnFolderChange;
         AutoRefresh.IsChecked = display.AutoRefresh;
         TabsWhere.SelectedIndex = (int)display.Tabs;
+        ConfirmTabsOver.Value = display.ConfirmTabsOver;
 
         var operations = settings.Operations ?? new();
         ConfirmCopyMove.IsChecked = operations.ConfirmCopyMove;
@@ -108,9 +110,6 @@ public partial class SettingsDialog : Window
             ? "Everything is running, so this works now."
             : "Everything isn't running. It's a free download from voidtools.com; without it, quick open lists favorites, recent folders and drives.";
 
-        var programs = settings.Programs ?? new();
-        Editor.Text = programs.Editor;
-        Terminal.Text = programs.Terminal;
 
         RememberFolders.IsCheckedChanged += (_, _) => Fade();
         CheckOnStartup.IsCheckedChanged += (_, _) => Fade();
@@ -158,7 +157,45 @@ public partial class SettingsDialog : Window
         CommandLabel.Text = command?.Label;
         CommandDescription.Text = command?.Description;
         CommandLine.Text = command?.Command;
+        CommandShortcut.Text = command?.Shortcut;
         _loadingCommand = false;
+        ShowShortcutNote();
+        ShowIcon();
+    }
+
+    private void ShowIcon()
+    {
+        CommandIcon.Source = Chosen is { } command ? CommandIcons.Get(command, 32) : null;
+        ResetIcon.IsEnabled = Chosen?.IconFile != null;
+    }
+
+    // Starts in the exe or dll it uses now, else the program's own, else Windows' stock icons.
+    private async void ChooseIcon_Click(object? sender, RoutedEventArgs e)
+    {
+        if (Chosen is not { } command) return;
+        var start = command.IconFile is { } current && !CommandIcons.IsCopy(current) ? current
+            : CustomCommands.Program(command.Command) ?? Path.Combine(Environment.SystemDirectory, "shell32.dll");
+        if (await new IconPickerDialog(start, command.IconFile == start ? command.IconIndex : 0)
+                .ShowDialog<(string File, int Index)?>(this) is not { } picked) return;
+        string file;
+        try { file = CommandIcons.IsCopyable(picked.File) ? CommandIcons.Copy(picked.File) : picked.File; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ShortcutNote.Text = "Couldn't copy that icon: " + error.Message;
+            return;
+        }
+        SetIcon(command, file, picked.Index);
+    }
+
+    private void ResetIcon_Click(object? sender, RoutedEventArgs e)
+    {
+        if (Chosen is { } command) SetIcon(command, null, 0);
+    }
+
+    private void SetIcon(CustomCommand command, string? file, int index)
+    {
+        _commands[_commands.IndexOf(command)] = command with { IconFile = file, IconIndex = index };
+        ShowIcon();
     }
 
     // Edits go straight into the list.
@@ -168,10 +205,11 @@ public partial class SettingsDialog : Window
         var changed = command with
         {
             Name = CommandName.Text?.Trim() ?? "", Label = Blank(CommandLabel.Text), Description = Blank(CommandDescription.Text),
-            Command = CommandLine.Text?.Trim() ?? ""
+            Command = CommandLine.Text?.Trim() ?? "", Shortcut = Blank(CommandShortcut.Text)
         };
         _commands[_commands.IndexOf(command)] = changed;
         ((ListBoxItem)CommandList.SelectedItem!).Content = changed.Name;
+        if (changed.IconFile == null && changed.Command != command.Command) ShowIcon();
     }
 
     private void CommandNew_Click(object? sender, RoutedEventArgs e)
@@ -267,14 +305,34 @@ public partial class SettingsDialog : Window
         return folders.FirstOrDefault()?.TryGetLocalPath();
     }
 
-    private async void BrowseEditor_Click(object? sender, RoutedEventArgs e)
+    // Pressing keys in the box sets them; Backspace or Delete alone clears it, and Tab still moves on.
+    private void CommandShortcut_KeyDown(object? sender, KeyEventArgs e)
     {
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "Choose an editor",
-            FileTypeFilter = [new FilePickerFileType("Programs") { Patterns = ["*.exe", "*.cmd", "*.bat"] }]
-        });
-        if (files.FirstOrDefault()?.TryGetLocalPath() is { } path) Editor.Text = path;
+        if (e.Key == Key.Tab && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift) return;
+        e.Handled = true;
+        if (e.Key is Key.Back or Key.Delete && e.KeyModifiers == KeyModifiers.None) { SetShortcut(null); return; }
+        var gesture = new KeyGesture(e.Key, e.KeyModifiers);
+        if (CustomCommands.ShortcutProblem(gesture) is { } problem) { ShortcutNote.Text = problem; return; }
+        SetShortcut(gesture.ToString());
+    }
+
+    private void ClearShortcut_Click(object? sender, RoutedEventArgs e) => SetShortcut(null);
+
+    private void SetShortcut(string? shortcut)
+    {
+        CommandShortcut.Text = shortcut;
+        StoreCommand();
+        ShowShortcutNote();
+    }
+
+    // Whose key it takes, or who else has it.
+    private void ShowShortcutNote()
+    {
+        var shortcut = Blank(CommandShortcut.Text);
+        var other = shortcut == null ? null : _commands.FirstOrDefault(c => c != Chosen && c.Shortcut is { } s && MainWindow.ShortcutsMatch(s, shortcut));
+        var builtIn = shortcut == null ? null : MainWindow.Commands.FirstOrDefault(c => c.Shortcut is { } s && MainWindow.ShortcutsMatch(s, shortcut));
+        ShortcutNote.Text = other != null ? $"{other.Name} has it too; give one of them another."
+            : builtIn != null ? $"Takes it from {builtIn.Name.TrimEnd('…')}." : "";
     }
 
     private static string[] Lines(string? text) =>
@@ -308,8 +366,11 @@ public partial class SettingsDialog : Window
         }
         foreach (var command in _commands)
         {
+            var twin = command.Shortcut is { } shortcut
+                ? _commands.FirstOrDefault(c => c != command && c.Shortcut is { } s && MainWindow.ShortcutsMatch(s, shortcut)) : null;
             var problem = command.Name.Length == 0 ? "One of your commands has no name."
-                : command.Command.Length == 0 ? $"The command {command.Name} has nothing to run." : null;
+                : command.Command.Length == 0 ? $"The command {command.Name} has nothing to run."
+                : twin != null ? $"{command.Name} and {twin.Name} have the same shortcut, {command.Shortcut}." : null;
             if (problem == null) continue;
             ErrorText.Text = problem;
             ErrorText.IsVisible = true;
@@ -333,14 +394,14 @@ public partial class SettingsDialog : Window
             Display = new DisplaySettings(ShowHidden.IsChecked == true, ShowSystem.IsChecked == true, FoldersFirst.IsChecked == true,
                 ShowIcons.IsChecked == true, ExactSizes.IsChecked == true, ClearFilter.IsChecked == true,
                 AutoRefresh.IsChecked == true, toolbar.SequenceEqual(ToolbarItems.DefaultKeys) ? null : toolbar,
-                menu.SequenceEqual(MenuItems.DefaultKeys) ? null : menu, (TabPlacement)Math.Max(0, TabsWhere.SelectedIndex)),
+                menu.SequenceEqual(MenuItems.DefaultKeys) ? null : menu, (TabPlacement)Math.Max(0, TabsWhere.SelectedIndex),
+                (int)(ConfirmTabsOver.Value ?? 10)),
             Operations = new OperationSettings(ConfirmDelete.IsChecked == true, UseRecycleBin.IsChecked == true, ConfirmCopyMove.IsChecked == true,
                 (ConflictMode)Math.Max(0, Conflicts.SelectedIndex)),
             Archives = new ArchiveSettings(OpenAsFolders.IsChecked == true, (Core.ArchiveFormat)Math.Max(0, ArchiveFormat.SelectedIndex), level,
                 (ZipEncryption)Math.Max(0, ArchiveEncryption.SelectedIndex), RememberPasswords.IsChecked == true),
             QuickOpen = new QuickOpenSettings(UseEverything.IsChecked == true, IncludeFiles.IsChecked == true, (int)(MaxResults.Value ?? 50),
                 excluded.SequenceEqual(QuickOpenSearch.DefaultExcluded) ? null : excluded),
-            Programs = new ProgramSettings(Blank(Editor.Text), Blank(Terminal.Text)),
             Commands = _commands.Count == 0 ? null : _commands.ToArray()
         };
     }

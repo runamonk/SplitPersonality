@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SplitPersonality.IconPickerDialog"
+        Title="Choose an icon" Width="560" Height="460" MinWidth="400" MinHeight="300"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource AppSurfaceBrush}">
+  <Grid Margin="26" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+    <TextBlock Text="Choose an icon" FontSize="23" FontWeight="SemiBold" />
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <TextBlock x:Name="FileText" VerticalAlignment="Center" Opacity="0.65" TextTrimming="CharacterEllipsis" />
+      <Button Grid.Column="1" Classes="action" Content="Browse…" Click="Browse_Click" />
+    </Grid>
+    <ListBox x:Name="List" Grid.Row="2" AutomationProperties.Name="Icons">
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel />
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+    </ListBox>
+    <TextBlock x:Name="EmptyText" Grid.Row="2" Text="No icons in this file" Opacity="0.55" HorizontalAlignment="Center"
+               VerticalAlignment="Center" IsHitTestVisible="False" />
+    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Classes="action quiet" Content="Cancel" IsCancel="True" Click="Cancel_Click" />
+      <Button x:Name="OkButton" Classes="action primary" Content="Use this icon" Click="Ok_Click" />
+    </StackPanel>
+  </Grid>
+</Window>

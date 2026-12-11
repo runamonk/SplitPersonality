@@ -94,6 +94,11 @@
             </ComboBox>
           </StackPanel>
           <TextBlock Classes="hint" TextWrapping="Wrap" Text="Tabs only show once a panel has two. Ctrl+T opens one, Ctrl+W closes it, Ctrl+Tab moves between them." />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Ask first when opening more than" VerticalAlignment="Center" />
+            <NumericUpDown x:Name="ConfirmTabsOver" Width="120" Minimum="0" Maximum="999" Increment="1" FormatString="0" AutomationProperties.Name="Ask before opening more tabs than" />
+            <TextBlock Text="tabs at once (0 never asks)" VerticalAlignment="Center" Opacity="0.65" />
+          </StackPanel>
 
           <TextBlock Classes="heading" Text="TOOLBAR AND MENU" Margin="0,10,0,0" />
           <StackPanel Orientation="Horizontal" Spacing="8">
@@ -123,6 +128,20 @@
               <TextBox x:Name="CommandLabel" Grid.Row="1" PlaceholderText="Icon only" AutomationProperties.Name="Button label" />
               <TextBox x:Name="CommandDescription" Grid.Row="1" Grid.Column="1" PlaceholderText="Shown when hovering" AutomationProperties.Name="Description" />
             </Grid>
+            <TextBlock Classes="heading" Text="SHORTCUT" Margin="0,6,0,0" />
+            <Grid ColumnDefinitions="190,Auto,*" ColumnSpacing="8">
+              <TextBox x:Name="CommandShortcut" IsReadOnly="True" PlaceholderText="Click, then press keys" AutomationProperties.Name="Shortcut" />
+              <Button Grid.Column="1" Content="Clear" Click="ClearShortcut_Click" />
+              <TextBlock x:Name="ShortcutNote" Grid.Column="2" VerticalAlignment="Center" TextWrapping="Wrap" Opacity="0.65" />
+            </Grid>
+            <TextBlock Classes="heading" Text="ICON" Margin="0,6,0,0" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Border Width="32" Height="32" VerticalAlignment="Center">
+                <Image x:Name="CommandIcon" Width="32" Height="32" />
+              </Border>
+              <Button Content="Choose…" Click="ChooseIcon_Click" VerticalAlignment="Center" />
+              <Button x:Name="ResetIcon" Content="Program's icon" Click="ResetIcon_Click" VerticalAlignment="Center" />
+            </StackPanel>
             <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,0">
               <TextBlock Classes="heading" Text="COMMAND" VerticalAlignment="Bottom" />
               <Button Grid.Column="1" Content="Browse…" Click="BrowseCommand_Click" />
@@ -206,22 +225,6 @@
           </StackPanel>
           <TextBlock Text="Leave out (one per line, %variables% work)" />
           <TextBox x:Name="Excluded" AcceptsReturn="True" Height="70" TextWrapping="NoWrap" AutomationProperties.Name="Folders to leave out" />
-        </StackPanel>
-      </TabItem>
-
-      <TabItem Header="Programs">
-        <StackPanel Spacing="14" MinHeight="540">
-          <TextBlock Classes="heading" Text="EDIT (F4)" />
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBox x:Name="Editor" PlaceholderText="notepad.exe" AutomationProperties.Name="Editor" />
-            <Button Grid.Column="1" Content="Browse…" Click="BrowseEditor_Click" />
-          </Grid>
-          <TextBlock Text="The program F4 opens files in. Empty uses Notepad." TextWrapping="Wrap" Opacity="0.65" Margin="0,-8,0,0" />
-
-          <TextBlock Classes="heading" Text="TERMINAL" Margin="0,10,0,0" />
-          <TextBox x:Name="Terminal" PlaceholderText="wt.exe -d &quot;{folder}&quot;" AutomationProperties.Name="Terminal command" />
-          <TextBlock Text="The command for Open terminal here. {folder} becomes the folder. Empty uses Windows Terminal, or Command Prompt without it."
-                     TextWrapping="Wrap" Opacity="0.65" Margin="0,-8,0,0" />
         </StackPanel>
       </TabItem>
     </TabControl>

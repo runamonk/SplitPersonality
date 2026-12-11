@@ -665,18 +665,16 @@ public partial class MainWindow
 
     private void OpenInEditor(string path)
     {
-        var editor = (_settings.Programs ?? new()).Editor is { Length: > 0 } chosen ? chosen : "notepad.exe";
+        // Another editor is a command of the user's with F4 as its shortcut.
+        const string editor = "notepad.exe";
         try { Process.Start(new ProcessStartInfo(editor) { ArgumentList = { path }, UseShellExecute = true }); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice($"Can't start {editor}: {e.Message}"); }
     }
 
-    // Windows Terminal when it's there, otherwise Command Prompt. A custom command can use {folder}.
+    // Windows Terminal when it's there, otherwise Command Prompt. Another terminal is a command of the user's.
     internal void OpenTerminal(string folder)
     {
-        var custom = (_settings.Programs ?? new()).Terminal;
-        string command;
-        if (custom is { Length: > 0 }) command = custom.Contains("{folder}") ? custom.Replace("{folder}", folder) : custom;
-        else command = FindOnPath("wt.exe") is { } terminal ? $"\"{terminal}\" -d \"{folder}\"" : "cmd.exe";
+        var command = FindOnPath("wt.exe") is { } terminal ? $"\"{terminal}\" -d \"{folder}\"" : "cmd.exe";
         var (file, arguments) = SplitCommand(command);
         try { Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = true, WorkingDirectory = folder }); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice($"Can't start {file}: {e.Message}"); }
@@ -852,7 +850,7 @@ public partial class MainWindow
         string CommandTip(CustomCommand command) => (command.Description is { Length: > 0 } about ? about + "\n" : "") + "Right-click to edit it";
         void AddCommand(CustomCommand command)
         {
-            var item = new MenuItem { Header = command.Name };
+            var item = new MenuItem { Header = command.Name, InputGesture = CustomCommands.Gesture(command) };
             if (CustomCommands.Icon(command) is { } icon) item.Icon = new Image { Source = icon, Width = 16, Height = 16 };
             ToolTip.SetTip(item, CommandTip(command));
             item.Click += (_, _) => RunCommand(command, panel);
@@ -915,7 +913,7 @@ public partial class MainWindow
         MenuShow? Emit(AppCommand command)
         {
             var show = command.InMenu != null ? command.InMenu(spot) : new MenuShow(command.Name);
-            if (show != null) Add(show.Label, show.Run ?? (() => command.Run(this, panel)), show.ShowShortcut ? command.Shortcut : null, show.Enabled);
+            if (show != null) Add(show.Label, show.Run ?? (() => command.Run(this, panel)), show.ShowShortcut ? ShortcutOf(command) : null, show.Enabled);
             return show;
         }
     }

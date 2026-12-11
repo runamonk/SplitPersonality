@@ -6,8 +6,10 @@ namespace SplitPersonality;
 // What an export carries besides the settings themselves. All on by default; the export dialog can turn them off.
 internal sealed record SettingsParts(bool Commands = true, bool Themes = true, bool Favorites = true, bool StartupFolders = true);
 
-// The file: which parts it has, the settings, and the themes file's array when themes were included.
-internal sealed record SettingsExport(string? App, int Version, SettingsParts? Parts, AppSettings? Settings, JsonElement? Themes);
+// The file: which parts it has, the settings, the themes file's array when themes were included, and the
+// commands' copied icons by file name, in base64.
+internal sealed record SettingsExport(string? App, int Version, SettingsParts? Parts, AppSettings? Settings, JsonElement? Themes,
+    Dictionary<string, string>? Icons = null);
 
 // Configuration to carry to another PC. Window placement, open folders and tabs, history and the last
 // update check belong to this PC: they never leave it, and an import keeps this PC's.
@@ -32,12 +34,14 @@ internal static class SettingsTransfer
             Commands = parts.Commands ? settings.Commands : null
         };
         var themes = parts.Themes ? JsonDocument.Parse(themesJson).RootElement.Clone() : (JsonElement?)null;
-        return JsonSerializer.Serialize(new SettingsExport(AppName, Version, parts, clean, themes), Json) + Environment.NewLine;
+        var icons = parts.Commands ? CommandIcons.Embed(settings.Commands) : null;
+        return JsonSerializer.Serialize(new SettingsExport(AppName, Version, parts, clean, themes, icons), Json) + Environment.NewLine;
     }
 
     // The settings to save, with this PC's state and any parts the file doesn't have kept from current.
-    // Themes is the themes file's new text, or null to leave it. Throws InvalidDataException for a bad file.
-    public static (AppSettings Settings, string? Themes, SettingsParts Parts) Import(string json, AppSettings current)
+    // Themes is the themes file's new text, or null to leave it; Icons are the commands' pictures to write.
+    // Throws InvalidDataException for a bad file.
+    public static (AppSettings Settings, string? Themes, SettingsParts Parts, Dictionary<string, string>? Icons) Import(string json, AppSettings current)
     {
         SettingsExport? file;
         try { file = JsonSerializer.Deserialize<SettingsExport>(json, Json); }
@@ -60,7 +64,8 @@ internal static class SettingsTransfer
             Favorites = parts.Favorites ? settings.Favorites : current.Favorites,
             Commands = parts.Commands ? settings.Commands : current.Commands
         };
-        return (merged, themes, parts);
+        // An export from before commands had shortcuts may still have an editor and terminal.
+        return (merged.MovePrograms(), themes, parts, parts.Commands ? file.Icons : null);
     }
 
     // Settings with the PC-only state taken from another set of settings. New state fields go here.
@@ -68,7 +73,7 @@ internal static class SettingsTransfer
     {
         WindowX = state.WindowX, WindowY = state.WindowY, WindowWidth = state.WindowWidth, WindowHeight = state.WindowHeight,
         WindowMaximized = state.WindowMaximized, Left = state.Left, Right = state.Right, RightActive = state.RightActive,
-        LeftShare = state.LeftShare, RecentFolders = state.RecentFolders,
+        LeftShare = state.LeftShare, RecentFolders = state.RecentFolders, DefaultFavoritesAdded = state.DefaultFavoritesAdded,
         Updates = (settings.Updates ?? new()) with { LastCheckUtc = state.Updates?.LastCheckUtc }
     };
 }
