@@ -4,7 +4,7 @@
         Title="New archive" Width="520" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource AppSurfaceBrush}">
-  <StackPanel Margin="26" Spacing="14">
+  <StackPanel Margin="{DynamicResource AppDialogMargin}" Spacing="14">
     <TextBlock Text="New archive" FontSize="23" FontWeight="SemiBold" />
     <TextBlock x:Name="WhatText" Opacity="0.65" TextWrapping="Wrap" />
 

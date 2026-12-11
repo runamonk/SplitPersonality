@@ -296,6 +296,7 @@ public partial class MainWindow : Window
 
     private void ApplyDisplaySettings()
     {
+        DensityStyles.Apply(_settings.Display?.Density ?? Density.Comfortable);
         var share = Math.Clamp(_settings.LeftShare ?? 0.5, 0.15, 0.85);
         PanelsGrid.ColumnDefinitions[0].Width = new GridLength(share, GridUnitType.Star);
         PanelsGrid.ColumnDefinitions[2].Width = new GridLength(1 - share, GridUnitType.Star);
@@ -355,6 +356,27 @@ public partial class MainWindow : Window
             WindowWidth = size.Width, WindowHeight = size.Height,
             WindowMaximized = WindowState == WindowState.Maximized
         });
+    }
+
+    // How much room everything gets; takes effect straight away.
+    private void Density_Click(object? sender, RoutedEventArgs e) => DensityMenu().ShowAt(DensityButton);
+
+    internal MenuFlyout DensityMenu()
+    {
+        var current = _settings.Display?.Density ?? Density.Comfortable;
+        var menu = new MenuFlyout { Placement = PlacementMode.Top };
+        foreach (var density in Enum.GetValues<Density>())
+        {
+            var item = new MenuItem { Header = density.ToString(), Icon = new TextBlock { Text = density == current ? "●" : "" } };
+            item.Click += (_, _) =>
+            {
+                Remember(s => s with { Display = (s.Display ?? new()) with { Density = density } });
+                ApplyDisplaySettings();
+                StatusText.Text = $"Density: {density}";
+            };
+            menu.Items.Add(item);
+        }
+        return menu;
     }
 
     private void Theme_Click(object? sender, RoutedEventArgs e)
@@ -439,7 +461,7 @@ public partial class MainWindow : Window
         if (result != null) ApplySettings(result);
     }
 
-    private void ApplySettings(AppSettings result)
+    internal void ApplySettings(AppSettings result)
     {
         // Only what the dialog shows; window placement and panels stay as they are now.
         Remember(saved => saved with
@@ -522,7 +544,7 @@ public partial class MainWindow : Window
         accept.Click += (_, _) => dialog.Close(new SettingsParts(commands.IsChecked == true, themes.IsChecked == true,
             favorites.IsChecked == true, folders.IsChecked == true));
         cancel.Click += (_, _) => dialog.Close();
-        dialog.Content = new StackPanel { Margin = new Thickness(26), Spacing = 12, Children =
+        dialog.Content = new StackPanel { [!MarginProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppDialogMargin"), Spacing = 12, Children =
         {
             new TextBlock { Text = "Export settings", FontSize = 23, FontWeight = FontWeight.SemiBold },
             new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.65,
@@ -708,7 +730,7 @@ public partial class MainWindow : Window
         accept.Click += (_, _) => Submit();
         cancel.Click += (_, _) => dialog.Close(null);
         input.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Submit(); } };
-        dialog.Content = new StackPanel { Margin = new Thickness(26), Spacing = 16, Children =
+        dialog.Content = new StackPanel { [!MarginProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppDialogMargin"), Spacing = 16, Children =
         {
             new TextBlock { Text = title, FontSize = 23, FontWeight = FontWeight.SemiBold },
             new TextBlock { Text = description, Opacity = 0.65, TextWrapping = TextWrapping.Wrap }, input, error,
@@ -730,7 +752,7 @@ public partial class MainWindow : Window
         var cancel = new Button { Content = "Cancel", IsCancel = true, Classes = { "action", "quiet" } };
         accept.Click += (_, _) => dialog.Close(true);
         cancel.Click += (_, _) => dialog.Close(false);
-        dialog.Content = new StackPanel { Margin = new Thickness(26), Spacing = 20, Children =
+        dialog.Content = new StackPanel { [!MarginProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppDialogMargin"), Spacing = 20, Children =
         {
             new TextBlock { Text = title, FontSize = 23, FontWeight = FontWeight.SemiBold },
             new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap },

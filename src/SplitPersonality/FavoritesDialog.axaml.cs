@@ -41,7 +41,7 @@ public partial class FavoritesDialog : Window
     }
 
     // Compared by where they lead, so shell:Downloads and the Downloads folder count as the same.
-    internal bool Has(string path) =>
+    internal bool Has(string path) => path != AppSettings.FavoriteSeparator &&
         Paths.Any(p => PathRules.Comparer.Equals(Core.KnownFolders.Resolve(p), Core.KnownFolders.Resolve(path)));
 
     internal void Add(string path)
@@ -58,15 +58,23 @@ public partial class FavoritesDialog : Window
 
     internal string[] Paths => List.Items.OfType<ListBoxItem>().Select(i => (string)i.Tag!).ToArray();
 
-    // The folder's name over its full path. One that isn't there any more is dimmed and says so.
+    // The folder's name, then its full path, on one line. One that isn't there any more is dimmed and says so.
     internal static ListBoxItem Row(string path)
     {
+        if (path == AppSettings.FavoriteSeparator)
+            return new ListBoxItem
+            {
+                Tag = path, MinHeight = 0, Padding = new Avalonia.Thickness(10, 6),
+                Content = new Separator { Margin = new Avalonia.Thickness(0) }
+            };
         // A shell:Downloads favorite is named for the folder it stands for.
         var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(Core.KnownFolders.Resolve(path)));
         var missing = !Directory.Exists(Core.KnownFolders.Resolve(path)) && Core.Location.Parse(path) == null;
-        var text = new StackPanel { Spacing = 1, Margin = new Avalonia.Thickness(2, 3) };
-        text.Children.Add(new TextBlock { Text = (name.Length > 0 ? name : path) + (missing ? "  (not found)" : ""), FontWeight = Avalonia.Media.FontWeight.SemiBold });
-        text.Children.Add(new TextBlock { Text = path, FontSize = 11, Opacity = 0.6, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
+        var text = new DockPanel();
+        var title = new TextBlock { Text = (name.Length > 0 ? name : path) + (missing ? "  (not found)" : ""), FontWeight = Avalonia.Media.FontWeight.SemiBold, Margin = new Avalonia.Thickness(0, 0, 10, 0) };
+        DockPanel.SetDock(title, Dock.Left);
+        text.Children.Add(title);
+        text.Children.Add(new TextBlock { Text = path, FontSize = 11, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
         return new ListBoxItem { Content = text, Tag = path, Opacity = missing ? 0.55 : 1 };
     }
 
@@ -88,6 +96,14 @@ public partial class FavoritesDialog : Window
     {
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Add a favorite folder", AllowMultiple = true });
         foreach (var path in folders.Select(f => f.TryGetLocalPath()).OfType<string>()) Add(path);
+    }
+
+    // After the last picked row, or at the end.
+    private void AddSeparator_Click(object? sender, RoutedEventArgs e)
+    {
+        var picked = Picked();
+        List.Items.Insert(picked.Count > 0 ? picked[^1] + 1 : List.Items.Count, Row(AppSettings.FavoriteSeparator));
+        UpdateButtons();
     }
 
     // Moves the picked rows one place, keeping them picked.

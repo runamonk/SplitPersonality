@@ -4,7 +4,7 @@
         Title="Choose an icon" Width="560" Height="460" MinWidth="400" MinHeight="300"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource AppSurfaceBrush}">
-  <Grid Margin="26" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+  <Grid Margin="{DynamicResource AppDialogMargin}" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
     <TextBlock Text="Choose an icon" FontSize="23" FontWeight="SemiBold" />
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="12">
       <TextBlock x:Name="FileText" VerticalAlignment="Center" Opacity="0.65" TextTrimming="CharacterEllipsis" />

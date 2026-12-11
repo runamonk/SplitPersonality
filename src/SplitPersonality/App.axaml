@@ -31,6 +31,14 @@
                     <SolidColorBrush x:Key="AppErrorBrush" Color="#FF99A4" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
+            <!-- Spacing for Comfortable; DensityStyles swaps these for the other densities. -->
+            <Thickness x:Key="AppDialogMargin">26</Thickness>
+            <Thickness x:Key="AppItemPadding">10,5</Thickness>
+            <Thickness x:Key="AppItemMargin">0,2</Thickness>
+            <Thickness x:Key="AppActionPadding">12,8</Thickness>
+            <x:Double x:Key="AppRowHeight">26</x:Double>
+            <x:Double x:Key="AppHeaderHeight">28</x:Double>
+            <x:Double x:Key="AppToolSize">30</x:Double>
         </ResourceDictionary>
     </Application.Resources>
     <Application.Styles>
@@ -89,7 +97,7 @@
         </Style>
         <Style Selector="Button.action">
             <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
-            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="Padding" Value="{DynamicResource AppActionPadding}" />
             <Setter Property="FontSize" Value="13" />
         </Style>
         <Style Selector="Button.quiet">
@@ -113,8 +121,8 @@
         </Style>
         <Style Selector="ListBoxItem">
             <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
-            <Setter Property="Margin" Value="0,2" />
-            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="Margin" Value="{DynamicResource AppItemMargin}" />
+            <Setter Property="Padding" Value="{DynamicResource AppItemPadding}" />
         </Style>
     </Application.Styles>
 </Application>

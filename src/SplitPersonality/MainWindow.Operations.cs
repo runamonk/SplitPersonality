@@ -114,7 +114,7 @@ public partial class MainWindow
             return button;
         }
         var replace = Choice("Replace", ConflictChoice.Overwrite, primary: true);
-        dialog.Content = new StackPanel { Margin = new Thickness(26), Spacing = 14, Children =
+        dialog.Content = new StackPanel { [!MarginProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppDialogMargin"), Spacing = 14, Children =
         {
             new TextBlock { Text = "Already there", FontSize = 23, FontWeight = FontWeight.SemiBold },
             new TextBlock { Text = $"{Path.GetFileName(conflict.Target)} is already in {Path.GetDirectoryName(conflict.Target)}.", TextWrapping = TextWrapping.Wrap },

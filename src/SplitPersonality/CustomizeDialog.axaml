@@ -18,7 +18,7 @@
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
   </Window.Styles>
-  <StackPanel Margin="26" Spacing="14">
+  <StackPanel Margin="{DynamicResource AppDialogMargin}" Spacing="14">
     <TextBlock x:Name="Heading" FontSize="23" FontWeight="SemiBold" />
     <TextBlock x:Name="About" TextWrapping="Wrap" Opacity="0.65" />
     <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="12">
