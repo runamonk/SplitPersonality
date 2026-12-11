@@ -52,6 +52,9 @@ public sealed class FileRow : INotifyPropertyChanged
         : _exactSizes ? SizeText.Exact(size) : SizeText.Short(size));
     public string TypeLabel => Entry.Note ?? (Entry.IsFolder ? "Folder" : Entry.Extension.Length == 0 ? "File" : Entry.Extension.ToUpperInvariant());
     public string ModifiedLabel => Entry.Modified is not { } modified ? "" : modified.ToString("g");
+    // For search results: where each one is, and the line that matched.
+    public string FolderLabel => Path.GetDirectoryName(Entry.Path) ?? "";
+    public string MatchLabel => Entry.Snippet ?? "";
     // Hidden things show faded, like Explorer.
     public double Opacity => Entry.IsHidden ? 0.55 : 1;
     public bool IsLocked => Entry.IsEncrypted;

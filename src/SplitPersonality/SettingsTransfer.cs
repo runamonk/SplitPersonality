@@ -74,6 +74,7 @@ internal static class SettingsTransfer
         WindowX = state.WindowX, WindowY = state.WindowY, WindowWidth = state.WindowWidth, WindowHeight = state.WindowHeight,
         WindowMaximized = state.WindowMaximized, Left = state.Left, Right = state.Right, RightActive = state.RightActive,
         LeftShare = state.LeftShare, RecentFolders = state.RecentFolders, DefaultFavoritesAdded = state.DefaultFavoritesAdded,
+        RecentNames = state.RecentNames, RecentTexts = state.RecentTexts,
         Updates = (settings.Updates ?? new()) with { LastCheckUtc = state.Updates?.LastCheckUtc }
     };
 }

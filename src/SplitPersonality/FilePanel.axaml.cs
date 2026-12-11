@@ -38,6 +38,9 @@ public partial class FilePanel : UserControl
     private bool _loaded;
     // Null while there's no filter; "" once * has started one and nothing is typed yet.
     private string? _filter;
+    // The search this panel is showing, and its handler, so the panel can stop listening when it moves on.
+    private SearchRun? _search;
+    private Action? _searchChanged;
     // The toolbar buttons that change with the folder, when they're on the toolbar.
     private Button? _backButton, _forwardButton, _upButton, _rootButton;
     private Shape? _favoriteIcon;
@@ -153,6 +156,9 @@ public partial class FilePanel : UserControl
                 case LocationKind.Device:
                     entries = await Task.Run(() => Devices.Folder(target.Path), token);
                     break;
+                case LocationKind.Search:
+                    entries = target.Search!.Snapshot();
+                    break;
                 default:
                     archive = Host == null ? null : await Host.ReadArchive(target.ArchivePath!);
                     if (archive == null) return false;
@@ -189,6 +195,7 @@ public partial class FilePanel : UserControl
         }
         PathBox.Text = target.Display;
         Watch();
+        Follow(target.Search);
         Rebuild(select, keepSelected);
         UpdateNavigationButtons();
         UpdateFavorite();
@@ -198,9 +205,16 @@ public partial class FilePanel : UserControl
         return true;
     }
 
-    // Same place, fresh listing, same selection.
+    // Same place, fresh listing, same selection. A search runs again.
     internal Task Refresh()
     {
+        if (Location.Search is { } search)
+        {
+            search.Stop();
+            var again = new SearchRun(search.Query);
+            again.Start();
+            return Navigate(Location.Searching(again), record: false);
+        }
         var selected = SelectedEntries.Select(e => e.Name).ToList();
         return Navigate(Location, Current?.Name, record: false, keepSelected: selected);
     }
@@ -267,6 +281,14 @@ public partial class FilePanel : UserControl
     {
         if (List.SelectedItem is not FileRow row || Host == null) return;
         var entry = row.Entry;
+        // A result opens in a new tab beside the results, which stay as they are.
+        if (Location.Kind == LocationKind.Search)
+        {
+            if (withWindows && !entry.IsFolder) Host.ShellOpen(entry.Path);
+            else if (entry.IsFolder) await NewTab(Location.Folder(entry.Path));
+            else await NewTab(Location.Folder(Path.GetDirectoryName(entry.Path)!), entry.Name);
+            return;
+        }
         if (Location.Kind == LocationKind.Archive)
         {
             if (entry.IsFolder) await Navigate(Location.InArchive(Location.ArchivePath!, entry.Key!));
@@ -296,12 +318,40 @@ public partial class FilePanel : UserControl
         List.ScrollIntoView(row, null);
     }
 
+    // Shows a search's results as they come in. The search runs on, and keeps its results, when the panel moves on.
+    private void Follow(SearchRun? search)
+    {
+        foreach (var column in List.Columns)
+            column.IsVisible = column.Tag switch { "Folder" => search != null, "Match" => search?.Query.Text is { Length: > 0 }, _ => true };
+        if (search == _search) return;
+        if (_search != null && _searchChanged != null) _search.Changed -= _searchChanged;
+        _search = search;
+        _searchChanged = null;
+        if (search == null) return;
+        _searchChanged = () => Dispatcher.UIThread.Post(() =>
+        {
+            if (Location.Search != search) return;
+            _entries = search.Snapshot();
+            Rebuild(Current?.Name, SelectedEntries.Select(s => s.Name).ToList(), scroll: false);
+        });
+        search.Changed += _searchChanged;
+    }
+
+    // After a delete or move: results that are gone go.
+    internal void PruneResults()
+    {
+        if (Location.Search is not { } search) return;
+        search.Prune();
+        _entries = search.Snapshot();
+        Rebuild(Current?.Name, SelectedEntries.Select(s => s.Name).ToList());
+    }
+
     // Rebuilds the rows from the last listing: hidden files, filter and sort.
-    internal void Rebuild(string? select = null, IReadOnlyCollection<string>? keepSelected = null)
+    internal void Rebuild(string? select = null, IReadOnlyCollection<string>? keepSelected = null, bool scroll = true)
     {
         var display = Host?.Settings.Display ?? new();
         var filter = new NameFilter(FilterText);
-        var onDisk = Location.Kind == LocationKind.Folder;
+        var onDisk = Location.Kind is LocationKind.Folder or LocationKind.Search;
         var shown = _entries.Where(e => !onDisk || ((display.ShowHidden || !e.IsHidden) && (display.ShowSystem || !(e.IsHidden && e.IsSystem))))
             .ToList();
         var matching = shown.Where(e => filter.Matches(e.Name)).ToList();
@@ -317,14 +367,17 @@ public partial class FilePanel : UserControl
         if (focus != null)
         {
             if (!List.SelectedItems.Contains(focus)) List.SelectedItem = focus;
-            List.ScrollIntoView(focus, null);
+            if (scroll) List.ScrollIntoView(focus, null);
         }
 
         FilterChip.IsVisible = _filter != null;
         FilterLabel.Text = _filter is { Length: > 0 } ? $"Filter: {_filter}▏" : "Filter: type to narrow the list▏";
         FilterCount.Text = $"{matching.Count} of {shown.Count}";
         EmptyText.IsVisible = matching.Count == 0;
-        EmptyText.Text = shown.Count > 0 ? "Nothing here matches the filter." : Location.Kind == LocationKind.Archive ? "This archive is empty." : "This folder is empty.";
+        EmptyText.Text = shown.Count > 0 ? "Nothing here matches the filter."
+            : Location.Search is { } search ? search.Done ? search.Error ?? (search.Stopped ? "Stopped before anything turned up." : "Nothing found.")
+                : search.Query.Text is { Length: > 0 } ? $"Searching…  {search.Read:N0} files read" : "Searching…"
+            : Location.Kind == LocationKind.Archive ? "This archive is empty." : "This folder is empty.";
         UpdateStatus();
     }
 
@@ -337,6 +390,7 @@ public partial class FilePanel : UserControl
             SortColumn.Size => Nullable.Compare(a.IsFolder ? Measured(a) : a.Size, b.IsFolder ? Measured(b) : b.Size),
             SortColumn.Type => string.Compare(a.IsFolder ? "" : a.Extension, b.IsFolder ? "" : b.Extension, StringComparison.OrdinalIgnoreCase),
             SortColumn.Modified => Nullable.Compare(a.Modified, b.Modified),
+            SortColumn.Folder => NaturalComparer.Instance.Compare(Path.GetDirectoryName(a.Path), Path.GetDirectoryName(b.Path)),
             _ => 0
         };
         if (result == 0) result = NaturalComparer.Instance.Compare(a.Name, b.Name);
@@ -431,6 +485,12 @@ public partial class FilePanel : UserControl
         var selected = SelectedEntries;
         static string Plural(int n, string one) => n == 1 ? $"1 {one}" : $"{n} {one}s";
         var text = Location.Kind == LocationKind.Computer ? Plural(_entries.Count, "drive") : $"{Plural(folders, "folder")}, {Plural(files, "file")}";
+        if (Location.Search is { } search)
+            text = !search.Done ? $"Searching {search.Looking ?? search.Query.Root}…  {Plural(_entries.Count, "match")} so far"
+                    + (search.Query.Text is { Length: > 0 } ? $", {search.Read:N0} files read" : "") + " (Esc stops)"
+                : $"{Plural(_entries.Count, "match")} in {search.Took.TotalSeconds:0.0} s"
+                    + (search.Query.Text is { Length: > 0 } ? $", {search.Read:N0} files read" : "") + (search.ViaEverything ? " with Everything" : "")
+                    + (search.Stopped ? ", stopped" : "");
         if (selected.Count > 1 || selected.Count == 1 && !selected[0].IsFolder)
         {
             var bytes = selected.Sum(e => (e.IsFolder ? Measured(e) : e.Size) ?? 0);
@@ -454,7 +514,8 @@ public partial class FilePanel : UserControl
         // Columns are found by their sort name: the person may have dragged them into another order.
         foreach (var column in List.Columns)
         {
-            var label = column.SortMemberPath;
+            // Match can't be sorted and keeps its own header.
+            if (column.SortMemberPath is not { } label) continue;
             column.Header = label == Sort.ToString() ? label + (Descending ? "  ▼" : "  ▲") : label;
         }
     }
@@ -660,7 +721,7 @@ public partial class FilePanel : UserControl
     {
         if (Host is not { } host) return null;
         // Folders on devices can't be found again by path next time, so they can't be favorites.
-        var here = Location.Kind is not (LocationKind.Computer or LocationKind.Device);
+        var here = Location.Kind is not (LocationKind.Computer or LocationKind.Device or LocationKind.Search);
         var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
         // Only adding: one already a favorite is taken out in Edit favorites (or with Ctrl+D).
         if (!here || !host.Settings.IsFavorite(Location.Path))
@@ -780,7 +841,10 @@ public partial class FilePanel : UserControl
     private void List_Sorting(object? sender, DataGridColumnEventArgs e)
     {
         e.Handled = true;
-        var column = e.Column.SortMemberPath switch { "Size" => SortColumn.Size, "Type" => SortColumn.Type, "Modified" => SortColumn.Modified, _ => SortColumn.Name };
+        var column = e.Column.SortMemberPath switch
+        {
+            "Size" => SortColumn.Size, "Type" => SortColumn.Type, "Modified" => SortColumn.Modified, "Folder" => SortColumn.Folder, _ => SortColumn.Name
+        };
         Descending = column == Sort && !Descending;
         Sort = column;
         UpdateHeaders();
@@ -806,6 +870,12 @@ public partial class FilePanel : UserControl
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && StopMeasuring())
         {
             e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && Location.Search is { Done: false } running)
+        {
+            e.Handled = true;
+            running.Stop();
             return;
         }
         switch (e.Key, e.KeyModifiers)

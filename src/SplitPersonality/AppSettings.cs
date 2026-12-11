@@ -15,10 +15,21 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     PanelState? Left = null, PanelState? Right = null, bool RightActive = false, double? LeftShare = null,
     StartupSettings? Startup = null, DisplaySettings? Display = null, OperationSettings? Operations = null,
     ArchiveSettings? Archives = null, QuickOpenSettings? QuickOpen = null, ProgramSettings? Programs = null,
-    string[]? Favorites = null, string[]? RecentFolders = null, CustomCommand[]? Commands = null, bool DefaultFavoritesAdded = false)
+    string[]? Favorites = null, string[]? RecentFolders = null, CustomCommand[]? Commands = null, bool DefaultFavoritesAdded = false,
+    SearchSettings? Search = null, string[]? RecentNames = null, string[]? RecentTexts = null)
 {
     // The quick-open list keeps this many recent folders.
     public const int RecentLimit = 20;
+
+    // The search box's dropdowns, newest first.
+    public AppSettings RememberSearch(string name, string? text) => this with
+    {
+        RecentNames = name.Trim().Length == 0 ? RecentNames : Recent(name.Trim(), RecentNames),
+        RecentTexts = text is not { Length: > 0 } ? RecentTexts : Recent(text, RecentTexts)
+    };
+
+    private static string[] Recent(string item, string[]? list) =>
+        new[] { item }.Concat(list ?? []).Distinct(StringComparer.Ordinal).Take(RecentLimit).ToArray();
 
     public AppSettings RememberFolder(string path)
     {
@@ -107,7 +118,7 @@ internal sealed record PanelState(string? Path = null, SortColumn Sort = SortCol
 // Where a panel's tabs go. Center puts them against the splitter, written up and down.
 internal enum TabPlacement { Top, Bottom, Center }
 
-internal enum SortColumn { Name, Size, Type, Modified }
+internal enum SortColumn { Name, Size, Type, Modified, Folder }
 
 // Null start folders mean "where it was last time"; a folder that's gone falls back to the user's home folder.
 internal sealed record StartupSettings(bool RememberFolders = true, string? LeftFolder = null, string? RightFolder = null);
@@ -124,6 +135,12 @@ internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecy
 // OpenAsFolders browses archives inside the panel; otherwise Enter opens them with their Windows app.
 internal sealed record ArchiveSettings(bool OpenAsFolders = true, ArchiveFormat Format = ArchiveFormat.Zip, int Level = 6,
     ZipEncryption Encryption = ZipEncryption.Aes256, bool RememberPasswords = true);
+
+// Ctrl+F. Excluded null means the defaults; text is only looked for in files up to MaxTextMB.
+internal sealed record SearchSettings(string[]? Excluded = null, int MaxTextMB = 50, bool UseEverything = true)
+{
+    [JsonIgnore] public IReadOnlyList<string> ExcludedList => Excluded ?? SearchRun.DefaultExcluded;
+}
 
 // Excluded null means the defaults, so new defaults reach everyone who never changed them.
 internal sealed record QuickOpenSettings(bool UseEverything = true, bool IncludeFiles = false, int MaxResults = 50, string[]? Excluded = null)

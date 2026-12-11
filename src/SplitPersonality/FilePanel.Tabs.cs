@@ -41,12 +41,15 @@ public partial class FilePanel
     }
 
     // A new tab next to this one, on the given place or on this tab's.
-    internal async Task NewTab(Location? at = null)
+    // Select picks a row there, such as the file a search found.
+    internal async Task NewTab(Location? at = null, string? select = null)
     {
         SaveTab();
         var tab = new PanelTab { Location = at ?? Location, Sort = Sort, Descending = Descending };
+        // Results sort by folder; that column isn't in an ordinary folder.
+        if (tab.Sort == SortColumn.Folder && tab.Location.Kind != LocationKind.Search) tab.Sort = SortColumn.Name;
         _tabs.Insert(_tabs.IndexOf(_tab) + 1, tab);
-        await ShowTab(tab, save: false);
+        await ShowTab(tab, save: false, select);
     }
 
     // Tabs after this one, in order, without leaving this one.
@@ -65,6 +68,9 @@ public partial class FilePanel
         if (_tabs.Count < 2) return;
         var index = _tabs.IndexOf(tab);
         _tabs.Remove(tab);
+        // A search still running in a closed tab has nobody to show its results to.
+        if (tab != _tab) tab.Location.Search?.Stop();
+        else Location.Search?.Stop();
         if (tab == _tab) await ShowTab(_tabs[Math.Min(index, _tabs.Count - 1)], save: false);
         else UpdateTabs();
     }
@@ -83,7 +89,7 @@ public partial class FilePanel
 
     internal Task SwitchTab(int index) => index >= 0 && index < _tabs.Count && _tabs[index] != _tab ? ShowTab(_tabs[index]) : Task.CompletedTask;
 
-    private async Task ShowTab(PanelTab tab, bool save = true)
+    private async Task ShowTab(PanelTab tab, bool save = true, string? select = null)
     {
         if (save) SaveTab();
         _tab = tab;
@@ -94,7 +100,7 @@ public partial class FilePanel
         // A tab whose folder has gone since (a drive pulled out, say) shows the drive list instead,
         // unless the panel has already gone somewhere else meanwhile.
         var mine = _navigations + 1;
-        if (!await Navigate(tab.Location, record: false) && _navigations == mine) await Navigate(Location.Computer, record: false);
+        if (!await Navigate(tab.Location, select, record: false) && _navigations == mine) await Navigate(Location.Computer, record: false);
         UpdateNavigationButtons();
         UpdateTabs();
     }
@@ -139,6 +145,7 @@ public partial class FilePanel
     // The last part of where a tab is: the folder's name, or "C:" for the top of a drive.
     internal static string TabTitle(Location location)
     {
+        if (location.Kind == LocationKind.Search) return "Search: " + location.Name;
         var display = location.Display.TrimEnd('\\');
         var cut = display.LastIndexOf('\\');
         return cut >= 0 ? display[(cut + 1)..] : display.Length > 0 ? display : location.Display;

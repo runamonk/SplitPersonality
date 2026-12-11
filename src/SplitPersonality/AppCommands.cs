@@ -66,6 +66,8 @@ public partial class MainWindow
             { Shortcut = "Ctrl+Shift+O" },
         new("Refresh", "Refresh", "M 17,10 A 7,7 0 1 1 14.95,5.05 M 11,5.05 L 14.95,5.05 L 14.95,1.1", (h, p) => p.Refresh()) { Shortcut = "Ctrl+R" },
         new("Filter", "Filter", "M 2,3 L 18,3 L 12,10 L 12,16 L 8,18 L 8,10 Z", Do((h, p) => p.StartFilter())) { Shortcut = "*" },
+        new("Search", "Search for files…", "M 3,2 L 10,2 L 13,5 L 13,8 M 3,2 L 3,18 L 9,18 M 12,10.5 A 3.5,3.5 0 1 1 12,17.5 A 3.5,3.5 0 1 1 12,10.5 Z M 14.5,16 L 18,19.5",
+            (h, p) => h.Search(p)) { Shortcut = "Ctrl+F", Button = "Search", Tip = "Search for files here and in subfolders (Ctrl+F)" },
         new("EditPath", "Edit the path", "M 2,6 L 18,6 L 18,14 L 2,14 Z M 5,10 L 11,10 M 13,8 L 13,12", Do((h, p) => p.FocusPath())) { Shortcut = "Ctrl+L" },
         new("SelectAll", "Select all", "M 3,3 L 17,3 L 17,17 L 3,17 Z M 6,10 L 9,13 L 14,7", Do((h, p) => p.SelectAll())) { Shortcut = "Ctrl+A" },
         new("Swap", "Swap panels", "M 3,6 L 17,6 M 13,2 L 17,6 L 13,10 M 17,14 L 3,14 M 7,10 L 3,14 L 7,18", (h, p) => h.SwapPanels()) { Shortcut = "Ctrl+U" },
@@ -106,13 +108,14 @@ public partial class MainWindow
 
         // Files
         new("Open", "Open", "M 3,3 L 11,3 L 15,7 L 15,17 L 3,17 Z M 11,3 L 11,7 L 15,7 M 6,12 L 12,12 M 10,10 L 12,12 L 10,14", (h, p) => p.OpenCurrent())
-            { Shortcut = "Enter", InMenu = s => When(s.Current != null, "Open") },
+            { Shortcut = "Enter", InMenu = s => When(s.Current != null, s.Kind == LocationKind.Search ? "Show in its folder" : "Open") },
         new("OpenWithWindows", "Open with Windows", "M 3,3 L 9,3 L 9,9 L 3,9 Z M 11,3 L 17,3 L 17,9 L 11,9 Z M 3,11 L 9,11 L 9,17 L 3,17 Z M 11,11 L 17,11 L 17,17 L 11,17 Z",
             Do((h, p) => h.OpenWithWindows()))
         {
             Shortcut = "F3", Button = "Open with",
             // Elsewhere Open already uses Windows; an archive would open as a folder.
-            InMenu = s => s.Current is { IsFolder: false } c && s.Kind == LocationKind.Folder && ArchiveFormats.IsArchive(c.Path)
+            // A search result's Open shows it in its folder, so this opens it.
+            InMenu = s => s.Current is { IsFolder: false } c && (s.Kind == LocationKind.Search || s.Kind == LocationKind.Folder && ArchiveFormats.IsArchive(c.Path))
                 ? new MenuShow("Open with Windows", Run: () => s.Panel.OpenCurrent(withWindows: true)) : null
         },
         new("OpenInOtherPanel", "Open in the other panel", "M 2,4 L 8,4 L 8,16 L 2,16 Z M 12,4 L 18,4 L 18,16 L 12,16 Z M 4,8 L 6,8 M 9.5,10 L 15,10 M 13,8 L 15,10 L 13,12",
@@ -134,7 +137,7 @@ public partial class MainWindow
             Shortcut = "F5", Button = "Copy",
             InMenu = s => !s.Picked ? null : s.Kind switch
             {
-                LocationKind.Folder => new MenuShow("Copy to the other panel", s.OtherTarget),
+                LocationKind.Folder or LocationKind.Search => new MenuShow("Copy to the other panel", s.OtherTarget),
                 LocationKind.Archive => new MenuShow("Extract to the other panel", s.OtherFolder, Button: "Extract"),
                 LocationKind.Device => new MenuShow("Copy to the other panel", s.OtherFolder || s.Host.Other(s.Panel).Location.Kind == LocationKind.Device),
                 _ => null
@@ -145,7 +148,7 @@ public partial class MainWindow
             Shortcut = "F6", Button = "Move",
             InMenu = s => !s.Picked ? null : s.Kind switch
             {
-                LocationKind.Folder => new MenuShow("Move to the other panel", s.OtherTarget),
+                LocationKind.Folder or LocationKind.Search => new MenuShow("Move to the other panel", s.OtherTarget),
                 LocationKind.Archive => new MenuShow("Move out to the other panel", s.OtherFolder),
                 LocationKind.Device => new MenuShow("Move to the other panel", s.OtherFolder || s.Host.Other(s.Panel).Location.Kind == LocationKind.Device),
                 _ => null
@@ -158,11 +161,11 @@ public partial class MainWindow
             (h, p) => h.CopyOrMoveAs(move: true))
             { Shortcut = "Shift+F6", Button = "Move as", InMenu = s => When(s.Picked && s.Kind == LocationKind.Folder, "Move as…") },
         new("Copy", "Copy", "M 7,7 L 17,7 L 17,17 L 7,17 Z M 4,13 L 3,13 L 3,3 L 13,3 L 13,4", (h, p) => h.ClipboardCopy(cut: false))
-            { Shortcut = "Ctrl+C", InMenu = s => When(s.Picked && s.Kind == LocationKind.Folder, "Copy") },
+            { Shortcut = "Ctrl+C", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Copy") },
         new("Cut", "Cut", "M 3.5,14.5 A 2.5,2.5 0 1 0 8.5,14.5 A 2.5,2.5 0 1 0 3.5,14.5 M 11.5,14.5 A 2.5,2.5 0 1 0 16.5,14.5 A 2.5,2.5 0 1 0 11.5,14.5 M 7.5,12.5 L 15,2 M 12.5,12.5 L 5,2",
-            (h, p) => h.ClipboardCopy(cut: true)) { Shortcut = "Ctrl+X", InMenu = s => When(s.Picked && s.Kind == LocationKind.Folder, "Cut") },
+            (h, p) => h.ClipboardCopy(cut: true)) { Shortcut = "Ctrl+X", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Cut") },
         new("Paste", "Paste", "M 5,4 L 3,4 L 3,18 L 17,18 L 17,4 L 15,4 M 7,2 L 13,2 L 13,6 L 7,6 Z", (h, p) => h.ClipboardPaste())
-            { Shortcut = "Ctrl+V", InMenu = s => When(s.Kind != LocationKind.Computer, "Paste") },
+            { Shortcut = "Ctrl+V", InMenu = s => When(s.Kind is not (LocationKind.Computer or LocationKind.Search), "Paste") },
         new("CopyPath", "Copy path", "M 3,15 L 7,5 M 9,15 L 13,5 M 15,15 L 17,15", (h, p) => h.CopyPaths())
             { Shortcut = "Ctrl+Shift+C", InMenu = s => When(!s.OnDevice && (s.Kind != LocationKind.Computer || s.Picked), "Copy path") },
         new("Rename", "Rename", "M 2,6 L 18,6 L 18,14 L 2,14 Z M 10,3 L 10,17 M 8,3 L 12,3 M 8,17 L 12,17", (h, p) => h.Rename())
@@ -172,11 +175,11 @@ public partial class MainWindow
         {
             Shortcut = "Delete",
             InMenu = s => !s.Picked ? null
-                : s.Kind is LocationKind.Folder or LocationKind.Device ? new MenuShow("Delete")
+                : s.Kind is LocationKind.Folder or LocationKind.Device or LocationKind.Search ? new MenuShow("Delete")
                 : s.Kind == LocationKind.Archive ? new MenuShow("Delete from the archive") : null
         },
         new("DeletePermanently", "Delete permanently", "M 3,5 L 17,5 M 8,5 L 8,3 L 12,3 L 12,5 M 5,5 L 6,17 L 14,17 L 15,5 M 8,8.5 L 12,13.5 M 12,8.5 L 8,13.5",
-            (h, p) => h.Delete(permanently: true)) { Shortcut = "Shift+Delete", InMenu = s => When(s.Picked && s.Kind == LocationKind.Folder, "Delete permanently") },
+            (h, p) => h.Delete(permanently: true)) { Shortcut = "Shift+Delete", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Delete permanently") },
         new("NewFolder", "New folder", "M 2,5 L 8,5 L 10,7 L 18,7 L 18,16 L 2,16 Z M 10,9.5 L 10,14.5 M 7.5,12 L 12.5,12", (h, p) => h.NewFolder())
             { Shortcut = "F7", InMenu = s => When(s.Kind is LocationKind.Folder or LocationKind.Archive or LocationKind.Device, "New folder") },
         new("NewArchive", "New archive…", "M 3,2 L 17,2 L 17,18 L 3,18 Z M 9,2 L 9,4 M 11,4 L 11,6 M 9,6 L 9,8 M 11,8 L 11,10 M 9,11 L 11,11 L 11,14 L 9,14 Z",

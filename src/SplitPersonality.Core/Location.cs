@@ -1,12 +1,14 @@
 namespace SplitPersonality.Core;
 
-public enum LocationKind { Computer, Folder, Archive, Device }
+public enum LocationKind { Computer, Folder, Archive, Device, Search }
 
 // Where a panel is. Archives read like folders: "C:\Downloads\photos.zip\2024\june" is the june folder inside photos.zip.
 // Inner is the folder inside the archive with / between names, "" at its top.
 // On a device, Path is the shell's name for the folder; Name is what people see, and Parent is how it was reached,
 // since a device folder's parent can't be worked out from its path.
-public sealed record Location(LocationKind Kind, string Path, string? ArchivePath = null, string Inner = "", string? Name = null, Location? Parent = null)
+// A search's results are a place too: Path is the folder searched, and Search holds what was found.
+public sealed record Location(LocationKind Kind, string Path, string? ArchivePath = null, string Inner = "", string? Name = null, Location? Parent = null,
+    SearchRun? Search = null)
 {
     public static readonly Location Computer = new(LocationKind.Computer, "");
 
@@ -14,6 +16,7 @@ public sealed record Location(LocationKind Kind, string Path, string? ArchivePat
     public string Display => Kind switch
     {
         LocationKind.Computer => "Computer",
+        LocationKind.Search => $"Search: {Name} in {Path}",
         LocationKind.Device => Parent?.Kind == LocationKind.Device ? Parent.Display + "\\" + Name : Name ?? Path,
         _ => Path
     };
@@ -43,6 +46,8 @@ public sealed record Location(LocationKind Kind, string Path, string? ArchivePat
 
     public static Location Folder(string path) => new(LocationKind.Folder, PathRules.Normalize(path));
 
+    public static Location Searching(SearchRun run) => new(LocationKind.Search, run.Query.Root, Name: run.Query.Describe(), Search: run);
+
     public static Location OnDevice(string path, string name, Location parent) => new(LocationKind.Device, path, Name: name, Parent: parent);
 
     // The device itself, from anywhere on it.
@@ -71,6 +76,8 @@ public sealed record Location(LocationKind Kind, string Path, string? ArchivePat
                 return parent == null ? (Computer, Path) : (Folder(parent), System.IO.Path.GetFileName(Path));
             case LocationKind.Device:
                 return (Parent ?? Computer, Name);
+            case LocationKind.Search:
+                return (Folder(Path), null);
             default:
                 return null;
         }

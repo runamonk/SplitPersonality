@@ -227,6 +227,22 @@
           <TextBox x:Name="Excluded" AcceptsReturn="True" Height="70" TextWrapping="NoWrap" AutomationProperties.Name="Folders to leave out" />
         </StackPanel>
       </TabItem>
+
+      <TabItem Header="Search">
+        <StackPanel Spacing="14" MinHeight="540">
+          <TextBlock Text="Ctrl+F searches the folder you're in and its subfolders, by name, size, date or the text inside files. Results open in a new tab."
+                     TextWrapping="Wrap" Opacity="0.65" />
+          <CheckBox x:Name="SearchEverything" Content="Use Everything for name searches when it's running" />
+          <TextBlock Classes="hint" Text="Much faster on big drives. Searches for text always read the files." />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Look for text in files up to" VerticalAlignment="Center" />
+            <NumericUpDown x:Name="MaxTextMB" Width="120" Minimum="1" Maximum="4096" Increment="10" FormatString="0" AutomationProperties.Name="Largest file to read, in MB" />
+            <TextBlock Text="MB" VerticalAlignment="Center" Opacity="0.65" />
+          </StackPanel>
+          <TextBlock Text="Leave out these folders, unless the search starts inside one (one per line: a folder name, part of a path, or a full path)" TextWrapping="Wrap" />
+          <TextBox x:Name="SearchExcluded" AcceptsReturn="True" Height="110" TextWrapping="NoWrap" AutomationProperties.Name="Folders search leaves out" />
+        </StackPanel>
+      </TabItem>
     </TabControl>
 
     <TextBlock x:Name="ErrorText" Foreground="{DynamicResource AppErrorBrush}" TextWrapping="Wrap" IsVisible="False" />

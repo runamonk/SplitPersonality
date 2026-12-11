@@ -469,7 +469,7 @@ public partial class MainWindow : Window
             AllowMultipleCopies = result.AllowMultipleCopies, RunAsAdministrator = result.RunAsAdministrator,
             Updates = (result.Updates ?? new()) with { LastCheckUtc = saved.Updates?.LastCheckUtc },
             Startup = result.Startup, Display = result.Display, Operations = result.Operations,
-            Archives = result.Archives, QuickOpen = result.QuickOpen,
+            Archives = result.Archives, QuickOpen = result.QuickOpen, Search = result.Search,
             Commands = result.Commands
         });
         ShowChangedSettings();
@@ -576,6 +576,20 @@ public partial class MainWindow : Window
 
     private async void QuickOpen_Click(object? sender, RoutedEventArgs e) => await Run(QuickOpen);
 
+    // Ctrl+F: the results open in a new tab beside this one. From a results tab it starts from that search.
+    internal async Task Search(FilePanel panel)
+    {
+        var last = panel.Location.Search?.Query;
+        var root = last?.Root ?? panel.Location.DiskFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (await ShowOwnedDialogAsync<SearchQuery?>(new SearchDialog(_settings, root, last)) is not { } query) return;
+        Remember(s => s.RememberSearch(query.Name, query.Text));
+        var run = new SearchRun(query);
+        run.Start();
+        SetActive(panel);
+        await panel.NewTab(Location.Searching(run));
+        panel.FocusList();
+    }
+
     private async Task QuickOpen()
     {
         var choice = await ShowOwnedDialogAsync<QuickOpenDialog.Choice?>(new QuickOpenDialog(_settings, _active.Location));
@@ -643,7 +657,7 @@ public partial class MainWindow : Window
             (Key.Delete, false) when shift => () => Delete(permanently: true),
             (Key.F5, _) when alt => CreateArchive,
             (Key.F9, _) when alt => () => ExtractSelected(toOther: true),
-            (Key.F, _) when ctrl => () => { _active.StartFilter(); return Task.CompletedTask; },
+            (Key.F, _) when ctrl => () => Search(_active),
             (Key.L, _) when ctrl => () => { _active.FocusPath(); return Task.CompletedTask; },
             (Key.D, _) when alt => () => { _active.FocusPath(); return Task.CompletedTask; },
             (Key.D, _) when ctrl => () => { ToggleFavorite(_active); return Task.CompletedTask; },
