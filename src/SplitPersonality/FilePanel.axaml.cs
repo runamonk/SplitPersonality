@@ -698,9 +698,9 @@ public partial class FilePanel : UserControl
     }
 
     // A folder in a menu: its name, with the whole path quieter beside it.
-    private static StackPanel FolderHeader(string path)
+    private static StackPanel FolderHeader(string path, string? shownAs = null)
     {
-        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        var name = shownAs ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
         return new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 10, Children =
@@ -788,7 +788,7 @@ public partial class FilePanel : UserControl
                 continue;
             }
             var path = KnownFolders.Resolve(favorite);
-            menu.Items.Add(FolderItem(FolderHeader(path), path, here && PathRules.AreEqual(path, Location.Path)));
+            menu.Items.Add(FolderItem(FolderHeader(path, host.Settings.FavoriteName(favorite)), path, here && PathRules.AreEqual(path, Location.Path)));
         }
         if (menu.Items.Count > 0 && menu.Items[^1] is not Separator) menu.Items.Add(new Separator());
         var edit = new MenuItem { Header = "Edit favorites…" };

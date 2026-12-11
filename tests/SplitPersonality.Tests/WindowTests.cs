@@ -1414,6 +1414,42 @@ public sealed class WindowTests : IDisposable
         await editing;
     }
 
+    // A favorite can have a name of its own, shown instead of its folder's in the star menu and quick open,
+    // and carried by an export along with the favorites.
+    [AvaloniaFact]
+    public async Task AFavoriteCanHaveItsOwnName()
+    {
+        var photos = Path.Combine(Left, "photos");
+        var window = await Open(new AppSettings(Favorites: [Left, photos], DefaultFavoritesAdded: true));
+        var left = Panel(window, "LeftPanel");
+        var editing = window.EditFavorites();
+        var dialog = (FavoritesDialog)await DialogOf(window);
+        ((ListBoxItem)dialog.FindControl<ListBox>("List")!.Items[1]!).IsSelected = true;
+        var changing = dialog.EditPicked();
+        var prompt = await DialogOf(dialog);
+        var boxes = prompt.GetLogicalDescendants().OfType<TextBox>().ToList();
+        Assert.Equal(photos, boxes[0].Text);
+        boxes[1].Text = "  Holiday pictures ";
+        Key(prompt, Avalonia.Input.Key.Enter);
+        await changing;
+        Assert.Contains(dialog.FindControl<ListBox>("List")!.Items.OfType<ListBoxItem>().Last().GetLogicalDescendants().OfType<TextBlock>(),
+            t => t.Text == "Holiday pictures");
+        dialog.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == "Save").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await editing;
+        Assert.Equal("Holiday pictures", AppSettings.Read(SettingsFile).FavoriteName(photos));
+
+        var star = left.FavoritesMenu()!;
+        var item = star.Items.OfType<MenuItem>().Single(i => i.Header is StackPanel p && p.Children.OfType<TextBlock>().Last().Text == photos);
+        Assert.Equal("Holiday pictures", ((StackPanel)item.Header!).Children.OfType<TextBlock>().First().Text);
+        var quick = new QuickOpenDialog(window.Settings, left.Location);
+        Assert.Contains(quick.GetLogicalDescendants().OfType<ListBox>().SelectMany(l => l.Items.OfType<QuickOpenItem>()), i => i.Name == "Holiday pictures" && i.Path == photos);
+
+        var json = SettingsTransfer.Export(window.Settings, new SettingsParts(Themes: false), "[]");
+        Assert.Equal("Holiday pictures", SettingsTransfer.Import(json, new AppSettings()).Settings.FavoriteName(photos));
+        Assert.Null(SettingsTransfer.Import(SettingsTransfer.Export(window.Settings, new SettingsParts(Themes: false, Favorites: false), "[]"), new AppSettings())
+            .Settings.FavoriteNames);
+    }
+
     [AvaloniaFact]
     public async Task FavoritesAreEditedInTheirOwnDialog()
     {

@@ -16,7 +16,8 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     StartupSettings? Startup = null, DisplaySettings? Display = null, OperationSettings? Operations = null,
     ArchiveSettings? Archives = null, QuickOpenSettings? QuickOpen = null, ProgramSettings? Programs = null,
     string[]? Favorites = null, string[]? RecentFolders = null, CustomCommand[]? Commands = null, bool DefaultFavoritesAdded = false,
-    SearchSettings? Search = null, string[]? RecentNames = null, string[]? RecentTexts = null)
+    SearchSettings? Search = null, string[]? RecentNames = null, string[]? RecentTexts = null,
+    Dictionary<string, string>? FavoriteNames = null)
 {
     // The quick-open list keeps this many recent folders.
     public const int RecentLimit = 20;
@@ -57,6 +58,9 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     }
 
     public bool IsFavorite(string path) => FavoriteList.Any(f => PathRules.AreEqual(KnownFolders.Resolve(f), path));
+
+    // The name shown for a favorite instead of its folder's, by the favorite as saved; null shows the folder's.
+    public string? FavoriteName(string favorite) => FavoriteNames?.GetValueOrDefault(favorite);
 
     public AppSettings ToggleFavorite(string path) => this with
     {
