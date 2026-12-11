@@ -42,6 +42,12 @@ had last time (or the fixed folders set in Settings), then your home folder.
   Home, same-folder-in-the-other-panel, new folder, terminal and Explorer buttons can be added, and your own commands.
   Right-click the toolbar ("Customize the toolbar…") to add, remove and reorder buttons in their own window.
 - The folder box is editable, and its dropdown (or Alt+Down) lists the last 20 folders.
+- Network shares open by path (`\\server\share`). `\\server` on its own lists the server's shared folders
+  (hidden ones like `C$` left out, as in Explorer; type them in full), and Up climbs from a share to its server.
+  A server or share that wants a login brings up Windows' sign-in box, as in Explorer. Running as administrator,
+  logins made in your normal session (Explorer's) don't count, so SP asks once for its own.
+  Running as administrator, Windows hides drives mapped in your normal session; Computer lists them anyway,
+  opening by their share.
 - The star opens favorites: add this folder (Ctrl+D adds or removes it), jump to one, or "Edit favorites…" to reorder,
   add and remove them in their own window, where folders that are gone are marked. It starts with Desktop and Downloads (added once to an older list; remove them and they stay gone);
   "Add separator" puts a line between groups; the arrow on "Add folder…" lists Windows' other folders (Documents, Pictures, OneDrive and so on) to add in one click.

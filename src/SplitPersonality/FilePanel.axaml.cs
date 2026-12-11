@@ -137,7 +137,8 @@ public partial class FilePanel : UserControl
     }
 
     // False when it couldn't go there; the panel then stays where it was and says why.
-    internal async Task<bool> Navigate(Location target, string? select = null, bool record = true, IReadOnlyCollection<string>? keepSelected = null)
+    internal async Task<bool> Navigate(Location target, string? select = null, bool record = true, IReadOnlyCollection<string>? keepSelected = null,
+        bool signedIn = false)
     {
         _navigations++;
         _loading?.Cancel();
@@ -174,7 +175,11 @@ public partial class FilePanel : UserControl
         catch (OperationCanceledException) { return false; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            if (loading == _loading) Host?.ShowNotice($"Can't open {target.Display}: {e.Message}");
+            if (loading != _loading) return false;
+            // A network place that wants a login asks for one, then tries again.
+            if (!signedIn && target.Kind == LocationKind.Folder && Network.WantsLogin(target.Path, e) && Host != null && await Host.SignIn(target.Path))
+                return await Navigate(target, select, record, keepSelected, signedIn: true);
+            Host?.ShowNotice($"Can't open {target.Display}: {e.Message}");
             return false;
         }
         if (loading != _loading) return false;

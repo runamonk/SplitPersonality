@@ -17,9 +17,17 @@ public static class PathRules
         return AreEqual(path, directory) || path.StartsWith(prefix, Comparison);
     }
 
+    // "\\server" on its own: no share yet, so Windows has no folder there; the panel lists its shares.
+    public static bool IsServer(string path)
+    {
+        var trimmed = path.Trim().Trim('"').TrimEnd('\\', '/');
+        return trimmed.Length > 2 && trimmed.StartsWith(@"\\", StringComparison.Ordinal) && trimmed[2] is not ('?' or '.') && trimmed.IndexOfAny(['\\', '/'], 2) < 0;
+    }
+
     // Full path without a trailing separator, except on a drive root ("C:\").
     public static string Normalize(string path)
     {
+        if (IsServer(path)) return path.Trim().Trim('"').TrimEnd('\\', '/');
         var full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(KnownFolders.Resolve(path.Trim().Trim('"'))));
         return Path.GetPathRoot(full) == full ? full : Path.TrimEndingDirectorySeparator(full);
     }
