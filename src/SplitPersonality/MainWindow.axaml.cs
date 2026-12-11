@@ -61,6 +61,9 @@ public partial class MainWindow : Window
             if (themeError != null) ShowNotice(themeError);
             await OpenStartFolders();
             _driveCheck.Start();
+            _started = true;
+            OpenSentFolders();
+            RepairExplorerIntegration();
         };
         _driveCheck.Tick += async (_, _) => await DrivesChanged();
         PositionChanged += (_, _) =>
@@ -92,6 +95,39 @@ public partial class MainWindow : Window
         Closed += (_, _) => { _closed = true; _driveCheck.Stop(); CleanOpenedCopies(); };
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
         ApplyTheme();
+    }
+
+    private bool _started;
+    private bool _openingSent;
+
+    // Folders Windows sent through SplitPersonalityOpen.exe: each in a new tab of the panel in use.
+    // Waits until the start folders are open, so one sent while starting isn't overwritten by them.
+    internal async void OpenSentFolders()
+    {
+        if (!_started || _openingSent) return;
+        _openingSent = true;
+        try
+        {
+            while (Program.FoldersToOpen.TryDequeue(out var folder))
+            {
+                // Only a folder or the drives list: anyone of this user's may send, even to a copy run as administrator.
+                var place = folder == "Computer" ? Location.Computer : Directory.Exists(folder) ? Location.Parse(folder) : null;
+                if (place is not { Kind: LocationKind.Folder or LocationKind.Computer }) { ShowNotice($"Can't open {folder}: it isn't a folder."); continue; }
+                await Run(() => _active.NewTab(place));
+                _active.FocusList();
+            }
+        }
+        finally { _openingSent = false; }
+    }
+
+    // On, but pointing at the helper in a folder the app has since moved from: point it here.
+    private void RepairExplorerIntegration()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var integration = ExplorerIntegration.ForThisUser();
+        if (!integration.NeedsRepair || !integration.HelperExists) return;
+        try { integration.TurnOn(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { Trace.TraceWarning("Could not repair Explorer integration: " + e.Message); }
     }
 
     // Command line or tests first, then the start folders from settings, then where each panel was last time.
@@ -379,7 +415,8 @@ public partial class MainWindow : Window
     // CommandId opens the Commands tab on that command. Apply saves without closing.
     internal async Task OpenSettings(int tab, string? commandId = null)
     {
-        var result = await ShowOwnedDialogAsync<AppSettings?>(new SettingsDialog(_settings, tab, commandId, ApplySettings));
+        var result = await ShowOwnedDialogAsync<AppSettings?>(new SettingsDialog(_settings, tab, commandId, ApplySettings,
+            (owner, settings) => ExportSettings(owner, settings), owner => ImportSettings(owner)));
         if (result != null) ApplySettings(result);
     }
 
@@ -394,11 +431,87 @@ public partial class MainWindow : Window
             Archives = result.Archives, QuickOpen = result.QuickOpen, Programs = result.Programs,
             Commands = result.Commands
         });
+        ShowChangedSettings();
+        StatusText.Text = "Settings saved";
+    }
+
+    private void ShowChangedSettings()
+    {
         if (!(_settings.Archives ?? new()).RememberPasswords) _passwords.Clear();
         ApplyDisplaySettings();
         LeftPanel.Rebuild(LeftPanel.Current?.Name);
         RightPanel.Rebuild(RightPanel.Current?.Name);
-        StatusText.Text = "Settings saved";
+    }
+
+    // Settings as the dialog has them (or as saved), to a file for another PC. Owner is the window to show dialogs over.
+    internal async Task ExportSettings(Window? owner = null, AppSettings? settings = null)
+    {
+        owner ??= this;
+        if (await AskExportParts(owner) is not { } parts) return;
+        var file = await owner.StorageProvider.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
+        {
+            Title = "Export settings", SuggestedFileName = "Split Personality settings", DefaultExtension = "json",
+            FileTypeChoices = [new("Settings file") { Patterns = ["*.json"] }]
+        });
+        if (file == null) return;
+        var json = SettingsTransfer.Export(settings ?? _settings, parts, ThemeCatalog.Serialize(_themes.Themes));
+        await using (var stream = await file.OpenWriteAsync())
+        await using (var writer = new StreamWriter(stream))
+            await writer.WriteAsync(json);
+        StatusText.Text = $"Settings exported to {file.Name}";
+    }
+
+    // True when settings were imported and saved. A bad file throws InvalidDataException or IOException.
+    internal async Task<bool> ImportSettings(Window? owner = null)
+    {
+        owner ??= this;
+        var files = await owner.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = "Import settings", FileTypeFilter = [new("Settings file") { Patterns = ["*.json"] }]
+        });
+        if (files.Count == 0) return false;
+        string json;
+        await using (var stream = await files[0].OpenReadAsync())
+        using (var reader = new StreamReader(stream))
+            json = await reader.ReadToEndAsync();
+        var (settings, themes, parts) = SettingsTransfer.Import(json, AppSettings.Read(_settingsPath));
+        var extras = new[] { (parts.Commands, "your commands"), (themes != null, "color themes"), (parts.Favorites, "favorites"), (parts.StartupFolders, "start folders") }
+            .Where(p => p.Item1).Select(p => p.Item2).ToList();
+        var also = extras.Count == 0 ? "" : $" It also brings {string.Join(", ", extras[..^1])}{(extras.Count > 1 ? " and " : "")}{extras[^1]}.";
+        if (!await Confirm("Import settings?", $"Replace your settings with the ones in {files[0].Name}?{also} This PC keeps its window, open folders and history.", "Import", owner))
+            return false;
+        if (themes != null) _themes.Replace(themes);
+        Remember(_ => settings);
+        ShowChangedSettings();
+        ApplyTheme();
+        StatusText.Text = "Settings imported";
+        return true;
+    }
+
+    // Which extras go in an export; null when cancelled.
+    private async Task<SettingsParts?> AskExportParts(Window owner)
+    {
+        var dialog = Dialog("Export settings");
+        CheckBox Part(string text) => new() { Content = text, IsChecked = true };
+        var commands = Part("Your commands");
+        var themes = Part("Color themes, including ones you've changed");
+        var favorites = Part("Favorite folders");
+        var folders = Part("Fixed start folders");
+        var accept = new Button { Content = "Export…", Classes = { "action", "primary" } };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, Classes = { "action", "quiet" } };
+        accept.Click += (_, _) => dialog.Close(new SettingsParts(commands.IsChecked == true, themes.IsChecked == true,
+            favorites.IsChecked == true, folders.IsChecked == true));
+        cancel.Click += (_, _) => dialog.Close();
+        dialog.Content = new StackPanel { Margin = new Thickness(26), Spacing = 12, Children =
+        {
+            new TextBlock { Text = "Export settings", FontSize = 23, FontWeight = FontWeight.SemiBold },
+            new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.65,
+                Text = "Everything in Settings goes in, plus the toolbar, menu and theme choice. Window placement, open folders and history stay on this PC. Also include:" },
+            commands, themes, favorites, folders,
+            new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Margin = new Thickness(0, 8, 0, 0), Children = { cancel, accept } }
+        }};
+        dialog.Opened += (_, _) => accept.Focus();
+        return await ShowOwnedDialogAsync<SettingsParts?>(dialog, owner);
     }
 
     // Ctrl+P. The picked command runs on the panel that was active, once the palette has closed.
@@ -518,11 +631,12 @@ public partial class MainWindow : Window
         catch (Exception e) { ShowNotice(e.Message); }
     }
 
-    internal async Task<T> ShowOwnedDialogAsync<T>(Window dialog)
+    // Owner is the main window unless the dialog opens over another dialog.
+    internal async Task<T> ShowOwnedDialogAsync<T>(Window dialog, Window? owner = null)
     {
         var wasInDialog = _inDialog;
         _inDialog = true;
-        try { return await dialog.ShowDialog<T>(this); }
+        try { return await dialog.ShowDialog<T>(owner ?? this); }
         finally { _inDialog = wasInDialog; }
     }
 
@@ -566,7 +680,7 @@ public partial class MainWindow : Window
         return await ShowOwnedDialogAsync<string?>(dialog);
     }
 
-    internal async Task<bool> Confirm(string title, string description, string action)
+    internal async Task<bool> Confirm(string title, string description, string action, Window? owner = null)
     {
         var dialog = Dialog(title);
         var accept = new Button { Content = action, Classes = { "action", "primary" } };
@@ -580,7 +694,7 @@ public partial class MainWindow : Window
             new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children = { cancel, accept } }
         }};
         dialog.Opened += (_, _) => accept.Focus();
-        return await ShowOwnedDialogAsync<bool>(dialog);
+        return await ShowOwnedDialogAsync<bool>(dialog, owner);
     }
 
     internal static Window Dialog(string title)

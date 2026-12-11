@@ -16,6 +16,9 @@ public partial class SettingsDialog : Window
     private readonly List<CustomCommand> _commands = [];
     private bool _loadingCommand;
     private readonly Action<AppSettings>? _apply;
+    private readonly Func<Window, AppSettings, Task>? _export;
+    private readonly Func<Window, Task<bool>>? _import;
+    private bool _explorerWasOn;
 
     // Avalonia's runtime XAML loader needs a public parameterless constructor.
     public SettingsDialog()
@@ -29,10 +32,15 @@ public partial class SettingsDialog : Window
         }, RoutingStrategies.Tunnel);
     }
 
-    internal SettingsDialog(AppSettings settings, int tab = 0, string? commandId = null, Action<AppSettings>? apply = null) : this()
+    internal SettingsDialog(AppSettings settings, int tab = 0, string? commandId = null, Action<AppSettings>? apply = null,
+        Func<Window, AppSettings, Task>? export = null, Func<Window, Task<bool>>? import = null) : this()
     {
         _settings = settings;
         _apply = apply;
+        _export = export;
+        _import = import;
+        ExportButton.IsVisible = export != null;
+        ImportButton.IsVisible = import != null;
         Tabs.SelectedIndex = tab;
         var startup = settings.Startup ?? new();
         RememberFolders.IsChecked = startup.RememberFolders;
@@ -41,6 +49,19 @@ public partial class SettingsDialog : Window
         RightFolder.Text = startup.RightFolder;
         AllowMultipleCopies.IsChecked = settings.AllowMultipleCopies;
         RunAsAdministrator.IsChecked = settings.RunAsAdministrator;
+        if (OperatingSystem.IsWindows())
+        {
+            // The registry says whether it's on, not the settings file, so an import never turns it on.
+            var integration = ExplorerIntegration.ForThisUser();
+            _explorerWasOn = integration.IsOn;
+            ReplaceExplorer.IsChecked = _explorerWasOn;
+            if (!integration.HelperExists && !_explorerWasOn)
+            {
+                ReplaceExplorer.IsEnabled = false;
+                ReplaceExplorerHint.Text = "Needs SplitPersonalityOpen.exe beside Split Personality. Release builds have it.";
+            }
+        }
+        else ReplaceExplorer.IsVisible = ReplaceExplorerHint.IsVisible = false;
         var updates = settings.Updates ?? new();
         CheckOnStartup.IsChecked = updates.CheckOnStartup;
         EveryDays.Value = updates.EveryDays;
@@ -263,12 +284,12 @@ public partial class SettingsDialog : Window
 
     private void Save_Click(object? sender, RoutedEventArgs e)
     {
-        if (Collect() is { } settings) Close(settings);
+        if (Collect() is { } settings && ApplyExplorer()) Close(settings);
     }
 
     private void Apply_Click(object? sender, RoutedEventArgs e)
     {
-        if (Collect() is not { } settings) return;
+        if (Collect() is not { } settings || !ApplyExplorer()) return;
         ErrorText.IsVisible = false;
         _apply?.Invoke(settings);
     }
@@ -325,4 +346,49 @@ public partial class SettingsDialog : Window
     }
 
     private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();
+
+    // Exports what the dialog shows now, saved or not.
+    private async void Export_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_export == null || Collect() is not { } settings) return;
+        ErrorText.IsVisible = false;
+        try { await _export(this, settings); }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { ShowError("Couldn't export the settings: " + x.Message); }
+    }
+
+    // An import is saved straight away, so the dialog closes without saving over it.
+    private async void Import_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_import == null) return;
+        ErrorText.IsVisible = false;
+        try { if (await _import(this)) Close(); }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException or InvalidDataException) { ShowError("Couldn't import the settings: " + x.Message); }
+    }
+
+    // Changes the registry only when the box changed. False, with the reason shown, when Windows said no.
+    private bool ApplyExplorer()
+    {
+        var on = ReplaceExplorer.IsChecked == true;
+        if (!OperatingSystem.IsWindows() || on == _explorerWasOn) return true;
+        try
+        {
+            var integration = ExplorerIntegration.ForThisUser();
+            if (on) integration.TurnOn();
+            else integration.TurnOff();
+            _explorerWasOn = on;
+            return true;
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            ShowError($"Couldn't {(on ? "set Split Personality to open folders" : "give folders back to File Explorer")}: {x.Message}");
+            Tabs.SelectedIndex = 0;
+            return false;
+        }
+    }
+
+    private void ShowError(string text)
+    {
+        ErrorText.Text = text;
+        ErrorText.IsVisible = true;
+    }
 }

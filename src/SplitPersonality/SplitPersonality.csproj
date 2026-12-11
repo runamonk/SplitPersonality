@@ -29,4 +29,19 @@
   <ItemGroup>
     <ProjectReference Include="..\SplitPersonality.Core\SplitPersonality.Core.csproj" />
   </ItemGroup>
+
+  <!-- Debug builds get the folder opener beside them, so "instead of File Explorer" can be tried from here.
+       It's an ordinary .NET build; releases get the Native AOT one from publish.cmd or CI. -->
+  <Target Name="BuildFolderOpener" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug'">
+    <MSBuild Projects="..\SplitPersonality.Opener\SplitPersonality.Opener.csproj" Targets="Build" Properties="Configuration=Debug">
+      <Output TaskParameter="TargetOutputs" ItemName="FolderOpener" />
+    </MSBuild>
+    <PropertyGroup>
+      <FolderOpenerDir>@(FolderOpener->'%(RootDir)%(Directory)')</FolderOpenerDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <FolderOpenerFiles Include="$(FolderOpenerDir)SplitPersonalityOpen.*" Exclude="$(FolderOpenerDir)SplitPersonalityOpen.pdb" />
+    </ItemGroup>
+    <Copy SourceFiles="@(FolderOpenerFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

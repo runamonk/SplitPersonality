@@ -135,6 +135,20 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task AFolderSentFromWindowsOpensInANewTab()
+    {
+        var window = await Open();
+        var right = Panel(window, "RightPanel");
+        window.SetActive(right);
+        Program.FoldersToOpen.Enqueue(Path.Combine(Left, "photos"));
+        Program.FoldersToOpen.Enqueue(@"C:\No such folder 7f3a");
+        window.OpenSentFolders();
+        await Settle(() => right.TabCount == 2 && right.Location.Path == Path.Combine(Left, "photos"));
+        Assert.Equal(Right, right.TabLocations[0].Path);
+        Assert.Empty(Program.FoldersToOpen);
+    }
+
+    [AvaloniaFact]
     public async Task MouseThumbButtonsGoBackAndForward()
     {
         var window = await Open();

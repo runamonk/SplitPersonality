@@ -239,6 +239,12 @@ public partial class MainWindow
         new("Settings", "Settings…",
             "M 13,10 A 3,3 0 1 0 7,10 A 3,3 0 1 0 13,10 M 16,10 A 6,6 0 1 0 4,10 A 6,6 0 1 0 16,10 M 10,1 L 10,4 M 10,16 L 10,19 M 1,10 L 4,10 M 16,10 L 19,10 M 3.6,3.6 L 5.8,5.8 M 14.2,14.2 L 16.4,16.4 M 3.6,16.4 L 5.8,14.2 M 14.2,5.8 L 16.4,3.6",
             (h, p) => h.OpenSettings()) { Shortcut = "Ctrl+," },
+        new("ExportSettings", "Export settings…", "M 3,12 L 3,17 L 17,17 L 17,12 M 10,13 L 10,3 M 6,7 L 10,3 L 14,7",
+            async (h, p) => { try { await h.ExportSettings(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { h.ShowNotice("Couldn't export the settings: " + e.Message); } })
+            { Button = "Export" },
+        new("ImportSettings", "Import settings…", "M 3,12 L 3,17 L 17,17 L 17,12 M 10,3 L 10,13 M 6,9 L 10,13 L 14,9",
+            async (h, p) => { try { await h.ImportSettings(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { h.ShowNotice("Couldn't import the settings: " + e.Message); } })
+            { Button = "Import" },
         new("CustomizeToolbar", "Customize the toolbar…", "M 2,3 L 18,3 L 18,8 L 2,8 Z M 5,5.5 L 7,5.5 M 9,5.5 L 11,5.5 M 13,5.5 L 15,5.5 M 6,18 L 6.5,15.5 L 13,9 L 15,11 L 8.5,17.5 Z",
             (h, p) => h.Customize(menu: false)) { Button = "Toolbar" },
         new("Customize", "Customize the right-click menu…", "M 3,4 L 17,4 M 3,8 L 17,8 M 3,12 L 11,12 M 3,16 L 9,16 M 12,18 L 12.5,15.5 L 17,11 L 19,13 L 14.5,17.5 Z",

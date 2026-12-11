@@ -629,7 +629,10 @@ public partial class MainWindow
 
     internal void ShellOpen(string path)
     {
-        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path) ?? "" }); }
+        // Folders go to Explorer itself: opened the usual way, they'd come back here when this stands in for Explorer.
+        var start = Directory.Exists(path) ? new ProcessStartInfo("explorer.exe") { ArgumentList = { path } }
+            : new ProcessStartInfo(path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path) ?? "" };
+        try { Process.Start(start); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice($"Can't open {Path.GetFileName(path)}: {e.Message}"); }
     }
 

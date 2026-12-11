@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\SplitPersonality.Core\SplitPersonality.Core.csproj" />
     <ProjectReference Include="..\..\src\SplitPersonality\SplitPersonality.csproj" />
+    <ProjectReference Include="..\..\src\SplitPersonality.Opener\SplitPersonality.Opener.csproj" />
   </ItemGroup>
 
 </Project>

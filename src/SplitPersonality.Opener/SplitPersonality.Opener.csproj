@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SplitPersonalityOpen</AssemblyName>
+    <ApplicationIcon>../SplitPersonality/Assets/SplitPersonality.ico</ApplicationIcon>
+    <Product>Split Personality</Product>
+    <!-- Windows runs this every time a folder opens, so it has to start fast: a small native exe. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SplitPersonality.Tests" />
+  </ItemGroup>
+</Project>

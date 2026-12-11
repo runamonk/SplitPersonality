@@ -81,6 +81,15 @@ internal sealed class ThemeCatalog
         Themes = themes;
     }
 
+    // From an import: the old file is kept as a backup beside it, like the editor does.
+    public void Replace(string json)
+    {
+        var themes = Parse(json);
+        if (File.Exists(FilePath)) File.Copy(FilePath, FilePath + $".{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.bak");
+        AtomicFile.WriteAllText(FilePath, json);
+        Themes = themes;
+    }
+
     private void Write(IEnumerable<AppColorTheme> themes) => AtomicFile.WriteAllText(FilePath, Serialize(themes));
 
     internal static string Serialize(IEnumerable<AppColorTheme> themes) =>

@@ -171,7 +171,7 @@ Typing letters in a list jumps to the first matching name.
 Ctrl+, or the gear in the bottom bar. Apply saves without closing.
 
 - **General**: open last time's folders or fixed ones, allow more than one copy, always run as administrator
-  (which stops Windows letting you drag files in from Explorer), update checks.
+  (which stops Windows letting you drag files in from Explorer), open folders instead of File Explorer, update checks.
 - **Panels**: hidden and system files, folders first, icons, exact sizes,
   clearing the filter on folder change, auto-refresh, where tabs go, and buttons for the toolbar and menu windows.
 - **Commands**: your own commands.
@@ -183,6 +183,37 @@ Ctrl+, or the gear in the bottom bar. Apply saves without closing.
   a custom command can use `{folder}`).
 
 Preferences live under `%LOCALAPPDATA%\SplitPersonality`, per computer.
+
+### Moving settings to another PC
+
+**Export…** at the bottom of Settings (or "Export settings…" in Ctrl+P) saves one `.json` file with
+everything in Settings, the toolbar and menu layout and the theme choice. Ticked by default, and optional:
+your commands, the color themes, favorites and fixed start folders. Window placement, open folders and tabs,
+history and the last update check stay on each PC.
+
+**Import…** replaces the settings with the file's. Anything the file left out is kept as it was,
+and the old `themes.json` is backed up beside it. Opening folders instead of File Explorer is never imported:
+it changes Windows, so turn it on per PC.
+
+### Instead of File Explorer
+
+With "Open folders in Split Personality instead of File Explorer" on, folders and drives opened from
+the desktop, Win+E and other programs open in a new tab in the panel in use, and start Split Personality
+if it isn't running. Win+E, This PC and Home show the drives list.
+
+It sets this user's default folder action (under `HKCU\Software\Classes`, no admin rights) to
+`SplitPersonalityOpen.exe`, a small native helper beside the app. It passes real folders to
+Split Personality and everything else (Control Panel, the Recycle Bin, folders that aren't there) back to
+File Explorer, as it does if Split Personality is gone or doesn't answer. Turning it off puts back whatever
+was the default before.
+
+Not covered: "Show in folder" from browsers and other apps, which asks Explorer directly, and the
+open/save dialogs, which are Windows' own. If the app's folder moves, the next start points Windows at the
+new helper. Turn it off before deleting Split Personality, or folders will open through a helper that's gone.
+With "Always run as administrator" on, opening a folder while Split Personality is closed brings up Windows'
+admin prompt, as starting it does. The running copy accepts only folders from the helper.
+Debug builds get a plain .NET build of the helper beside them, so this works from VS Code too. Turning it on
+there points Windows at that build until it's turned on from another copy.
 
 ## Themes
 
@@ -212,7 +243,12 @@ dotnet publish src/SplitPersonality -c Release -r win-x64 --self-contained true 
 ```
 
 Copy the whole output folder anywhere and run `SplitPersonality.exe`. No .NET install needed.
-`publish.cmd` does the same into the local tools folder.
+`publish.cmd` does the same into the local tools folder, plus the folder opener, which is Native AOT and so
+needs the C++ build tools from Visual Studio:
+
+```powershell
+dotnet publish src/SplitPersonality.Opener -c Release -o artifacts/opener
+```
 
 ## Tests
 
@@ -238,6 +274,7 @@ pwsh -File scripts/Generate-AppIcon.ps1
 - `src/SplitPersonality`: Avalonia application and UI.
 - `src/SplitPersonality.Core`: file operations, archives, locations, filters and the update installer.
 - `src/SplitPersonality.Updater`: the small updater that replaces the app's files.
+- `src/SplitPersonality.Opener`: `SplitPersonalityOpen.exe`, which Windows runs to open folders when it stands in for File Explorer.
 - `tests/SplitPersonality.Tests`: core, archive, updater and window tests.
 
 See `THIRD-PARTY-NOTICES.md`.
