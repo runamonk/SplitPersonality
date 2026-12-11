@@ -107,6 +107,9 @@ public static class FolderListing
             try { drives.AddRange(Devices.List()); }
             catch (IOException) { }
         }
+        // The network, and Linux when there is a distro to show.
+        drives.Add(new FileEntry("Network", Location.Network.Path, true, IsDrive: true, Note: "Computers on the network"));
+        if (Network.Distros().Count > 0) drives.Add(new FileEntry("Linux", Location.Linux.Path, true, IsDrive: true, Note: "WSL"));
         return drives;
     }
 

@@ -42,6 +42,10 @@ had last time (or the fixed folders set in Settings), then your home folder.
   Home, same-folder-in-the-other-panel, new folder, terminal and Explorer buttons can be added, and your own commands.
   Right-click the toolbar ("Customize the toolbar…") to add, remove and reorder buttons in their own window.
 - The folder box is editable, and its dropdown (or Alt+Down) lists the last 20 folders.
+- Computer (and the drive dropdown) ends with **Network** and, when WSL has a distro, **Linux**. Network lists
+  servers you're connected to, have mapped or opened before straight away; Windows' network discovery takes
+  around half a minute, and what it finds joins the list when it's done (kept for five minutes). Linux lists
+  the distros, each opening at `\\wsl.localhost\<name>`.
 - Network shares open by path (`\\server\share`). `\\server` on its own lists the server's shared folders
   (hidden ones like `C$` left out, as in Explorer; type them in full), and Up climbs from a share to its server.
   A server or share that wants a login brings up Windows' sign-in box, as in Explorer. Running as administrator,
@@ -51,6 +55,8 @@ had last time (or the fixed folders set in Settings), then your home folder.
 - The star opens favorites: add this folder (Ctrl+D adds or removes it), jump to one, or "Edit favorites…" to reorder,
   add and remove them in their own window, where folders that are gone are marked. It starts with Desktop and Downloads (added once to an older list; remove them and they stay gone);
   "Add separator" puts a line between groups; the arrow on "Add folder…" lists Windows' other folders (Documents, Pictures, OneDrive and so on) to add in one click.
+  "Add folder…" takes a typed path, starting on the active panel's folder: a folder, a share or a server (`\\server`).
+  One that can't be found is warned about, and Add again adds it anyway (a share may need a login first).
 - Windows' own folders go by Explorer's names anywhere a path does: `shell:Downloads`, `shell:Desktop`, `shell:Documents`,
   `shell:Pictures`, `shell:Music`, `shell:Videos`, `shell:Profile`, `shell:OneDrive` and so on, wherever Windows has put them.
   A favorite saved that way follows the folder to another PC.
@@ -78,6 +84,8 @@ had last time (or the fixed folders set in Settings), then your home folder.
   at its bottom, which opens its own window. Items only show when they fit what's picked.
   Any items, your commands included, can share a line of buttons: Ctrl-click up to five there
   and press Group as buttons. Buttons that don't fit what's picked are greyed, so the line keeps its shape.
+  Menu items show their icons (the toolbar's, in the theme's Icons color), and so does the Customize window.
+  The lines of buttons show icons and labels, or just one of them (Settings > Panels).
 - Calculate sizes works out folder sizes and shows them in the Size column until the panel moves on.
   Ctrl+Shift+S, or right-clicking a folder, does the picked folders (just the one under the cursor if that's all);
   right-clicking blank space or the toolbar button does every folder. With only files picked it does them all.
@@ -272,6 +280,8 @@ Themes draw files and folders as line icons in the theme's icon color: outlines 
 programs, shortcuts, archives, images, audio, video, code and text, and a plain page for the rest.
 Untick **Line icons** under Shape for Windows' own icons in that theme. **File icons** colors them; Auto uses
 the theme's Icons color. Brain Pending ignores both.
+Your own commands keep their program's icon, tinted in the Icons color on the toolbar and in menus: the shape stays,
+the colours go (the light parts carry the color on a dark theme, the dark parts on a light one).
 
 ## Updates and releases
 

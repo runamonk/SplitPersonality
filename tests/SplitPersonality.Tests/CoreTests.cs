@@ -51,9 +51,21 @@ public sealed class CoreTests : IDisposable
         Assert.Equal((Location.Folder(@"\\work-nas\docs"), "2024"), up);
         up = up.Location.Up()!.Value;
         Assert.Equal((Location.Folder(@"\\work-nas"), "docs"), up);
-        Assert.Equal(Location.Computer, up.Location.Up()!.Value.Location);
+        Assert.Equal(Location.Network, up.Location.Up()!.Value.Location);
 
         // This machine only shares hidden ones (C$, ADMIN$), which stay out like in Explorer.
+        // Servers sit under Network, Linux distros under Linux, and both under Computer.
+        Assert.Equal((Location.Network, "work-nas"), Location.Folder(@"\\work-nas").Up()!.Value);
+        Assert.Equal((Location.Linux, "Ubuntu"), Location.Folder(@"\\wsl.localhost\Ubuntu").Up()!.Value);
+        Assert.Equal((Location.Computer, "Network"), Location.Network.Up()!.Value);
+        Assert.Equal(Location.Network, Location.Parse("network"));
+        Assert.Equal(Location.Linux, Location.Parse("Linux"));
+        Assert.Equal("work-nas", Network.ServerOf(@"\\work-nas\docs\2024"));
+        Assert.Null(Network.ServerOf(@"\\wsl.localhost\Ubuntu"));
+        Assert.Null(Network.ServerOf(@"\\?\C:\Windows"));
+        Assert.Null(Network.ServerOf(@"C:\Windows"));
+        Assert.Contains(FolderListing.Drives(), d => d.Name == "Network" && Location.Place(d.Path) == Location.Network);
+
         // Turned away for want of a login: those ask for one. Anything else, or off the network, doesn't.
         Assert.True(Network.WantsLogin(@"\\work-nas\docs", new IOException("The user name or password is incorrect.", unchecked((int)0x8007052E))));
         Assert.True(Network.WantsLogin(@"\\work-nas", new UnauthorizedAccessException()));

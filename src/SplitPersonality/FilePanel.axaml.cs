@@ -163,6 +163,10 @@ public partial class FilePanel : UserControl
                 case LocationKind.Search:
                     entries = target.Search!.Snapshot();
                     break;
+                case LocationKind.Network:
+                    var recent = Host?.Settings.RecentFolders ?? [];
+                    entries = await Task.Run(() => target == Location.Linux ? Network.Distros() : Network.Computers(recent), token);
+                    break;
                 default:
                     archive = Host == null ? null : await Host.ReadArchive(target.ArchivePath!);
                     if (archive == null) return false;
@@ -194,6 +198,7 @@ public partial class FilePanel : UserControl
         _loaded = true;
         Location = target;
         _entries = entries;
+        if (target == Location.Network) _ = RefreshWhenFound();
         Archive = archive;
         if (moved && (Host?.Settings.Display ?? new()).ClearFilterOnFolderChange) _filter = null;
         if (moved)
@@ -214,6 +219,15 @@ public partial class FilePanel : UserControl
     }
 
     // Same place, fresh listing, same selection. A search runs again.
+    // Network discovery adds computers when it's done; the list catches up if it's still showing.
+    private async Task RefreshWhenFound()
+    {
+        var discovering = Network.Discover();
+        if (discovering.IsCompleted) return;
+        await discovering;
+        if (Location == Location.Network) await Refresh();
+    }
+
     internal Task Refresh()
     {
         if (Location.Search is { } search)
@@ -315,7 +329,7 @@ public partial class FilePanel : UserControl
             else await Host.OpenDeviceFile(entry);
             return;
         }
-        if (entry.IsFolder) await Navigate(Location.Folder(entry.Path));
+        if (entry.IsFolder) await Navigate(Location.Place(entry.Path) ?? Location.Folder(entry.Path));
         else if (!withWindows && (Host.Settings.Archives ?? new()).OpenAsFolders && ArchiveFormats.IsArchive(entry.Path))
             await Navigate(Location.InArchive(entry.Path));
         else Host.ShellOpen(entry.Path);
@@ -391,7 +405,10 @@ public partial class FilePanel : UserControl
         EmptyText.Text = shown.Count > 0 ? "Nothing here matches the filter."
             : Location.Search is { } search ? search.Done ? search.Error ?? (search.Stopped ? "Stopped before anything turned up." : "Nothing found.")
                 : search.Query.Text is { Length: > 0 } ? $"Searching…  {search.Read:N0} files read" : "Searching…"
-            : Location.Kind == LocationKind.Archive ? "This archive is empty." : "This folder is empty.";
+            : Location.Kind == LocationKind.Archive ? "This archive is empty."
+            : Location == Location.Network ? Network.Discovering ? "Looking for computers on the network…" : "No computers found. Type \\\\server in the folder box."
+            : Location == Location.Linux ? "No Linux distros installed."
+            : "This folder is empty.";
         UpdateStatus();
     }
 
@@ -646,7 +663,7 @@ public partial class FilePanel : UserControl
         var button = new Button { Classes = { "quiet" }, [!HeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppToolSize"),
             [!MinWidthProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppToolSize"), Padding = new Thickness(5), Tag = command };
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-        if (CustomCommands.Icon(command) is { } icon) content.Children.Add(new Image { Source = icon, Width = 16, Height = 16 });
+        if (CommandIcons.View(command) is { } icon) content.Children.Add(icon);
         var text = command.Label is { Length: > 0 } label ? label : content.Children.Count == 0 ? command.Name : null;
         if (text != null)
         {
@@ -733,6 +750,7 @@ public partial class FilePanel : UserControl
             };
             if (Devices.IsDevicePath(drive.Path))
                 menu.Items.Add(FolderItem(header, drive.Path, Location.DeviceRoot?.Path == drive.Path, Location.OnDevice(drive.Path, drive.Name, Location.Computer)));
+            else if (Location.Place(drive.Path) is { } place) menu.Items.Add(FolderItem(header, drive.Path, Location == place, place));
             else menu.Items.Add(FolderItem(header, drive.Path, PathRules.AreEqual(drive.Path, current)));
         }
         menu.Items.Add(new Separator());

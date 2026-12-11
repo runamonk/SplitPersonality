@@ -40,6 +40,31 @@ public partial class FavoritesDialog : Window
         }
     }
 
+    // Typed rather than picked: Windows' folder picker won't take a server, and may not see shares only Explorer
+    // has logged in to. It starts on the active panel's folder. One that can't be found is warned about once;
+    // Add again takes it anyway (a share may need a login first, a drive may be unplugged).
+    internal async Task AddTyped()
+    {
+        if (Owner is not MainWindow main) return;
+        var start = main.Active.Location is { Kind: Core.LocationKind.Folder } here ? here.Path : "";
+        string? warned = null;
+        var text = await main.Prompt("Add a favorite", @"A folder, a network share (\\server\share) or a server (\\server).", start, "Add", Check, owner: this);
+        if (text != null) Add(Clean(text));
+
+        string? Check(string text)
+        {
+            var trimmed = text.Trim();
+            if (trimmed.Length == 0) return "Type a path.";
+            try { Clean(trimmed); }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return "That isn't a path."; }
+            if (Core.Location.Parse(trimmed) is { Kind: not (Core.LocationKind.Computer or Core.LocationKind.Network) } || trimmed == warned) return null;
+            warned = trimmed;
+            return "Can't find that folder from here. Add again to add it anyway.";
+        }
+        static string Clean(string text) =>
+            text.Trim().StartsWith("shell:", StringComparison.OrdinalIgnoreCase) ? text.Trim() : PathRules.Normalize(text);
+    }
+
     // Compared by where they lead, so shell:Downloads and the Downloads folder count as the same.
     internal bool Has(string path) => path != AppSettings.FavoriteSeparator &&
         Paths.Any(p => PathRules.Comparer.Equals(Core.KnownFolders.Resolve(p), Core.KnownFolders.Resolve(path)));
@@ -69,7 +94,8 @@ public partial class FavoritesDialog : Window
             };
         // A shell:Downloads favorite is named for the folder it stands for.
         var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(Core.KnownFolders.Resolve(path)));
-        var missing = !Directory.Exists(Core.KnownFolders.Resolve(path)) && Core.Location.Parse(path) == null;
+        // Network places can't always be checked (no login yet), so they're never marked missing.
+        var missing = !path.StartsWith(@"\\", StringComparison.Ordinal) && !Directory.Exists(Core.KnownFolders.Resolve(path)) && Core.Location.Parse(path) == null;
         var text = new DockPanel();
         var title = new TextBlock { Text = (name.Length > 0 ? name : path) + (missing ? "  (not found)" : ""), FontWeight = Avalonia.Media.FontWeight.SemiBold, Margin = new Avalonia.Thickness(0, 0, 10, 0) };
         DockPanel.SetDock(title, Dock.Left);
@@ -92,11 +118,7 @@ public partial class FavoritesDialog : Window
     private List<int> Picked() =>
         List.Items.OfType<ListBoxItem>().Select((item, i) => (item, i)).Where(x => x.item.IsSelected).Select(x => x.i).ToList();
 
-    private async void Add_Click(object? sender, RoutedEventArgs e)
-    {
-        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Add a favorite folder", AllowMultiple = true });
-        foreach (var path in folders.Select(f => f.TryGetLocalPath()).OfType<string>()) Add(path);
-    }
+    private async void Add_Click(object? sender, RoutedEventArgs e) => await AddTyped();
 
     // After the last picked row, or at the end.
     private void AddSeparator_Click(object? sender, RoutedEventArgs e)

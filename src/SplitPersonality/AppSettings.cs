@@ -118,6 +118,9 @@ internal sealed record PanelState(string? Path = null, SortColumn Sort = SortCol
 // Where a panel's tabs go. Center puts them against the splitter, written up and down.
 internal enum TabPlacement { Top, Bottom, Center }
 
+// How the right-click menu's lines of buttons show each command.
+internal enum ButtonLook { Labels, Icons, Both }
+
 internal enum SortColumn { Name, Size, Type, Modified, Folder }
 
 // Null start folders mean "where it was last time"; a folder that's gone falls back to the user's home folder.
@@ -129,7 +132,7 @@ internal sealed record DisplaySettings(bool ShowHidden = false, bool ShowSystem 
     bool AutoRefresh = true, string[]? Toolbar = null, string[]? Menu = null, TabPlacement Tabs = TabPlacement.Top,
     int ConfirmTabsOver = 10, Density Density = Density.Comfortable,
     // Columns turned off from the header's right-click menu: in folders, and in search results (null: Type).
-    string[]? HiddenColumns = null, string[]? HiddenResultColumns = null);
+    string[]? HiddenColumns = null, string[]? HiddenResultColumns = null, ButtonLook MenuButtons = ButtonLook.Both);
 
 internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecycleBin = true, bool ConfirmCopyMove = false,
     ConflictMode Conflicts = ConflictMode.Ask);

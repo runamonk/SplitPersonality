@@ -1,6 +1,6 @@
 namespace SplitPersonality.Core;
 
-public enum LocationKind { Computer, Folder, Archive, Device, Search }
+public enum LocationKind { Computer, Folder, Archive, Device, Search, Network }
 
 // Where a panel is. Archives read like folders: "C:\Downloads\photos.zip\2024\june" is the june folder inside photos.zip.
 // Inner is the folder inside the archive with / between names, "" at its top.
@@ -13,11 +13,21 @@ public sealed record Location(LocationKind Kind, string Path, string? ArchivePat
 {
     public static readonly Location Computer = new(LocationKind.Computer, "");
 
+    // Computers on the network, and Linux (WSL) distros: lists like Computer, Path says which.
+    public static readonly Location Network = new(LocationKind.Network, "Network");
+    public static readonly Location Linux = new(LocationKind.Network, "Linux");
+
+    // Those two by the name their row in Computer carries; null for anything else.
+    public static Location? Place(string path) =>
+        path.Equals(Network.Path, StringComparison.OrdinalIgnoreCase) ? Network
+        : path.Equals(Linux.Path, StringComparison.OrdinalIgnoreCase) ? Linux : null;
+
     // The text shown in the path box: "fenix 8 Pro\Internal Storage\GARMIN" on a device.
     public string Display => Kind switch
     {
         LocationKind.Computer => "Computer",
         LocationKind.Search => $"Search: {Name} in {Path}",
+        LocationKind.Network => Path,
         LocationKind.Device => Parent?.Kind == LocationKind.Device ? Parent.Display + "\\" + Name : Name ?? Path,
         LocationKind.Archive when Parent != null => Parent.Display.TrimEnd('\\') + "\\" + Name + (Inner.Length > 0 ? "\\" + Inner.Replace('/', '\\') : ""),
         _ => Path
@@ -28,6 +38,7 @@ public sealed record Location(LocationKind Kind, string Path, string? ArchivePat
     {
         var trimmed = (text ?? "").Trim().Trim('"');
         if (trimmed.Length == 0 || trimmed.Equals("Computer", StringComparison.OrdinalIgnoreCase)) return Computer;
+        if (Place(trimmed) is { } place) return place;
         string full;
         try { full = PathRules.Normalize(trimmed); }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
@@ -80,18 +91,22 @@ public sealed record Location(LocationKind Kind, string Path, string? ArchivePat
             case LocationKind.Folder:
                 var parent = System.IO.Path.GetDirectoryName(Path);
                 if (parent != null) return (Folder(parent), System.IO.Path.GetFileName(Path));
-                // A share's parent is its server's list of shares; a drive's or server's is the list of drives.
-                if (Path.StartsWith(@"\\", StringComparison.Ordinal) && !PathRules.IsServer(Path))
+                // A share's parent is its server's list of shares, a server's the network; a Linux distro's is Linux.
+                if (PathRules.IsServer(Path)) return (Network, Path.TrimStart('\\'));
+                if (Path.StartsWith(@"\\", StringComparison.Ordinal))
                 {
                     var share = Path.TrimEnd('\\');
                     var slash = share.LastIndexOf('\\');
-                    return (Folder(share[..slash]), share[(slash + 1)..]);
+                    return SplitPersonality.Core.Network.IsLinux(share) ? (Linux, share[(slash + 1)..]) : (Folder(share[..slash]), share[(slash + 1)..]);
                 }
+                // A drive's parent is the list of drives.
                 return (Computer, Path);
             case LocationKind.Device:
                 return (Parent ?? Computer, Name);
             case LocationKind.Search:
                 return (Folder(Path), null);
+            case LocationKind.Network:
+                return (Computer, Path);
             default:
                 return null;
         }

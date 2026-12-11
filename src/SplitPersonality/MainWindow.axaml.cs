@@ -451,13 +451,16 @@ public partial class MainWindow : Window
     private void ApplyTheme()
     {
         var theme = _themes.Resolve(_settings);
-        var lines = AppThemes.LineIcons;
+        var (lines, dark) = (AppThemes.LineIcons, AppThemes.Dark);
         AppThemes.Apply(theme);
         AppThemes.ApplyTitleBar(this, theme);
         // The rows hold their icons, so a switch between line and Windows icons redraws them.
         if (lines != AppThemes.LineIcons)
             foreach (var panel in new[] { LeftPanel, RightPanel })
                 panel.Rebuild(panel.Current?.Name, panel.SelectedEntries.Select(e => e.Name).ToList(), scroll: false);
+        // So do the toolbars' command buttons, whose tint depends on both.
+        if (lines != AppThemes.LineIcons || dark != AppThemes.Dark)
+            foreach (var panel in new[] { LeftPanel, RightPanel }) panel.BuildToolbar();
     }
 
     private void Dismiss_Click(object? sender, RoutedEventArgs e) => Notice.IsVisible = false;
@@ -740,7 +743,7 @@ public partial class MainWindow : Window
 
     // A one-line question. Check returns an error to show, or null when the text is fine.
     internal async Task<string?> Prompt(string title, string description, string initial, string action, Func<string, string?>? check = null,
-        bool password = false, int selectLength = -1, int selectStart = 0)
+        bool password = false, int selectLength = -1, int selectStart = 0, Window? owner = null)
     {
         var input = new TextBox { Text = initial };
         if (password) input.PasswordChar = '●';
@@ -775,7 +778,7 @@ public partial class MainWindow : Window
             if (selectLength >= 0) { input.SelectionStart = selectStart; input.SelectionEnd = selectStart + selectLength; }
             else input.SelectAll();
         };
-        return await ShowOwnedDialogAsync<string?>(dialog);
+        return await ShowOwnedDialogAsync<string?>(dialog, owner);
     }
 
     internal async Task<bool> Confirm(string title, string description, string action, Window? owner = null)

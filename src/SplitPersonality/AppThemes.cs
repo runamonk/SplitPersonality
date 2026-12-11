@@ -91,9 +91,13 @@ internal static class AppThemes
     // The theme in use draws line icons. The file rows read it as they're made.
     public static bool LineIcons { get; private set; } = true;
 
+    // Whether the theme in use is a dark one; command icons are tinted the other way round on a light one.
+    public static bool Dark { get; private set; } = true;
+
     public static void Apply(AppColorTheme theme)
     {
         LineIcons = theme.LineIconsOrDefault;
+        Dark = theme.Dark;
         if (Application.Current is not { } app) return;
         ApplyCorners(theme.CornerRadius ?? 0);
         var variant = theme.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
