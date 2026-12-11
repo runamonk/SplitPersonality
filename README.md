@@ -262,7 +262,8 @@ Brain Pending ignores the radius, so themes still copy between the two apps.
 
 Themes draw files and folders as line icons in the theme's icon color: outlines for folders, drives,
 programs, shortcuts, archives, images, audio, video, code and text, and a plain page for the rest.
-Untick **Line icons** under Shape for Windows' own icons in that theme. Brain Pending ignores this too.
+Untick **Line icons** under Shape for Windows' own icons in that theme. **File icons** colors them; Auto uses
+the theme's Icons color. Brain Pending ignores both.
 
 ## Updates and releases
 

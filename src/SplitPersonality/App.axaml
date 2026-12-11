@@ -12,6 +12,7 @@
                     <SolidColorBrush x:Key="AppAccentBrush" Color="#526B59" />
                     <SolidColorBrush x:Key="AppAccentTextBrush" Color="White" />
                     <SolidColorBrush x:Key="AppIconBrush" Color="#526B59" />
+                    <SolidColorBrush x:Key="AppFileIconBrush" Color="#526B59" />
                     <SolidColorBrush x:Key="AppSelectionBrush" Color="#C8DCCE" />
                     <SolidColorBrush x:Key="AppLinkBrush" Color="#2457A7" />
                     <SolidColorBrush x:Key="AppNoticeBrush" Color="#FFF0CA" />
@@ -24,6 +25,7 @@
                     <SolidColorBrush x:Key="AppAccentBrush" Color="#60CDFF" />
                     <SolidColorBrush x:Key="AppAccentTextBrush" Color="#202020" />
                     <SolidColorBrush x:Key="AppIconBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="AppFileIconBrush" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="AppSelectionBrush" Color="#383838" />
                     <SolidColorBrush x:Key="AppLinkBrush" Color="#60CDFF" />
                     <SolidColorBrush x:Key="AppNoticeBrush" Color="#383838" />

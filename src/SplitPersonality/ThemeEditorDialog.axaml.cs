@@ -19,9 +19,10 @@ public partial class ThemeEditorDialog : Window
     [
         new("Window", "Surface", "Background", "Window and page background."),
         new("Window", "Text", "Text", "File names, headings and menus."),
-        new("Window", "Icon", "Icons", "Toolbar icons, and file icons when Windows icons are off."),
+        new("Window", "Icon", "Icons", "Toolbar and status bar icons."),
         new("Window", "Line", "Borders and dividers", "Outlines, separators, column lines and control borders."),
         new("Window", "Swatch", "Menu dot", "The dot beside the theme in the themes menu. Auto uses the accent.", true),
+        new("Files", "FileIcon", "File icons", "Line icons for files and folders. Auto uses Icons.", true),
         new("Files", "Link", "Links and archives", "Links, and the lock on files that need a password."),
         new("Controls", "Accent", "Accent", "Main buttons, progress bars and the active panel's marker."),
         new("Controls", "AccentText", "Button text", "Text on accent buttons. Auto uses white, or the background on dark themes.", true),
@@ -91,7 +92,7 @@ public partial class ThemeEditorDialog : Window
     {
         "Surface" => t.Surface, "Text" => t.Text, "Accent" => t.Accent, "Selection" => t.Selection,
         "Icon" => t.Icon, "Line" => t.Line, "Link" => t.Link, "Code" => t.Code, "Tooltip" => t.Tooltip, "Swatch" => t.Swatch,
-        "AccentText" => t.AccentText, "Notice" => t.Notice, "NoticeText" => t.NoticeText, "Error" => t.Error,
+        "AccentText" => t.AccentText, "Notice" => t.Notice, "NoticeText" => t.NoticeText, "Error" => t.Error, "FileIcon" => t.FileIcon,
         _ => null,
     };
 
@@ -102,7 +103,7 @@ public partial class ThemeEditorDialog : Window
         "Selection" => t with { Selection = value! }, "Icon" => t with { Icon = value! }, "Line" => t with { Line = value! },
         "Link" => t with { Link = value! }, "Code" => t with { Code = value }, "Tooltip" => t with { Tooltip = value }, "Swatch" => t with { Swatch = value },
         "AccentText" => t with { AccentText = value }, "Notice" => t with { Notice = value },
-        "NoticeText" => t with { NoticeText = value }, "Error" => t with { Error = value },
+        "NoticeText" => t with { NoticeText = value }, "Error" => t with { Error = value }, "FileIcon" => t with { FileIcon = value },
         _ => t,
     };
 
@@ -111,7 +112,7 @@ public partial class ThemeEditorDialog : Window
         Get(t, key) ?? key switch
         {
             "Code" => t.CodeOrDefault, "Tooltip" => t.TooltipOrDefault, "AccentText" => t.AccentTextOrDefault,
-            "Notice" => t.NoticeOrDefault, "NoticeText" => t.NoticeTextOrDefault, "Error" => t.ErrorOrDefault, _ => t.Accent,
+            "Notice" => t.NoticeOrDefault, "NoticeText" => t.NoticeTextOrDefault, "Error" => t.ErrorOrDefault, "FileIcon" => t.FileIconOrDefault, _ => t.Accent,
         };
 
     private static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";

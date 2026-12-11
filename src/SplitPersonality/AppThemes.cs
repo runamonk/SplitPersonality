@@ -12,14 +12,16 @@ namespace SplitPersonality;
 // Code is kept so theme files copy across from Brain Pending; this app has no code blocks.
 // Tooltip is the tooltip background; without one it is Surface moved a little further toward Text.
 // AccentText, Notice, NoticeText and Error fall back to fixed light or dark colors.
-// LineIcons: files and folders drawn as outlines in the icon color; false shows Windows' own icons. Null is on.
+// LineIcons: files and folders drawn as outlines; false shows Windows' own icons. Null is on.
+// FileIcon is those outlines' color; without one it is Icon.
 internal sealed record AppColorTheme(string Name, bool Dark, string Surface, string Text, string Accent, string Selection, string Icon, string Line, string Link,
     string? Swatch = null, string? Code = null, string? Tooltip = null, string? AccentText = null, string? Notice = null, string? NoticeText = null, string? Error = null,
-    int? CornerRadius = null, bool? LineIcons = null)
+    int? CornerRadius = null, bool? LineIcons = null, string? FileIcon = null)
 {
     // Null and 0 are both square. Brain Pending reads the same file and ignores this one.
     public const int MaxCornerRadius = 20;
     [JsonIgnore] public bool LineIconsOrDefault => LineIcons ?? true;
+    [JsonIgnore] public string FileIconOrDefault => FileIcon ?? Icon;
     [JsonIgnore] public string CodeOrDefault => Code ?? AppThemes.Mix(Surface, Text, 0.08);
     [JsonIgnore] public string TooltipOrDefault => Tooltip ?? AppThemes.Mix(Surface, Text, 0.12);
     [JsonIgnore] public string AccentTextOrDefault => AccentText ?? (Dark ? Surface : "#FFFFFF");
@@ -129,6 +131,7 @@ internal static class AppThemes
         Brush("AppAccentBrush", theme.Accent);
         Brush("AppAccentTextBrush", theme.AccentTextOrDefault);
         Brush("AppIconBrush", theme.Icon);
+        Brush("AppFileIconBrush", theme.FileIconOrDefault);
         Brush("AppLinkBrush", theme.Link);
         Brush("AppCodeBrush", theme.CodeOrDefault);
         Brush("AppTooltipBrush", theme.TooltipOrDefault);
