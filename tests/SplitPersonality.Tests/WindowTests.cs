@@ -549,6 +549,39 @@ public sealed class WindowTests : IDisposable
         Assert.Equal(1, left.TabCount);
     }
 
+    [AvaloniaFact]
+    public async Task TabsThatDontFitScrollWithArrowsNotABar()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        for (var i = 0; i < 2; i++) await left.NewTab();
+        Dispatcher.UIThread.RunJobs();
+        var strip = left.FindControl<Border>("TabsTop")!;
+        var viewer = strip.GetVisualDescendants().OfType<ScrollViewer>().Single();
+        Assert.Equal(Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden, viewer.HorizontalScrollBarVisibility);
+        Button Arrow(string text) => strip.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == text);
+        // Three tabs fit: no arrows.
+        await Settle(() => viewer.Viewport.Width > 0);
+        Assert.False(Arrow("›").IsVisible);
+
+        for (var i = 0; i < 25; i++) await left.NewTab();
+        await left.SwitchTab(0);
+        Dispatcher.UIThread.RunJobs();
+        viewer = strip.GetVisualDescendants().OfType<ScrollViewer>().Single();
+        await Settle(() => Arrow("›").IsVisible && viewer.Extent.Width > viewer.Viewport.Width);
+        Assert.False(Arrow("‹").IsEnabled);
+        Assert.True(Arrow("›").IsEnabled);
+        Arrow("›").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => viewer.Offset.X > 0 && Arrow("‹").IsEnabled);
+
+        // Switching to the last tab scrolls it into sight.
+        await left.SwitchTab(left.TabCount - 1);
+        Dispatcher.UIThread.RunJobs();
+        viewer = strip.GetVisualDescendants().OfType<ScrollViewer>().Single();
+        await Settle(() => TabFaces(left)[^1].Bounds is { Width: > 0 } last
+            && last.Left >= viewer.Offset.X && last.Right <= viewer.Offset.X + viewer.Viewport.Width + 1);
+    }
+
     // The strip's tabs, left to right.
     private static List<Border> TabFaces(FilePanel panel) =>
         panel.FindControl<Border>("TabsTop")!.GetVisualDescendants().OfType<StackPanel>().FirstOrDefault()
