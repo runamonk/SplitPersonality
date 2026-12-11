@@ -36,7 +36,7 @@
     <!-- Every tab gets the same height, so switching doesn't resize the window. -->
     <TabControl x:Name="Tabs" Padding="0,12,0,0">
       <TabItem Header="General">
-        <StackPanel Spacing="14" MinHeight="470">
+        <StackPanel Spacing="14" MinHeight="540">
           <TextBlock Classes="heading" Text="WHEN IT STARTS" />
           <RadioButton x:Name="RememberFolders" GroupName="Startup" Content="Open the folders from last time" />
           <RadioButton x:Name="FixedFolders" GroupName="Startup" Content="Always open these folders" />
@@ -54,6 +54,8 @@
           <TextBlock Classes="hint" Text="Otherwise starting it again brings the open window forward." />
           <CheckBox x:Name="RunAsAdministrator" Content="Always run as administrator" Margin="0,6,0,0" />
           <TextBlock Classes="hint" TextWrapping="Wrap" Text="Asks Windows for admin rights each time it starts, from the next start. Windows then blocks dragging files in from Explorer. Without this, a copy or move that needs admin rights asks for them on its own." />
+          <CheckBox x:Name="ReplaceExplorer" Content="Open folders in Split Personality instead of File Explorer" Margin="0,6,0,0" />
+          <TextBlock x:Name="ReplaceExplorerHint" Classes="hint" TextWrapping="Wrap" Text="Folders and drives opened from the desktop, Win+E and other programs open in a new tab. Control Panel, the Recycle Bin and the like still open in File Explorer, and so does &quot;Show in folder&quot; from other apps. Turn this off before deleting Split Personality." />
 
           <TextBlock Classes="heading" Text="UPDATES" Margin="0,10,0,0" />
           <CheckBox x:Name="CheckOnStartup" Content="Check for updates when Split Personality starts" />
@@ -66,7 +68,7 @@
       </TabItem>
 
       <TabItem Header="Panels">
-        <StackPanel Spacing="14" MinHeight="470">
+        <StackPanel Spacing="14" MinHeight="540">
           <TextBlock Classes="heading" Text="WHAT SHOWS" />
           <CheckBox x:Name="ShowHidden" Content="Show hidden files and folders" />
           <CheckBox x:Name="ShowSystem" Content="Show protected Windows files too" />
@@ -103,7 +105,7 @@
       </TabItem>
 
       <TabItem Header="Commands">
-        <Grid ColumnDefinitions="190,*" ColumnSpacing="18" MinHeight="470">
+        <Grid ColumnDefinitions="190,*" ColumnSpacing="18" MinHeight="540">
           <DockPanel>
             <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
               <Button Content="New" Click="CommandNew_Click" />
@@ -135,7 +137,7 @@
       </TabItem>
 
       <TabItem Header="Copying">
-        <StackPanel Spacing="14" MinHeight="470">
+        <StackPanel Spacing="14" MinHeight="540">
           <TextBlock Classes="heading" Text="COPY AND MOVE" />
           <CheckBox x:Name="ConfirmCopyMove" Content="Ask where to before copying or moving (F5 and F6)" />
           <TextBlock Classes="hint" Text="Shows the other panel's folder, so it can be changed first. Dragging and pasting never ask." />
@@ -158,7 +160,7 @@
       </TabItem>
 
       <TabItem Header="Archives">
-        <StackPanel Spacing="14" MinHeight="470">
+        <StackPanel Spacing="14" MinHeight="540">
           <TextBlock Classes="heading" Text="OPENING" />
           <CheckBox x:Name="OpenAsFolders" Content="Open archives in the panel, like folders" />
           <TextBlock Classes="hint" Text="Zip, 7z, rar, tar, tar.gz, tar.bz2 and tar.xz. Otherwise Enter opens them with their Windows app; Shift+Enter always does." />
@@ -191,7 +193,7 @@
       </TabItem>
 
       <TabItem Header="Quick open">
-        <StackPanel Spacing="14" MinHeight="470">
+        <StackPanel Spacing="14" MinHeight="540">
           <TextBlock Text="Ctrl+Shift+O finds a folder by name: favorites, recent folders and drives, and every folder on the computer through Everything."
                      TextWrapping="Wrap" Opacity="0.65" />
           <CheckBox x:Name="UseEverything" Content="Search the whole computer with Everything" />
@@ -208,7 +210,7 @@
       </TabItem>
 
       <TabItem Header="Programs">
-        <StackPanel Spacing="14" MinHeight="470">
+        <StackPanel Spacing="14" MinHeight="540">
           <TextBlock Classes="heading" Text="EDIT (F4)" />
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <TextBox x:Name="Editor" PlaceholderText="notepad.exe" AutomationProperties.Name="Editor" />
@@ -225,10 +227,16 @@
     </TabControl>
 
     <TextBlock x:Name="ErrorText" Foreground="{DynamicResource AppErrorBrush}" TextWrapping="Wrap" IsVisible="False" />
+    <DockPanel>
+    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="8">
+      <Button x:Name="ExportButton" Classes="action quiet" Content="Export…" Click="Export_Click" ToolTip.Tip="Save these settings to a file, to set up another PC the same way" />
+      <Button x:Name="ImportButton" Classes="action quiet" Content="Import…" Click="Import_Click" ToolTip.Tip="Replace these settings with ones from an exported file" />
+    </StackPanel>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
       <Button Classes="action quiet" Content="Cancel" Click="Cancel_Click" />
       <Button Classes="action" Content="Apply" Click="Apply_Click" ToolTip.Tip="Save the changes and keep this open" />
       <Button Classes="action primary" Content="Save" Click="Save_Click" />
     </StackPanel>
+    </DockPanel>
   </StackPanel>
 </Window>

@@ -152,7 +152,13 @@ public static partial class Archives
                 var crc = new ICSharpCode.SharpZipLib.Checksum.Crc32();
                 var buffer = new byte[81920];
                 int read;
-                while ((read = stream.Read(buffer)) > 0) crc.Update(new ArraySegment<byte>(buffer, 0, read));
+                // What a wrong password that got past the check decrypts to is noise, and the inflater can trip
+                // over noise with errors of its own before the checksum gets a say.
+                try { while ((read = stream.Read(buffer)) > 0) crc.Update(new ArraySegment<byte>(buffer, 0, read)); }
+                catch (Exception e) when (!string.IsNullOrEmpty(password) && e is IndexOutOfRangeException or ArgumentOutOfRangeException or InvalidDataException)
+                {
+                    throw new ArchivePasswordException(true, $"That password doesn't open {Path.GetFileName(path)}, or the archive is damaged.");
+                }
                 if (entry.AESKeySize == 0 && crc.Value != entry.Crc)
                     throw new ArchivePasswordException(!string.IsNullOrEmpty(password), $"That password doesn't open {Path.GetFileName(path)}, or the archive is damaged.");
             }

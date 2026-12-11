@@ -1,0 +1,84 @@
+using SplitPersonality.Core;
+
+namespace SplitPersonality.Tests;
+
+public class SettingsTransferTests
+{
+    private static readonly CustomCommand Bash = new("abc", "Bash", "bash.exe");
+    private static readonly string Themes = ThemeCatalog.Serialize(AppThemes.All);
+
+    private static AppSettings There() => new(ColorTheme: "Nord", WindowX: 10, WindowWidth: 900, WindowMaximized: true,
+        Left: new PanelState(@"C:\There"), RightActive: true, LeftShare: 0.3, RecentFolders: [@"C:\There"],
+        Updates: new UpdateSettings(CheckOnStartup: false, EveryDays: 7, LastCheckUtc: new DateTime(2026, 1, 1)),
+        Startup: new StartupSettings(false, @"D:\Work", @"E:\Music"),
+        Display: new DisplaySettings(ShowHidden: true, Toolbar: ["Back", "Command:abc"]),
+        Operations: new OperationSettings(ConfirmDelete: false),
+        Favorites: [@"D:\Work"], Commands: [Bash]);
+
+    private static AppSettings Here() => new(ColorTheme: "Light", WindowX: 500, WindowWidth: 1200,
+        Left: new PanelState(@"C:\Here"), LeftShare: 0.6, RecentFolders: [@"C:\Here"],
+        Updates: new UpdateSettings(LastCheckUtc: new DateTime(2026, 6, 1)),
+        Startup: new StartupSettings(true, @"C:\Mine", null),
+        Favorites: [@"C:\Mine"], Commands: [new CustomCommand("xyz", "Mine", "cmd.exe")]);
+
+    [Fact]
+    public void EverythingComesAcrossButThisPCsState()
+    {
+        var json = SettingsTransfer.Export(There(), new SettingsParts(), Themes);
+        Assert.DoesNotContain("RecentFolders", json);
+        Assert.DoesNotContain("LastCheckUtc", json);
+        Assert.DoesNotContain(@"C:\\There", json);
+
+        var (settings, themes, _) = SettingsTransfer.Import(json, Here());
+        Assert.Equal("Nord", settings.ColorTheme);
+        Assert.True(settings.Display!.ShowHidden);
+        Assert.Equal(["Back", "Command:abc"], settings.Display.Toolbar!);
+        Assert.False(settings.Operations!.ConfirmDelete);
+        Assert.Equal(7, settings.Updates!.EveryDays);
+        Assert.Equal(new StartupSettings(false, @"D:\Work", @"E:\Music"), settings.Startup);
+        Assert.Equal([@"D:\Work"], settings.Favorites!);
+        Assert.Equal("Bash", Assert.Single(settings.Commands!).Name);
+        Assert.NotNull(themes);
+
+        // This PC's window, panels, history and update check stay.
+        Assert.Equal(500, settings.WindowX);
+        Assert.Equal(1200, settings.WindowWidth);
+        Assert.False(settings.WindowMaximized);
+        Assert.Equal(@"C:\Here", settings.Left!.Path);
+        Assert.False(settings.RightActive);
+        Assert.Equal(0.6, settings.LeftShare);
+        Assert.Equal([@"C:\Here"], settings.RecentFolders!);
+        Assert.Equal(new DateTime(2026, 6, 1), settings.Updates.LastCheckUtc);
+    }
+
+    [Fact]
+    public void PartsLeftOutKeepWhatThisPCHas()
+    {
+        var json = SettingsTransfer.Export(There(), new SettingsParts(Commands: false, Themes: false, Favorites: false, StartupFolders: false), Themes);
+        Assert.DoesNotContain("bash.exe", json);
+        Assert.DoesNotContain(@"D:\\Work", json);
+
+        var (settings, themes, _) = SettingsTransfer.Import(json, Here());
+        Assert.Null(themes);
+        Assert.Equal("Mine", Assert.Single(settings.Commands!).Name);
+        Assert.Equal([@"C:\Mine"], settings.Favorites!);
+        // The choice between remembered and fixed folders still comes across; the folders don't.
+        Assert.Equal(new StartupSettings(false, @"C:\Mine", null), settings.Startup);
+        Assert.True(settings.Display!.ShowHidden);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("{}")]
+    [InlineData("""{ "App": "SomethingElse", "Version": 1, "Parts": {}, "Settings": {} }""")]
+    [InlineData("""{ "App": "SplitPersonality", "Version": 1, "Parts": { "Themes": true }, "Settings": {}, "Themes": [] }""")]
+    public void OtherFilesAreRefused(string json) =>
+        Assert.Throws<InvalidDataException>(() => SettingsTransfer.Import(json, Here()));
+
+    [Fact]
+    public void AFileFromANewerVersionIsRefused()
+    {
+        var json = SettingsTransfer.Export(There(), new SettingsParts(), Themes).Replace("\"Version\": 1", "\"Version\": 2");
+        Assert.Contains("newer version", Assert.Throws<InvalidDataException>(() => SettingsTransfer.Import(json, Here())).Message);
+    }
+}

@@ -3,7 +3,9 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using System;
+using System.Collections.Concurrent;
 using System.IO.Pipes;
+using System.Text;
 using System.Runtime.InteropServices;
 
 namespace SplitPersonality;
@@ -51,21 +53,77 @@ class Program
         catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException) { return false; }
     }
 
+    // Folders sent by SplitPersonalityOpen.exe, waiting for the window to open them.
+    internal static readonly ConcurrentQueue<string> FoldersToOpen = new();
+
     // Every copy listens, so turning the setting off works without closing extra copies first.
+    // A copy starting up sends nothing; SplitPersonalityOpen.exe sends a folder to open in a new tab.
     private static void ListenForCopies() => new Thread(() =>
     {
         while (true)
         {
             try
             {
-                using var pipe = new NamedPipeServerStream(InstanceName, PipeDirection.In,
-                    NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly);
+                using var pipe = OperatingSystem.IsWindows() && Elevation.IsAdministrator ? ElevatedPipe(InstanceName)
+                    : new NamedPipeServerStream(InstanceName, PipeDirection.In,
+                        NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly);
                 pipe.WaitForConnection();
-                Dispatcher.UIThread.Post(ShowMainWindow);
+                using var reader = new StreamReader(pipe, Encoding.UTF8);
+                var folder = ReadMessage(reader);
+                if (folder.Length > 0) FoldersToOpen.Enqueue(folder);
+                // Not before Avalonia is up: touching the dispatcher from here would make this thread the UI
+                // thread, and startup would then fail. The window opens what's queued once it's open.
+                if (Application.Current != null) Dispatcher.UIThread.Post(ShowMainWindow);
             }
             catch (IOException) { return; }
         }
     }) { IsBackground = true }.Start();
+
+    // Run as administrator, the pipe would be out of reach of everything that isn't, the folder opener included.
+    // This one is still this user's alone, but open to their ordinary programs; what comes in is only ever
+    // used as a folder to show (see MainWindow.OpenSentFolders).
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static NamedPipeServerStream ElevatedPipe(string name)
+    {
+        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value;
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptor($"D:(A;;GA;;;{user})S:(ML;;NW;;;ME)", 1, out var descriptor, IntPtr.Zero))
+            throw new IOException("Couldn't make the pipe's security: " + Marshal.GetLastPInvokeError());
+        try
+        {
+            var attributes = new SecurityAttributes { Length = Marshal.SizeOf<SecurityAttributes>(), Descriptor = descriptor };
+            var handle = CreateNamedPipe($@"\\.\pipe\{name}", PipeAccessInbound, 0, PipeUnlimitedInstances, 0, 4096, 0, ref attributes);
+            if (handle.IsInvalid) throw new IOException("Couldn't open the pipe: " + Marshal.GetLastPInvokeError());
+            return new NamedPipeServerStream(PipeDirection.In, isAsync: false, isConnected: false, handle);
+        }
+        finally { LocalFree(descriptor); }
+    }
+
+    private const int PipeAccessInbound = 1, PipeUnlimitedInstances = 255;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SecurityAttributes
+    {
+        public int Length;
+        public IntPtr Descriptor;
+        public int InheritHandle;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateNamedPipeW")]
+    private static extern Microsoft.Win32.SafeHandles.SafePipeHandle CreateNamedPipe(string name, int openMode, int pipeMode,
+        int maxInstances, int outBuffer, int inBuffer, int timeout, ref SecurityAttributes attributes);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "ConvertStringSecurityDescriptorToSecurityDescriptorW")]
+    private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(string sddl, int revision, out IntPtr descriptor, IntPtr size);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr LocalFree(IntPtr memory);
+
+    // A sender that never finishes doesn't hold up the next one for long.
+    private static string ReadMessage(StreamReader reader)
+    {
+        var read = reader.ReadToEndAsync();
+        return read.Wait(TimeSpan.FromSeconds(2)) ? read.Result.Trim() : "";
+    }
 
     private static void ShowMainWindow()
     {
@@ -79,6 +137,7 @@ class Program
                 window.WindowState = WindowState.Normal;
         }
         window.Activate();
+        if (window is MainWindow main) main.OpenSentFolders();
     }
 
     private const int SwRestore = 9;

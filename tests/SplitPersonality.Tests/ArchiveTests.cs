@@ -98,8 +98,9 @@ public sealed class ArchiveTests : IDisposable
         var index = Archives.Read(archive);
         var none = Assert.Throws<ArchivePasswordException>(() => Archives.CheckPassword(archive, null, index.Items));
         Assert.False(none.WrongPassword);
-        // ZipCrypto lets about 1 in 256 wrong passwords past its own check, so try plenty.
-        for (var i = 0; i < 600; i++)
+        // ZipCrypto lets about 1 in 256 wrong passwords past its own check, and some of those then trip
+        // the inflater instead of the checksum, so try plenty: enough that both happen on most runs.
+        for (var i = 0; i < 5000; i++)
         {
             var wrong = Assert.Throws<ArchivePasswordException>(() => Archives.CheckPassword(archive, "wrong" + i, index.Items));
             Assert.True(wrong.WrongPassword);

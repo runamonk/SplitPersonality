@@ -38,6 +38,13 @@ jobs:
           dotnet publish src/SplitPersonality.Updater -c Release -p:Version=${{ env.VERSION }} -o artifacts/updater
           Copy-Item artifacts/updater/SplitPersonalityUpdater.exe artifacts/SplitPersonality/
 
+      - name: Publish folder opener
+        shell: pwsh
+        # Native AOT, so Windows can start it quickly each time a folder opens.
+        run: |
+          dotnet publish src/SplitPersonality.Opener -c Release -p:Version=${{ env.VERSION }} -o artifacts/opener
+          Copy-Item artifacts/opener/SplitPersonalityOpen.exe artifacts/SplitPersonality/
+
       - name: Zip
         shell: pwsh
         run: Compress-Archive artifacts/SplitPersonality/* SplitPersonality-${{ env.VERSION }}-win-x64.zip
