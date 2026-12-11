@@ -49,6 +49,7 @@ had last time (or the fixed folders set in Settings), then your home folder.
   `shell:Pictures`, `shell:Music`, `shell:Videos`, `shell:Profile`, `shell:OneDrive` and so on, wherever Windows has put them.
   A favorite saved that way follows the folder to another PC.
 - Columns for name, size, type and modified. Click a header to sort. Names sort naturally (`report 2` before `report 10`).
+- Right-click a header to turn columns on or off. Folders and search results each keep their own choice; results start without Type. Drag Name's edge to make it wider than the panel and the other columns move over.
 - Press `*` in a panel and type to filter it; the filter and its match count show in the panel's status bar.
   Arrow keys still move through what's left, Backspace takes back a letter and Esc clears it.
   Wildcards work once the filter has started (`*` then `*.jpg` shows only jpgs), spaces separate terms, and `!` hides matches.

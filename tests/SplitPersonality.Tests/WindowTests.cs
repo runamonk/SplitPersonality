@@ -1342,6 +1342,59 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task ColumnsAreChosenFromTheHeadersMenu()
+    {
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));
+        var panel = Panel(window, "LeftPanel");
+        List<string> Shown() => panel.List.Columns.Where(c => c.IsVisible).OrderBy(c => c.DisplayIndex).Select(c => c.SortMemberPath ?? c.Tag as string ?? "").ToList();
+        List<(string, bool)> Menu() => panel.ColumnsMenu().Items.OfType<MenuItem>().Select(i => ((string)i.Header!, i.IsChecked)).ToList();
+        void Click(string key) => panel.ColumnsMenu().Items.OfType<MenuItem>().Single(i => (string)i.Header! == key)
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+
+        Assert.Equal(["Name", "Size", "Type", "Modified"], Shown());
+        Assert.Equal([("Size", true), ("Type", true), ("Modified", true)], Menu());
+        Click("Size");
+        Assert.Equal(["Name", "Type", "Modified"], Shown());
+        Assert.Equal(["Size"], window.Settings.Display!.HiddenColumns!);
+
+        // Results have their own set, and start without Type.
+        panel = await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "*.txt");
+        Assert.Equal(["Name", "Folder", "Size", "Modified"], Shown());
+        Assert.Equal([("Folder", true), ("Size", true), ("Type", false), ("Modified", true)], Menu());
+        Click("Type");
+        Click("Folder");
+        Assert.Equal(["Name", "Size", "Type", "Modified"], Shown());
+
+        // Back in the folder, its own choice still holds.
+        await panel.SwitchTab(0);
+        Assert.Equal(["Name", "Type", "Modified"], Shown());
+    }
+
+    [AvaloniaFact]
+    public async Task InResultsNameComesBeforeFolder()
+    {
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));
+        var list = (await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "*.txt")).List;
+        var name = list.Columns.First(c => c.SortMemberPath == "Name");
+        var folder = list.Columns.First(c => c.SortMemberPath == "Folder");
+        var others = list.Columns.Where(c => c.IsVisible && c != name).Select(c => c.ActualWidth).ToList();
+        var start = name.ActualWidth;
+        Assert.True(name.ActualWidth > folder.ActualWidth);
+
+        // Dragging Name wider pushes the rest over; none of them shrink.
+        var header = list.GetVisualDescendants().OfType<DataGridColumnHeader>().First(h => Equals(h.Content, name.Header));
+        var edge = header.TranslatePoint(new Point(header.Bounds.Width - 1, header.Bounds.Height / 2), window)!.Value;
+        window.MouseMove(edge);
+        window.MouseDown(edge, MouseButton.Left);
+        for (var x = 1; x <= 20; x++) window.MouseMove(edge + new Point(10 * x, 0));
+        window.MouseUp(edge + new Point(200, 0), MouseButton.Left);
+        await Settle(() => true);
+        Assert.False(name.Width.IsStar);
+        Assert.Equal(start + 200, name.ActualWidth, 1);
+        Assert.Equal(others, list.Columns.Where(c => c.IsVisible && c != name).Select(c => c.ActualWidth));
+    }
+
+    [AvaloniaFact]
     public async Task ResultsSortByClickingAHeaderAndGoToCommands()
     {
         var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));
@@ -1360,8 +1413,8 @@ public sealed class WindowTests : IDisposable
         Assert.Equal(before.AsEnumerable().Reverse(), Names(panel));
         ClickHeader("Name");
         Assert.Equal(before, Names(panel));
-        // The rows only have labels for these, so the grid wouldn't sort them unless told it may.
-        foreach (var (label, sort) in new[] { ("Size", SortColumn.Size), ("Modified", SortColumn.Modified), ("Type", SortColumn.Type), ("Folder", SortColumn.Folder) })
+        // The rows only have labels for these, so the grid wouldn't sort them unless told it may. (Type is off in results.)
+        foreach (var (label, sort) in new[] { ("Size", SortColumn.Size), ("Modified", SortColumn.Modified), ("Folder", SortColumn.Folder) })
         {
             ClickHeader(label);
             Assert.Equal(sort, panel.Sort);
