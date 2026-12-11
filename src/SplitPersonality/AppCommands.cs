@@ -58,8 +58,8 @@ public partial class MainWindow
             { Shortcut = "\\", InMenu = s => new MenuShow("Root of the drive", s.Panel.Root() != null) },
         new("Home", "Home folder", "M 3,10 L 10,3 L 17,10 M 5,8.5 L 5,17 L 15,17 L 15,8.5 M 8.5,17 L 8.5,12 L 11.5,12 L 11.5,17",
             (h, p) => p.Navigate(Location.Folder(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)))),
-        new("Drives", "Drives", "M 2,11 L 18,11 L 18,16 L 2,16 Z M 2,11 L 5,4 L 15,4 L 18,11 M 14,13.5 L 15.5,13.5", (h, p) => p.Navigate(Location.Computer))
-            { Tip = "Drives" },
+        new("Drives", "Locations", "M 2,11 L 18,11 L 18,16 L 2,16 Z M 2,11 L 5,4 L 15,4 L 18,11 M 14,13.5 L 15.5,13.5", (h, p) => p.Navigate(Location.Computer))
+            { Tip = "Drives and favorites" },
         new("Favorites", "Go to a favorite…", "M 10,2 L 12.4,7.2 L 18,7.8 L 13.8,11.6 L 15,17.2 L 10,14.4 L 5,17.2 L 6.2,11.6 L 2,7.8 L 7.6,7.2 Z",
             (h, p) => h.QuickOpen()) { Tip = "Favorites (Ctrl+D adds this folder)" },
         new("QuickOpen", "Quick open a folder…", "M 8.5,3 A 5.5,5.5 0 1 1 8.5,14 A 5.5,5.5 0 1 1 8.5,3 Z M 12.5,12.5 L 17,17", (h, p) => h.QuickOpen())

@@ -37,12 +37,12 @@ had last time (or the fixed folders set in Settings), then your home folder.
   Click a tab to pick it, drag it along the strip to move it, middle-click or Ctrl+W to close it, Ctrl+Tab to move
   between them. Files dropped on a tab go into its folder, the same as dropping them on its list. They go above the list,
   below it, or between the panels on one shared bar, written up and down (Settings > Panels). Tabs are remembered, and swap with their panel.
-- A toolbar on each panel: back, forward, up, root of the drive (`\`), a drive dropdown, the folder box, favorites, refresh,
+- A toolbar on each panel: back, forward, up, root of the drive (`\`), locations, the folder box, refresh,
   swap panels and new tab.
   Home, same-folder-in-the-other-panel, new folder, terminal and Explorer buttons can be added, and your own commands.
   Right-click the toolbar ("Customize the toolbar…") to add, remove and reorder buttons in their own window.
 - The folder box is editable, and its dropdown (or Alt+Down) lists the last 20 folders.
-- Computer (and the drive dropdown) ends with **Network** and, when WSL has a distro, **Linux**. Network lists
+- Computer (and the drives in the star menu) ends with **Network** and, when WSL has a distro, **Linux**. Network lists
   servers you're connected to, have mapped or opened before straight away; Windows' network discovery takes
   around half a minute, and what it finds joins the list when it's done (kept for five minutes). Linux lists
   the distros, each opening at `\\wsl.localhost\<name>`.
@@ -52,7 +52,9 @@ had last time (or the fixed folders set in Settings), then your home folder.
   logins made in your normal session (Explorer's) don't count, so SP asks once for its own.
   Running as administrator, Windows hides drives mapped in your normal session; Computer lists them anyway,
   opening by their share.
-- The star opens favorites: add this folder (Ctrl+D adds or removes it), jump to one, or "Edit favorites…" to reorder,
+- The folder box shows a long path trimmed in the middle (`C:\Users\…\reports\2026`), so the drive and the end both show;
+  click in it for the whole path.
+- Locations opens one list: the drives (and Network, Linux and phones) on top, then your favorites: add this folder (Ctrl+D adds or removes it), jump to one, or "Edit favorites…" to reorder,
   add and remove them in their own window, where folders that are gone are marked. It starts with Desktop and Downloads (added once to an older list; remove them and they stay gone);
   "Add separator" puts a line between groups; the arrow on "Add folder…" lists Windows' other folders (Documents, Pictures, OneDrive and so on) to add in one click.
   "Add folder…" takes a typed path, starting on the active panel's folder: a folder, a share or a server (`\\server`).

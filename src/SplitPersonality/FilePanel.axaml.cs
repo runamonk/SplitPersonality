@@ -63,6 +63,8 @@ public partial class FilePanel : UserControl
         _forward = _tab.Forward;
         InitializeComponent();
         BuildToolbar();
+        ShowPathLabel(true);
+        PathBox.GotFocus += (_, _) => ShowPathLabel(false);
         Toolbar.ContextRequested += Toolbar_ContextRequested;
         _refreshSoon.Tick += async (_, _) => { _refreshSoon.Stop(); await Refresh(); };
         AddHandler(GotFocusEvent, (_, _) => Host?.SetActive(this), RoutingStrategies.Bubble, handledEventsToo: true);
@@ -207,6 +209,7 @@ public partial class FilePanel : UserControl
             _measured.Clear();
         }
         PathBox.Text = target.Display;
+        PathLabel.Text = target.Display;
         Watch();
         Follow(target.Search);
         Rebuild(select, keepSelected);
@@ -608,7 +611,7 @@ public partial class FilePanel : UserControl
     // Rebuilt from settings, so the buttons can be chosen and put in any order around the folder box.
     internal void BuildToolbar()
     {
-        foreach (var child in Toolbar.Children.Where(c => c != PathBox).ToList()) Toolbar.Children.Remove(child);
+        foreach (var child in Toolbar.Children.Where(c => c != PathBox && c != PathLabel).ToList()) Toolbar.Children.Remove(child);
         Toolbar.ColumnDefinitions.Clear();
         _backButton = _forwardButton = _upButton = _rootButton = null;
         _favoriteIcon = null;
@@ -620,6 +623,7 @@ public partial class FilePanel : UserControl
             Toolbar.ColumnDefinitions.Add(new ColumnDefinition(key == ToolbarItems.Path ? GridLength.Star : GridLength.Auto));
             Control control = key == ToolbarItems.Path ? PathBox : MainWindow.FindCommand(key) is { } builtIn ? ToolButton(builtIn) : CommandButton(CustomCommands.Find(key, commands)!);
             Grid.SetColumn(control, column);
+            if (control == PathBox) Grid.SetColumn(PathLabel, column);
             if (control != PathBox) Toolbar.Children.Add(control);
         }
         UpdateNavigationButtons();
@@ -683,7 +687,7 @@ public partial class FilePanel : UserControl
         switch (item.Key)
         {
             case "Drives": await ShowDrives(button); break;
-            case "Favorites": ShowFavorites(button); break;
+            case "Favorites": await ShowFavorites(button); break;
             default:
                 Host!.SetActive(this);
                 await item.Run(Host, this);
@@ -732,12 +736,21 @@ public partial class FilePanel : UserControl
         return item;
     }
 
-    // Read fresh each time, so a drive plugged in a moment ago is there.
+    // Read fresh each time, so a drive plugged in a moment ago is there. The same list as the star's.
     private async Task ShowDrives(Control anchor)
     {
         var drives = await Task.Run(FolderListing.Drives);
+        if (FavoritesMenu(drives) is { } menu)
+        {
+            menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+            menu.ShowAt(anchor);
+        }
+    }
+
+    // Each drive with its note, the one open now marked; Network, Linux and devices open as their own places.
+    private void AddDrives(MenuFlyout menu, List<FileEntry> drives)
+    {
         var current = Path.GetPathRoot(Location.DiskFolder ?? "") ?? "";
-        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
         foreach (var drive in drives)
         {
             var header = new StackPanel
@@ -753,30 +766,31 @@ public partial class FilePanel : UserControl
             else if (Location.Place(drive.Path) is { } place) menu.Items.Add(FolderItem(header, drive.Path, Location == place, place));
             else menu.Items.Add(FolderItem(header, drive.Path, PathRules.AreEqual(drive.Path, current)));
         }
-        menu.Items.Add(new Separator());
-        var all = new MenuItem { Header = "All drives" };
-        all.Click += async (_, _) =>
-        {
-            if (await Navigate(Location.Computer)) FocusList();
-        };
-        menu.Items.Add(all);
-        menu.ShowAt(anchor);
     }
 
-    private void ShowFavorites(Control anchor) => FavoritesMenu()?.ShowAt(anchor);
+    // The drives are read fresh each time, off the UI thread: a mapped drive that's gone can take a while to say so.
+    private async Task ShowFavorites(Control anchor)
+    {
+        var drives = await Task.Run(FolderListing.Drives);
+        FavoritesMenu(drives)?.ShowAt(anchor);
+    }
 
-    internal MenuFlyout? FavoritesMenu()
+    // One list for anywhere: the drives when given (with All drives), then the favorites, then adding and editing them.
+    internal MenuFlyout? FavoritesMenu(List<FileEntry>? drives = null)
     {
         if (Host is not { } host) return null;
         // Folders on devices can't be found again by path next time, so they can't be favorites.
         var here = Location.Kind is not (LocationKind.Computer or LocationKind.Device or LocationKind.Search);
         var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
-        // Only adding: one already a favorite is taken out in Edit favorites (or with Ctrl+D).
-        if (!here || !host.Settings.IsFavorite(Location.Path))
+        if (drives is { Count: > 0 })
         {
-            var add = new MenuItem { Header = "Add this folder to favorites", InputGesture = new KeyGesture(Key.D, KeyModifiers.Control), IsEnabled = here };
-            add.Click += (_, _) => host.ToggleFavorite(this);
-            menu.Items.Add(add);
+            AddDrives(menu, drives);
+            var all = new MenuItem { Header = "All drives" };
+            all.Click += async (_, _) =>
+            {
+                if (await Navigate(Location.Computer)) FocusList();
+            };
+            menu.Items.Add(all);
             menu.Items.Add(new Separator());
         }
         // One line between groups however the separators fall, and none at either end.
@@ -791,6 +805,13 @@ public partial class FilePanel : UserControl
             menu.Items.Add(FolderItem(FolderHeader(path, host.Settings.FavoriteName(favorite)), path, here && PathRules.AreEqual(path, Location.Path)));
         }
         if (menu.Items.Count > 0 && menu.Items[^1] is not Separator) menu.Items.Add(new Separator());
+        // Only adding: one already a favorite is taken out in Edit favorites (or with Ctrl+D).
+        if (!here || !host.Settings.IsFavorite(Location.Path))
+        {
+            var add = new MenuItem { Header = "Add this folder to favorites", InputGesture = new KeyGesture(Key.D, KeyModifiers.Control), IsEnabled = here };
+            add.Click += (_, _) => host.ToggleFavorite(this);
+            menu.Items.Add(add);
+        }
         var edit = new MenuItem { Header = "Edit favorites…" };
         edit.Click += async (_, _) => await host.Run(host.EditFavorites);
         menu.Items.Add(edit);
@@ -884,7 +905,20 @@ public partial class FilePanel : UserControl
         }
     }
 
-    private void PathBox_LostFocus(object? sender, RoutedEventArgs e) => PathBox.Text = Location.Display;
+    private void PathBox_LostFocus(object? sender, RoutedEventArgs e)
+    {
+        PathBox.Text = Location.Display;
+        ShowPathLabel(true);
+    }
+
+    // Not being typed in, the box shows its path trimmed in the middle, so the drive and the end both show.
+    // Typing in it brings the whole path back.
+    private void ShowPathLabel(bool show)
+    {
+        PathLabel.IsVisible = show;
+        if (show) PathBox.Foreground = Avalonia.Media.Brushes.Transparent;
+        else PathBox.ClearValue(TextBox.ForegroundProperty);
+    }
 
     internal static readonly string[] HiddenInResultsAtFirst = ["Type"];
 

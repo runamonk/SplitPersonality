@@ -412,7 +412,7 @@ public sealed class WindowTests : IDisposable
         var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
             Display: new DisplaySettings(Toolbar: ["Swap", "Up", "NoSuchButton"])));
         var toolbar = Panel(window, "LeftPanel").FindControl<Grid>("Toolbar")!;
-        var names = toolbar.Children.OrderBy(Grid.GetColumn)
+        var names = toolbar.Children.Where(c => c.Name != "PathLabel").OrderBy(Grid.GetColumn)
             .Select(c => c is TextBox ? "path" : Avalonia.Automation.AutomationProperties.GetName(c)).ToList();
         Assert.Equal(["Swap panels", "Up a folder", "path"], names);
     }
@@ -426,7 +426,7 @@ public sealed class WindowTests : IDisposable
                 Menu: ["Command:abc", "Separator", "Separator", "Rename", "Command:gone", "Separator"])));
         var left = Panel(window, "LeftPanel");
         var toolbar = left.FindControl<Grid>("Toolbar")!;
-        var names = toolbar.Children.OrderBy(Grid.GetColumn)
+        var names = toolbar.Children.Where(c => c.Name != "PathLabel").OrderBy(Grid.GetColumn)
             .Select(c => c is TextBox ? "path" : Avalonia.Automation.AutomationProperties.GetName(c)).ToList();
         Assert.Equal(["Up a folder", "Echo", "path"], names);
 
@@ -646,6 +646,41 @@ public sealed class WindowTests : IDisposable
             menu.Close();
             window.Close();
         }
+    }
+
+    // The folder box shows its path trimmed in the middle until it's typed in; the star lists favorites, then the drives.
+    [AvaloniaFact]
+    public async Task ThePathTrimsInTheMiddleAndTheStarListsDrives()
+    {
+        var window = await Open(new AppSettings(Favorites: [Left], DefaultFavoritesAdded: true));
+        var left = Panel(window, "LeftPanel");
+        var box = left.FindControl<TextBox>("PathBox")!;
+        var label = left.FindControl<TextBlock>("PathLabel")!;
+        Assert.Equal((Left, true, Avalonia.Media.TextTrimming.PathSegmentEllipsis), (label.Text, label.IsVisible, label.TextTrimming));
+        box.Focus();
+        Assert.False(label.IsVisible);
+        Assert.Equal(Left, box.Text);
+        left.FocusList();
+        Assert.True(label.IsVisible);
+
+        Assert.Contains("Drives", ToolbarItems.Parse(null, null));
+        Assert.DoesNotContain("Favorites", ToolbarItems.All);
+        // A saved star turns into Locations, once.
+        Assert.Equal(["Drives", ToolbarItems.Path], ToolbarItems.Parse(["Drives", ToolbarItems.Path, "Favorites"], null));
+        Assert.Equal(["Drives", ToolbarItems.Path], ToolbarItems.Parse(["Favorites", ToolbarItems.Path], null));
+        var menu = left.FavoritesMenu(Core.FolderListing.Drives())!;
+        var names = menu.Items.Select(i => i switch
+        {
+            Separator => "-",
+            MenuItem { Header: StackPanel p } => p.Children.OfType<TextBlock>().First().Text,
+            MenuItem m => m.Header as string,
+            _ => "?"
+        }).ToList();
+        // Drives first, then the favorites, then editing them; the drives button opens the same list.
+        var network = names.IndexOf("Network");
+        var favorite = names.IndexOf(Path.GetFileName(Left));
+        Assert.True(network >= 0 && network < names.IndexOf("All drives") && names.IndexOf("All drives") < favorite, string.Join(" / ", names));
+        Assert.Equal(["-", "Edit favorites…"], names.TakeLast(2));
     }
 
     [AvaloniaFact]
@@ -1278,7 +1313,8 @@ public sealed class WindowTests : IDisposable
         foreach (var command in MainWindow.Commands)
         {
             Assert.Contains(command.Name.TrimEnd('…'), palette);
-            Assert.Contains(command.Key, ToolbarItems.All);
+            // Favorites stays in the palette and menu; Locations replaced its toolbar button.
+            if (command.Key != "Favorites") Assert.Contains(command.Key, ToolbarItems.All);
             Assert.Contains(command.Key, MenuItems.All);
             Assert.NotNull(Avalonia.Media.Geometry.Parse(command.Icon));
         }
@@ -1498,9 +1534,9 @@ public sealed class WindowTests : IDisposable
         var menu = Panel(window, "LeftPanel").FavoritesMenu()!;
         Assert.Equal(["MenuItem", "Separator", "MenuItem", "Separator", "MenuItem"], menu.Items.Select(i => i!.GetType().Name));
         Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), i => i.Header is string text && text.Contains("Remove"));
-        // In a folder that isn't one, adding is offered first.
+        // In a folder that isn't one, adding is offered, just above Edit.
         await Panel(window, "LeftPanel").Navigate(Location.Folder(Right));
-        Assert.Equal("Add this folder to favorites", Panel(window, "LeftPanel").FavoritesMenu()!.Items.OfType<MenuItem>().First().Header);
+        Assert.Equal("Add this folder to favorites", Panel(window, "LeftPanel").FavoritesMenu()!.Items.OfType<MenuItem>().SkipLast(1).Last().Header);
 
         var dialog = new FavoritesDialog([Left, photos]);
         dialog.FindControl<ListBox>("List")!.Items.OfType<ListBoxItem>().First().IsSelected = true;
