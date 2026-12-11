@@ -60,15 +60,15 @@ public static class FolderListing
         foreach (var drive in DriveInfo.GetDrives())
         {
             var letter = drive.Name.TrimEnd('\\');
-            string? label = null, note = null;
-            long? size = null;
+            string? label = null;
+            long? size = null, free = null;
             try
             {
                 if (drive.IsReady)
                 {
                     label = drive.VolumeLabel;
                     size = drive.TotalSize;
-                    note = $"{SizeText.Short(drive.AvailableFreeSpace)} free of {SizeText.Short(drive.TotalSize)}";
+                    free = drive.AvailableFreeSpace;
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -80,7 +80,7 @@ public static class FolderListing
                 _ => "Local disk"
             };
             var name = string.IsNullOrWhiteSpace(label) ? $"{kind} ({letter})" : $"{label} ({letter})";
-            drives.Add(new FileEntry(name, drive.Name, true, size, IsDrive: true, Note: note ?? kind));
+            drives.Add(new FileEntry(name, drive.Name, true, size, IsDrive: true, Note: kind, Free: free));
         }
         // Drives mapped in the normal session don't show up while running as administrator; they open by their share instead.
         if (OperatingSystem.IsWindows())

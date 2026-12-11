@@ -758,7 +758,7 @@ public partial class FilePanel : UserControl
                 Orientation = Orientation.Horizontal, Spacing = 10, Children =
                 {
                     new TextBlock { Text = drive.Name },
-                    new TextBlock { Text = drive.Note, Opacity = 0.55, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }
+                    new TextBlock { Text = drive.Free is { } free && drive.Size is { } size ? $"{SizeText.Short(free)} free of {SizeText.Short(size)}" : drive.Note, Opacity = 0.55, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }
                 }
             };
             if (Devices.IsDevicePath(drive.Path))
@@ -921,7 +921,7 @@ public partial class FilePanel : UserControl
     }
 
     internal static readonly string[] HiddenInResultsAtFirst = ["Type"];
-    private DataGridLength? _typeWidth;
+    private (DataGridLength Size, DataGridLength Type)? _placeWidths;
 
     private static string ColumnKey(DataGridColumn column) => column.SortMemberPath ?? column.Tag as string ?? "";
 
@@ -929,19 +929,23 @@ public partial class FilePanel : UserControl
     // Modified not to the drives list (drives have no date), and any of them can be turned off from the header's right-click menu.
     internal void ShowColumns(SearchRun? search)
     {
-        // Drives use Type for "2.45 TB free of 3.64 TB", so there it takes Modified's room too; a folder gets its width back.
+        // Drives show "2.45 TB free of 3.64 TB" under Size and their kind under Type, so those two share Modified's room;
+        // a folder gets the widths back.
         var places = Location.Kind is LocationKind.Computer or LocationKind.Network;
+        var size = List.Columns.First(c => c.SortMemberPath == "Size");
         var type = List.Columns.First(c => c.SortMemberPath == "Type");
         var modified = List.Columns.First(c => c.SortMemberPath == "Modified");
-        if (places && _typeWidth == null)
+        if (places && _placeWidths == null)
         {
-            _typeWidth = type.Width;
-            type.Width = new DataGridLength(type.ActualWidth + modified.ActualWidth is > 0 and var both ? both : 230);
+            _placeWidths = (size.Width, type.Width);
+            var room = size.ActualWidth + type.ActualWidth + modified.ActualWidth is > 0 and var all ? all : 320;
+            size.Width = new DataGridLength(Math.Max(size.ActualWidth, 170));
+            type.Width = new DataGridLength(Math.Max(room - size.Width.Value, 150));
         }
-        else if (!places && _typeWidth is { } width)
+        else if (!places && _placeWidths is { } widths)
         {
-            type.Width = width;
-            _typeWidth = null;
+            (size.Width, type.Width) = widths;
+            _placeWidths = null;
         }
         var display = Host?.Settings.Display ?? new();
         var hidden = search != null ? display.HiddenResultColumns ?? HiddenInResultsAtFirst : display.HiddenColumns ?? [];

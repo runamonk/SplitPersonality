@@ -27,6 +27,7 @@ public sealed class FileRow : INotifyPropertyChanged
         {
             _working = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SizeLabel)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShortSizeLabel)));
         }
     }
 
@@ -38,6 +39,7 @@ public sealed class FileRow : INotifyPropertyChanged
         {
             _folderSize = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SizeLabel)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShortSizeLabel)));
         }
     }
 
@@ -49,7 +51,11 @@ public sealed class FileRow : INotifyPropertyChanged
     public bool IsFolder => Entry.IsFolder;
     public string Name => Entry.Name;
     public string SizeLabel => _working ?? ((Entry.IsFolder && !Entry.IsDrive ? _folderSize : Entry.Size) is not { } size ? ""
-        : _exactSizes ? SizeText.Exact(size) : SizeText.Short(size));
+        : Entry.Free is { } free ? $"{SizeOf(free)} free of {SizeOf(size)}" : SizeOf(size));
+    // What Size shows when the column is too narrow for SizeLabel: a drive's "2.45 TB / 3.64 TB".
+    public string ShortSizeLabel => _working == null && Entry.Free is { } free && Entry.Size is { } size
+        ? $"{SizeOf(free)} / {SizeOf(size)}" : SizeLabel;
+    private string SizeOf(long size) => _exactSizes ? SizeText.Exact(size) : SizeText.Short(size);
     public string TypeLabel => Entry.Note ?? (Entry.IsFolder ? "Folder" : Entry.Extension.Length == 0 ? "File" : Entry.Extension.ToUpperInvariant());
     public string ModifiedLabel => Entry.Modified is not { } modified ? "" : modified.ToString("g");
     // For search results: where each one is, and the line that matched.

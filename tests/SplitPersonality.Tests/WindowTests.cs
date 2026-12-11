@@ -1435,11 +1435,28 @@ public sealed class WindowTests : IDisposable
         var type = columns.Single(c => c.SortMemberPath == "Type");
         Assert.False(modified.IsVisible);
         Assert.DoesNotContain(left.ColumnsMenu().Items.OfType<MenuItem>(), i => i.Header as string == "Modified");
-        // Type takes the room, for "free of" notes.
-        Assert.True(type.Width.Value > 200);
+        // Size says how much is free, Type what kind of drive; they share Modified's room.
+        var size = columns.Single(c => c.SortMemberPath == "Size");
+        var drive = ((IList<FileRow>)left.List.ItemsSource!).First(r => r.Entry.IsDrive && r.Entry.Free != null);
+        Assert.Contains(" free of ", drive.SizeLabel);
+        Assert.DoesNotContain("free", drive.TypeLabel);
+        Assert.True(size.Width.Value >= 170 && type.Width.Value >= 150);
+        // Narrow it and the free space shortens to "free / total"; widen it and the words come back.
+        FitText Cell() => left.List.GetVisualDescendants().OfType<FitText>().First(t => t.Long == drive.SizeLabel);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(drive.SizeLabel, Cell().Text);
+        size.Width = new DataGridLength(90);
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(drive.ShortSizeLabel, Cell().Text);
+        Assert.Contains(" / ", Cell().Text);
+        size.Width = new DataGridLength(250);
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(drive.SizeLabel, Cell().Text);
         await left.Navigate(Location.Folder(Left));
         Assert.True(modified.IsVisible);
-        Assert.Equal(90, type.Width.Value);
+        Assert.Equal((90d, 90d), (size.Width.Value, type.Width.Value));
     }
 
     [AvaloniaFact]
