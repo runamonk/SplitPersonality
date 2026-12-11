@@ -1383,6 +1383,37 @@ public sealed class WindowTests : IDisposable
         await editing;
     }
 
+    // A favorite can be changed in place; a path another favorite already has is refused.
+    [AvaloniaFact]
+    public async Task AFavoriteCanBeChanged()
+    {
+        var photos = Path.Combine(Left, "photos");
+        var window = await Open(new AppSettings(Favorites: [Left, photos], DefaultFavoritesAdded: true));
+        var editing = window.EditFavorites();
+        var dialog = (FavoritesDialog)await DialogOf(window);
+        var list = dialog.FindControl<ListBox>("List")!;
+        var edit = dialog.FindControl<Button>("EditButton")!;
+        Assert.False(edit.IsEnabled);
+        ((ListBoxItem)list.Items[1]!).IsSelected = true;
+        Assert.True(edit.IsEnabled);
+
+        var changing = dialog.EditPicked();
+        var prompt = await DialogOf(dialog);
+        var box = prompt.FindDescendantOfType<TextBox>()!;
+        Assert.Equal(photos, box.Text);
+        box.Text = Left;
+        Key(prompt, Avalonia.Input.Key.Enter);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(prompt.GetLogicalDescendants().OfType<TextBlock>(), t => t.IsVisible && t.Text == "That's already a favorite.");
+        box.Text = Right;
+        Key(prompt, Avalonia.Input.Key.Enter);
+        await changing;
+        Assert.Equal([Left, Right], dialog.Paths);
+        Assert.True(((ListBoxItem)list.Items[1]!).IsSelected);
+        dialog.Close();
+        await editing;
+    }
+
     [AvaloniaFact]
     public async Task FavoritesAreEditedInTheirOwnDialog()
     {

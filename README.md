@@ -57,6 +57,7 @@ had last time (or the fixed folders set in Settings), then your home folder.
   "Add separator" puts a line between groups; the arrow on "Add folder…" lists Windows' other folders (Documents, Pictures, OneDrive and so on) to add in one click.
   "Add folder…" takes a typed path, starting on the active panel's folder: a folder, a share or a server (`\\server`).
   One that can't be found is warned about, and Add again adds it anyway (a share may need a login first).
+  "Edit…" (or a double-click) changes the picked favorite's path the same way.
 - Windows' own folders go by Explorer's names anywhere a path does: `shell:Downloads`, `shell:Desktop`, `shell:Documents`,
   `shell:Pictures`, `shell:Music`, `shell:Videos`, `shell:Profile`, `shell:OneDrive` and so on, wherever Windows has put them.
   A favorite saved that way follows the folder to another PC.

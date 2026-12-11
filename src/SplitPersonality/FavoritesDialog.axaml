@@ -24,6 +24,7 @@
             <MenuFlyout Placement="BottomEdgeAlignedLeft" />
           </SplitButton.Flyout>
         </SplitButton>
+        <Button x:Name="EditButton" Classes="action" Content="Edit…" HorizontalAlignment="Stretch" Click="Edit_Click" />
         <Button Classes="action" Content="Add separator" HorizontalAlignment="Stretch" Click="AddSeparator_Click" />
         <Button x:Name="UpButton" Classes="action" Content="Move up" HorizontalAlignment="Stretch" Click="Up_Click" />
         <Button x:Name="DownButton" Classes="action" Content="Move down" HorizontalAlignment="Stretch" Click="Down_Click" />
