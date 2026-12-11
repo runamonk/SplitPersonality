@@ -8,7 +8,8 @@ public sealed record ConflictInfo(string Target, string SourceName, long? Source
 public sealed record ConflictAnswer(ConflictChoice Choice, bool ForAll = false);
 
 // Files and bytes so far. Total is 0 while it is still unknown.
-public sealed record OperationProgress(string Current, int FilesDone, int FilesTotal, long BytesDone, long BytesTotal);
+// Copied counts only bytes that were really read and written, not skips or same-drive moves, so a speed can come from it.
+public sealed record OperationProgress(string Current, int FilesDone, int FilesTotal, long BytesDone, long BytesTotal, long Copied = 0);
 
 // Carries one copy, move, extract or archive job: its progress, its cancel button and its conflict answers.
 // Ask is called on the worker thread and may block while the person decides.
@@ -16,7 +17,7 @@ public sealed class Operation(ConflictMode mode = ConflictMode.Ask, Func<Conflic
     IProgress<OperationProgress>? progress = null, CancellationToken token = default)
 {
     private ConflictMode _mode = mode;
-    private long _bytesDone, _lastReport;
+    private long _bytesDone, _copied, _lastReport;
     private int _filesDone;
     private string _current = "";
 
@@ -64,9 +65,10 @@ public sealed class Operation(ConflictMode mode = ConflictMode.Ask, Func<Conflic
         Report(force: true);
     }
 
-    public void Bytes(long count)
+    public void Bytes(long count, bool copied = false)
     {
         _bytesDone += count;
+        if (copied) _copied += count;
         Report();
     }
 
@@ -83,7 +85,7 @@ public sealed class Operation(ConflictMode mode = ConflictMode.Ask, Func<Conflic
         var now = Environment.TickCount64;
         if (!force && now - _lastReport < 50) return;
         _lastReport = now;
-        progress.Report(new OperationProgress(_current, _filesDone, FilesTotal, _bytesDone, BytesTotal));
+        progress.Report(new OperationProgress(_current, _filesDone, FilesTotal, _bytesDone, BytesTotal, _copied));
     }
 
     // Copies a stream in pieces so progress moves and Cancel works inside a big file.
@@ -95,7 +97,7 @@ public sealed class Operation(ConflictMode mode = ConflictMode.Ask, Func<Conflic
         {
             Token.ThrowIfCancellationRequested();
             to.Write(buffer, 0, read);
-            Bytes(read);
+            Bytes(read, copied: true);
         }
     }
 }

@@ -75,6 +75,8 @@ had last time (or the fixed folders set in Settings), then your home folder.
 - When a name already exists: Replace, Skip, Keep both (`name (2).txt`) or Stop,
   optionally for the rest of the job. A default can be set in Settings.
 - Rename (F2), new folder (F7), delete to the Recycle Bin (F8 / Delete), or permanently (Shift+Delete).
+  Network and removable drives have no Recycle Bin, so deleting there says it's for good and always asks.
+- Copies show their speed and the time left once they've run a second.
 - Drag and drop between panels and to or from Explorer. Ctrl copies, Shift moves; a plain drop asks which.
   When everything dropped on a folder is an archive, that menu can also extract it here or into its own folder.
   Copying one item into the folder it's already in asks what to call the copy.

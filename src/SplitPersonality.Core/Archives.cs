@@ -437,7 +437,7 @@ public static partial class Archives
         {
             op.Token.ThrowIfCancellationRequested();
             var read = inner.Read(buffer, offset, count);
-            op.Bytes(read);
+            op.Bytes(read, copied: true);
             return read;
         }
         // Seekable like the file under it, so the tar writer can read the length up front.
