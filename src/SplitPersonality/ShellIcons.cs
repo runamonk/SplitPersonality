@@ -55,7 +55,9 @@ internal static class ShellIcons
         if (SHCreateItemFromParsingName(parsingName, IntPtr.Zero, ref id, out var factory) != 0 || factory == null) return null;
         try
         {
-            if (factory.GetImage(new NativeSize { Width = size, Height = size }, 0, out var handle) != 0 || handle == IntPtr.Zero) return null;
+            // The icon only: without it a picture comes back as its own thumbnail, which then stood for every file of its type.
+            const int IconOnly = 0x4;
+            if (factory.GetImage(new NativeSize { Width = size, Height = size }, IconOnly, out var handle) != 0 || handle == IntPtr.Zero) return null;
             try { return ToBitmap(handle); }
             finally { DeleteObject(handle); }
         }

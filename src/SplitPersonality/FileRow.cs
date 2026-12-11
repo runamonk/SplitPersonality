@@ -65,16 +65,52 @@ public sealed class FileRow : INotifyPropertyChanged
     {
         get
         {
-            if (!_icons || _iconLooked) return _icon;
+            if (!_icons || _iconLooked || AppThemes.LineIcons) return _icon;
             _iconLooked = true;
             return _icon = IconCache.For(Entry);
         }
     }
 
     public bool ShowGlyph => Icon == null;
+    // Outlines by kind, for themes with line icons and wherever Windows has no icon to give.
     public string Glyph => Entry.IsDrive ? "M 2,6 L 18,6 L 18,14 L 2,14 Z M 14,10 L 15,10"
         : Entry.IsFolder ? "M 2,4 L 8,4 L 10,6 L 18,6 L 18,16 L 2,16 Z"
-        : "M 4,2 L 12,2 L 16,6 L 16,18 L 4,18 Z M 12,2 L 12,6 L 16,6";
+        : Glyphs.ForExtension(Entry.Extension);
+}
+
+internal static class Glyphs
+{
+    private const string Page = "M 4,2 L 12,2 L 16,6 L 16,18 L 4,18 Z M 12,2 L 12,6 L 16,6";
+
+    private static readonly (string Marks, string[] Extensions)[] Kinds =
+    [
+        // A window: programs and scripts that run.
+        ("", ["exe", "msi", "bat", "cmd", "com", "ps1", "appx", "msix"]),
+        // An arrow out of the page: shortcuts.
+        (" M 7,15 L 12,10 M 9,10 L 12,10 L 12,13", ["lnk", "url", "appref-ms"]),
+        // A zipper.
+        (" M 9,3 L 9,4 M 9,6 L 9,7 M 9,9 L 9,10 M 8,12 L 10,12 L 10,15 L 8,15 Z", ["zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "xz", "cab", "iso"]),
+        // A hill and the sun.
+        (" M 6,16 L 9,12 L 11,14.5 L 12.5,13 L 14,16 M 12.5,9 A 1,1 0 1 1 10.5,9 A 1,1 0 1 1 12.5,9",
+            ["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "ico", "tif", "tiff", "heic", "psd"]),
+        // Two notes.
+        (" M 9,15 A 1.4,1.4 0 1 1 6.2,15 A 1.4,1.4 0 1 1 9,15 M 9,15 L 9,9 L 13,8 L 13,13 M 13,13 A 1.4,1.4 0 1 1 10.2,13 A 1.4,1.4 0 1 1 13,13",
+            ["mp3", "wav", "flac", "ogg", "m4a", "aac", "wma", "opus"]),
+        // Play.
+        (" M 8,9 L 13,12 L 8,15 Z", ["mp4", "mkv", "avi", "mov", "wmv", "webm", "m4v", "mpg", "mpeg"]),
+        // Angle brackets.
+        (" M 8,9 L 6,12 L 8,15 M 12,9 L 14,12 L 12,15",
+            ["cs", "js", "ts", "jsx", "tsx", "py", "java", "c", "cpp", "h", "hpp", "go", "rs", "rb", "php", "html", "htm", "css", "scss",
+             "json", "xml", "yaml", "yml", "toml", "sql", "sh", "axaml", "xaml", "csproj", "sln", "slnx", "props", "code-workspace"]),
+        // Lines of text.
+        (" M 7,9 L 13,9 M 7,12 L 13,12 M 7,15 L 11,15", ["txt", "md", "log", "csv", "ini", "cfg", "conf", "doc", "docx", "rtf", "pdf", "odt"]),
+    ];
+
+    private static readonly Dictionary<string, string> ByExtension = Kinds
+        .SelectMany(k => k.Extensions.Select(e => (e, k.Marks.Length == 0 ? "M 2,4 L 18,4 L 18,16 L 2,16 Z M 2,7 L 18,7" : Page + k.Marks)))
+        .ToDictionary(p => p.e, p => p.Item2, StringComparer.OrdinalIgnoreCase);
+
+    public static string ForExtension(string extension) => ByExtension.GetValueOrDefault(extension, Page);
 }
 
 // Explorer's icons. Files share one per extension, found from the first such file; programs, shortcuts and

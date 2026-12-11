@@ -259,6 +259,10 @@ Each theme also has a corner radius (Shape, at the bottom of the editor), used b
 buttons, boxes, lists and menus. 0 is square, and is what the bundled themes use; up to 20 rounds them.
 Brain Pending ignores the radius, so themes still copy between the two apps.
 
+Themes draw files and folders as line icons in the theme's icon color: outlines for folders, drives,
+programs, shortcuts, archives, images, audio, video, code and text, and a plain page for the rest.
+Untick **Line icons** under Shape for Windows' own icons in that theme. Brain Pending ignores this too.
+
 ## Updates and releases
 
 On start (or every N days, set in Settings) the app checks GitHub for the latest release of

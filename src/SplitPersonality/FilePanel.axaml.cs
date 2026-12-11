@@ -520,8 +520,24 @@ public partial class FilePanel : UserControl
         {
             // Match can't be sorted and keeps its own header.
             if (column.SortMemberPath is not { } label) continue;
-            column.Header = label == Sort.ToString() ? label + (Descending ? "  ▼" : "  ▲") : label;
+            column.Header = label == Sort.ToString() ? SortedHeader(label) : label;
         }
+    }
+
+    // The arrow is drawn rather than typed: a typed ▲ came out wider than measured and got cut in half.
+    private Control SortedHeader(string label)
+    {
+        var arrow = new Shape
+        {
+            Data = Geometry.Parse(Descending ? "M 0,0 L 8,0 L 4,5 Z" : "M 0,5 L 8,5 L 4,0 Z"),
+            Width = 8, Height = 5, VerticalAlignment = VerticalAlignment.Center
+        };
+        arrow.Bind(Shape.FillProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppTextBrush"));
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8,
+            Children = { new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center }, arrow }
+        };
     }
 
     private void UpdateNavigationButtons()

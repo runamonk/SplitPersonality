@@ -12,12 +12,14 @@ namespace SplitPersonality;
 // Code is kept so theme files copy across from Brain Pending; this app has no code blocks.
 // Tooltip is the tooltip background; without one it is Surface moved a little further toward Text.
 // AccentText, Notice, NoticeText and Error fall back to fixed light or dark colors.
+// LineIcons: files and folders drawn as outlines in the icon color; false shows Windows' own icons. Null is on.
 internal sealed record AppColorTheme(string Name, bool Dark, string Surface, string Text, string Accent, string Selection, string Icon, string Line, string Link,
     string? Swatch = null, string? Code = null, string? Tooltip = null, string? AccentText = null, string? Notice = null, string? NoticeText = null, string? Error = null,
-    int? CornerRadius = null)
+    int? CornerRadius = null, bool? LineIcons = null)
 {
     // Null and 0 are both square. Brain Pending reads the same file and ignores this one.
     public const int MaxCornerRadius = 20;
+    [JsonIgnore] public bool LineIconsOrDefault => LineIcons ?? true;
     [JsonIgnore] public string CodeOrDefault => Code ?? AppThemes.Mix(Surface, Text, 0.08);
     [JsonIgnore] public string TooltipOrDefault => Tooltip ?? AppThemes.Mix(Surface, Text, 0.12);
     [JsonIgnore] public string AccentTextOrDefault => AccentText ?? (Dark ? Surface : "#FFFFFF");
@@ -84,8 +86,12 @@ internal static class AppThemes
         app.Resources["OverlayCornerRadius"] = corners;
     }
 
+    // The theme in use draws line icons. The file rows read it as they're made.
+    public static bool LineIcons { get; private set; } = true;
+
     public static void Apply(AppColorTheme theme)
     {
+        LineIcons = theme.LineIconsOrDefault;
         if (Application.Current is not { } app) return;
         ApplyCorners(theme.CornerRadius ?? 0);
         var variant = theme.Dark ? ThemeVariant.Dark : ThemeVariant.Light;

@@ -1065,6 +1065,55 @@ public sealed class WindowTests : IDisposable
         Assert.Throws<InvalidDataException>(() => ThemeCatalog.Parse(tooRound));
     }
 
+    [Fact]
+    public void ThemesKeepLineIconsAndTheyAreOnUnlessTurnedOff()
+    {
+        var json = ThemeCatalog.Serialize([AppThemes.All[0] with { Name = "Plain", LineIcons = false }, AppThemes.All[1]]);
+        Assert.Equal([false, null], ThemeCatalog.Parse(json).Select(t => t.LineIcons));
+        Assert.Equal([false, true], ThemeCatalog.Parse(json).Select(t => t.LineIconsOrDefault));
+        // Themes that keep the default leave it out of the file.
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(json, "LineIcons"));
+    }
+
+    [AvaloniaFact]
+    public async Task RowsDrawLineIconsUnlessTheThemeTurnsThemOff()
+    {
+        FileRow Row(MainWindow w, string name) => ((IList<FileRow>)Panel(w, "LeftPanel").List.ItemsSource!).Single(r => r.Name == name);
+        var window = await Open();
+        Assert.True(Row(window, "report 2.txt").ShowGlyph);
+        Assert.Null(Row(window, "report 2.txt").Icon);
+        // An outline by kind; a kind it doesn't know gets the plain page.
+        Assert.Equal(Glyphs.ForExtension("txt"), Row(window, "report 2.txt").Glyph);
+        Assert.Equal(Glyphs.ForExtension("png"), Glyphs.ForExtension("JPG"));
+        Assert.NotEqual(Glyphs.ForExtension("txt"), Glyphs.ForExtension("zip"));
+        Assert.Equal(Glyphs.ForExtension("unknown"), Glyphs.ForExtension("dat"));
+
+        // A theme with them off shows Windows' icons.
+        var catalog = new ThemeCatalog(SettingsFile);
+        File.WriteAllText(catalog.FilePath, ThemeCatalog.Serialize(AppThemes.All.Select(t => t with { LineIcons = false })));
+        window = await Open();
+        Assert.False(AppThemes.LineIcons);
+        Assert.NotNull(Row(window, "report 2.txt").Icon);
+        Assert.False(Row(window, "report 2.txt").ShowGlyph);
+    }
+
+    [AvaloniaFact]
+    public async Task TheThemeEditorTurnsLineIconsOff()
+    {
+        var catalog = new ThemeCatalog(SettingsFile);
+        await Open();
+        var dialog = new ThemeEditorDialog(catalog, "Dark");
+        _windows.Add(dialog);
+        dialog.Show();
+        Dispatcher.UIThread.RunJobs();
+        var box = dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "LineIcons");
+        Assert.True(box.IsChecked);
+        box.IsChecked = false;
+        dialog.FindControl<Button>("SaveButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => File.Exists(catalog.FilePath) && File.ReadAllText(catalog.FilePath).Contains("LineIcons"));
+        Assert.False(ThemeCatalog.Parse(File.ReadAllText(catalog.FilePath)).Single(t => t.Name == "Dark").LineIconsOrDefault);
+    }
+
     [AvaloniaFact]
     public async Task TheThemeEditorSetsAndPreviewsTheCornerRadius()
     {
@@ -1401,8 +1450,8 @@ public sealed class WindowTests : IDisposable
         var panel = await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "*.txt *.md *.jpg");
         void ClickHeader(string label)
         {
-            var header = panel.List.GetVisualDescendants().OfType<DataGridColumnHeader>()
-                .First(h => (h.Content as string ?? "").StartsWith(label));
+            var column = panel.List.Columns.Single(c => c.SortMemberPath == label);
+            var header = panel.List.GetVisualDescendants().OfType<DataGridColumnHeader>().First(h => Equals(h.Content, column.Header));
             var point = header.TranslatePoint(new Point(10, header.Bounds.Height / 2), window)!.Value;
             window.MouseDown(point, MouseButton.Left);
             window.MouseUp(point, MouseButton.Left);
