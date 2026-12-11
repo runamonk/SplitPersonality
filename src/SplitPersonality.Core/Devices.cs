@@ -29,6 +29,11 @@ public static class Devices
         .Select(c => new FileEntry(c.Name, c.Path, true, IsDrive: true, Note: "Portable device"))
         .ToList());
 
+    // Computers network discovery finds, as \\NAME. Slow: discovery can take half a minute.
+    // Nothing waits on it, so it doesn't keep the app open either.
+    internal static List<string> NetworkServers() => Sta(() => Children("::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}")
+        .Select(c => c.Parsing).Where(p => p.StartsWith(@"\\", StringComparison.Ordinal) && PathRules.IsServer(p)).ToList(), background: true);
+
     // What one folder on a device holds.
     public static List<FileEntry> Folder(string path) => Sta(() => Children(path)
         .Select(c => new FileEntry(c.Name, c.Path, (c.Attributes & SfgaoFolder) != 0 && (c.Attributes & SfgaoStream) == 0, c.Size, c.Modified))
@@ -151,7 +156,7 @@ public static class Devices
 
     // Runs shell work on a thread of its own and hands back what it made, or what it threw.
     // Shell errors become IOExceptions with Windows' own wording.
-    private static T Sta<T>(Func<T> work)
+    private static T Sta<T>(Func<T> work, bool background = false)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Devices are reached through the Windows shell.");
         T result = default!;
@@ -163,6 +168,7 @@ public static class Devices
             catch (Exception e) { error = ExceptionDispatchInfo.Capture(e); }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = background;
         thread.Start();
         thread.Join();
         error?.Throw();

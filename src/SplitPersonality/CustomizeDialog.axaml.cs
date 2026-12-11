@@ -46,10 +46,23 @@ public partial class CustomizeDialog : Window
     internal string[] Keys => Shown.Items.OfType<ListBoxItem>().Select(TagOf).ToArray();
 
     // Each name is a ListBoxItem tagged with its key, so moving one between the lists keeps it whole.
-    private ListBoxItem Entry(string key) => new()
+    // Its icon goes in front, as in the menu; a line of buttons and the folder box have none, and keep the room.
+    private ListBoxItem Entry(string key)
     {
-        Content = CustomCommands.Find(key, _commands) is { } command ? $"{command.Name}  (your command)" : Label(key), Tag = key
-    };
+        var command = CustomCommands.Find(key, _commands);
+        Control icon = command != null && CommandIcons.View(command) is { } view ? view
+            : MainWindow.FindCommand(key) is { Icon.Length: > 0 } builtIn ? MainWindow.Glyph(builtIn.Icon)
+            : new Border { Width = 16, Height = 16 };
+        var text = command != null ? $"{command.Name}  (your command)" : Label(key);
+        return new ListBoxItem
+        {
+            Tag = key,
+            Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { icon, new TextBlock { Text = text } } }
+        };
+    }
+
+    // The words of a row, without its icon.
+    internal static string TextOf(ListBoxItem item) => item.Content is StackPanel { Children: [.., TextBlock text] } ? text.Text ?? "" : "";
 
     // A line of buttons reads as its buttons: [ Copy | Move | Rename ].
     private string Label(string key) =>
@@ -84,7 +97,7 @@ public partial class CustomizeDialog : Window
     {
         var selected = Hidden.SelectedItem;
         var items = Hidden.Items.OfType<ListBoxItem>()
-            .OrderBy(i => TagOf(i) == Separator ? 0 : 1).ThenBy(i => i.Content as string, StringComparer.CurrentCultureIgnoreCase).ToList();
+            .OrderBy(i => TagOf(i) == Separator ? 0 : 1).ThenBy(TextOf, StringComparer.CurrentCultureIgnoreCase).ToList();
         Hidden.Items.Clear();
         foreach (var item in items) Hidden.Items.Add(item);
         Hidden.SelectedItem = selected;

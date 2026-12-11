@@ -119,7 +119,7 @@ public partial class MainWindow
                 ? new MenuShow("Open with Windows", Run: () => s.Panel.OpenCurrent(withWindows: true)) : null
         },
         new("OpenInOtherPanel", "Open in the other panel", "M 2,4 L 8,4 L 8,16 L 2,16 Z M 12,4 L 18,4 L 18,16 L 12,16 Z M 4,8 L 6,8 M 9.5,10 L 15,10 M 13,8 L 15,10 L 13,12",
-            async (h, p) => { if (p.Current is { IsFolder: true } c && p.Location.Kind != LocationKind.Archive && !Devices.IsDevicePath(c.Path)) await h.Other(p).Navigate(Location.Folder(c.Path)); })
+            async (h, p) => { if (p.Current is { IsFolder: true } c && p.Location.Kind != LocationKind.Archive && !Devices.IsDevicePath(c.Path)) await h.Other(p).Navigate(Location.Place(c.Path) ?? Location.Folder(c.Path)); })
             { Button = "Open there", InMenu = s => When(s.Current is { IsFolder: true } && s.Kind != LocationKind.Archive && !s.OnDevice, "Open in the other panel") },
         new("OpenInNewTab", "Open in new tab", "M 2,6 L 8,6 L 8,3 L 18,3 L 18,17 L 2,17 Z M 2,6 L 18,6 M 10,9 L 10,15 M 7,12 L 13,12",
             (h, p) => h.OpenInNewTabs(p))

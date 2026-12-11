@@ -1,5 +1,11 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 
 namespace SplitPersonality;
 
@@ -37,6 +43,54 @@ internal static class CommandIcons
     {
         if (command.IconFile is { } iconFile && Load(PathOf(iconFile), command.IconIndex, size) is { } icon) return icon;
         return CustomCommands.Program(command.Command) is { } program ? ShellIcons.Get(program, size) : null;
+    }
+
+    // The icon as shown in menus and on the toolbar. A theme with line icons tints it in its icon colour:
+    // the program's shape stays, its own colours go. The light parts carry the colour on a dark theme, the dark parts on a light one.
+    public static Control? View(CustomCommand command, int size = 16)
+    {
+        if (Get(command, size) is not { } icon) return null;
+        if (!AppThemes.LineIcons || Mask(icon, AppThemes.Dark) is not { } mask) return new Image { Source = icon, Width = size, Height = size };
+        var shape = new Avalonia.Controls.Shapes.Rectangle { Width = size, Height = size, OpacityMask = new ImageBrush(mask) { Stretch = Stretch.Uniform } };
+        shape.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, new DynamicResourceExtension("AppIconBrush"));
+        return shape;
+    }
+
+    private static readonly ConditionalWeakTable<Bitmap, Bitmap> DarkMasks = new(), LightMasks = new();
+
+    // How much each pixel shows, from its brightness. Null for a pixel layout it doesn't know.
+    internal static Bitmap? Mask(Bitmap icon, bool dark)
+    {
+        var masks = dark ? DarkMasks : LightMasks;
+        if (masks.TryGetValue(icon, out var known)) return known;
+        var bgr = icon.Format == PixelFormat.Bgra8888;
+        if (!bgr && icon.Format != PixelFormat.Rgba8888) return null;
+        var premultiplied = icon.AlphaFormat != AlphaFormat.Unpremul;
+        var (width, height) = (icon.PixelSize.Width, icon.PixelSize.Height);
+        var stride = width * 4;
+        var pixels = new byte[stride * height];
+        var buffer = Marshal.AllocHGlobal(pixels.Length);
+        try
+        {
+            icon.CopyPixels(new PixelRect(icon.PixelSize), buffer, pixels.Length, stride);
+            Marshal.Copy(buffer, pixels, 0, pixels.Length);
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            var a = pixels[i + 3];
+            if (a == 0) { pixels[i] = pixels[i + 1] = pixels[i + 2] = 0; continue; }
+            double r = pixels[i + (bgr ? 2 : 0)], g = pixels[i + 1], b = pixels[i + (bgr ? 0 : 2)];
+            if (premultiplied) { r = r * 255 / a; g = g * 255 / a; b = b * 255 / a; }
+            var light = Math.Clamp((0.299 * r + 0.587 * g + 0.114 * b) / 255, 0, 1);
+            var shown = (byte)(a * (0.35 + 0.65 * (dark ? light : 1 - light)));
+            pixels[i] = pixels[i + 1] = pixels[i + 2] = pixels[i + 3] = shown; // white, premultiplied
+        }
+        var mask = new WriteableBitmap(icon.PixelSize, icon.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using (var frame = mask.Lock())
+            for (var y = 0; y < height; y++) Marshal.Copy(pixels, y * stride, frame.Address + y * frame.RowBytes, stride);
+        masks.AddOrUpdate(icon, mask);
+        return mask;
     }
 
     public static Bitmap? Load(string file, int index, int size)

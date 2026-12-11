@@ -158,7 +158,7 @@ public partial class FilePanel
         !entry.IsFolder ? null
         : Location.Kind == LocationKind.Archive ? Location.Inside(entry.Key!)
         : Location.Kind == LocationKind.Device || entry.IsDrive && Devices.IsDevicePath(entry.Path) ? Location.OnDevice(entry.Path, entry.Name, Location)
-        : Location.Folder(entry.Path);
+        : Location.Place(entry.Path) ?? Location.Folder(entry.Path);
 
     internal void UpdateTabs()
     {

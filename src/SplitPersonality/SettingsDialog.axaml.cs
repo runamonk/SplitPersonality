@@ -87,6 +87,7 @@ public partial class SettingsDialog : Window
         AutoRefresh.IsChecked = display.AutoRefresh;
         TabsWhere.SelectedIndex = (int)display.Tabs;
         ConfirmTabsOver.Value = display.ConfirmTabsOver;
+        MenuButtons.SelectedIndex = (int)display.MenuButtons;
 
         var operations = settings.Operations ?? new();
         ConfirmCopyMove.IsChecked = operations.ConfirmCopyMove;
@@ -402,7 +403,8 @@ public partial class SettingsDialog : Window
                 AutoRefresh.IsChecked == true, toolbar.SequenceEqual(ToolbarItems.DefaultKeys) ? null : toolbar,
                 menu.SequenceEqual(MenuItems.DefaultKeys) ? null : menu, (TabPlacement)Math.Max(0, TabsWhere.SelectedIndex),
                 (int)(ConfirmTabsOver.Value ?? 10), (_settings.Display ?? new()).Density,
-                (_settings.Display ?? new()).HiddenColumns, (_settings.Display ?? new()).HiddenResultColumns),
+                (_settings.Display ?? new()).HiddenColumns, (_settings.Display ?? new()).HiddenResultColumns,
+                (ButtonLook)Math.Max(0, MenuButtons.SelectedIndex)),
             Operations = new OperationSettings(ConfirmDelete.IsChecked == true, UseRecycleBin.IsChecked == true, ConfirmCopyMove.IsChecked == true,
                 (ConflictMode)Math.Max(0, Conflicts.SelectedIndex)),
             Archives = new ArchiveSettings(OpenAsFolders.IsChecked == true, (Core.ArchiveFormat)Math.Max(0, ArchiveFormat.SelectedIndex), level,

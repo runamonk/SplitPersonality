@@ -267,6 +267,32 @@ public sealed class WindowTests : IDisposable
         Assert.Equal("pack.zip", left.Current?.Name);
     }
 
+    // Computer leads to Network, which starts with servers already used; Up climbs back.
+    [AvaloniaFact]
+    public async Task NetworkListsServersUsedBefore()
+    {
+        var discovered = new TaskCompletionSource();
+        Network.Discovery = () => { discovered.Task.Wait(); return [@"\\FOUND-PC"]; };
+        var window = await Open(new AppSettings(RecentFolders: [@"\\work-nas\docs\2024", Left]));
+        var left = Panel(window, "LeftPanel");
+        await left.Navigate(Location.Computer);
+        await Settle(() => Names(left).Contains("Network"));
+        left.Select("Network");
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.Enter);
+        await Settle(() => left.Location == Location.Network && Names(left).Contains("work-nas"));
+        Assert.Equal("Network", left.Location.Display);
+        var row = ((IList<FileRow>)left.List.ItemsSource!).First(r => r.Name == "work-nas");
+        Assert.Equal((@"\\work-nas", "Opened before"), (row.Entry.Path, row.Entry.Note));
+        // Computers discovery finds join the list once it's done.
+        Assert.DoesNotContain("FOUND-PC", Names(left));
+        discovered.SetResult();
+        await Settle(() => Names(left).Contains("FOUND-PC"));
+        Key(window, Avalonia.Input.Key.Back);
+        await Settle(() => left.Location == Location.Computer);
+        Assert.Equal("Network", left.Current?.Name);
+    }
+
     // An archive inside an archive opens like a folder, reads as outer.zip\inner.zip, and can't be changed.
     [AvaloniaFact]
     public async Task ArchivesInsideArchivesOpenToo()
@@ -603,6 +629,25 @@ public sealed class WindowTests : IDisposable
         menu.Close();
     }
 
+    // Built-in items carry their toolbar icon. The line of buttons shows labels, icons or both, as set.
+    [AvaloniaFact]
+    public async Task MenuItemsHaveIconsAndButtonsShowWhatsSet()
+    {
+        foreach (var look in new[] { ButtonLook.Labels, ButtonLook.Icons, ButtonLook.Both })
+        {
+            var window = await Open(new AppSettings(Display: new DisplaySettings(MenuButtons: look)));
+            var left = Panel(window, "LeftPanel");
+            left.Select("photos");
+            var menu = window.ShowContextMenu(left, left.List);
+            Assert.IsType<Avalonia.Controls.Shapes.Path>(menu.Items.OfType<MenuItem>().Single(i => i.Header as string == "Copy").Icon);
+            var copy = menu.Items.OfType<MenuItem>().Single(i => i.Classes.Contains("buttons")).GetLogicalDescendants().OfType<Button>().First();
+            Assert.Equal(look != ButtonLook.Icons ? "Copy" : null, Label(copy));
+            Assert.Equal(look != ButtonLook.Labels, copy.GetLogicalDescendants().OfType<Avalonia.Controls.Shapes.Path>().Any());
+            menu.Close();
+            window.Close();
+        }
+    }
+
     [AvaloniaFact]
     public async Task AFolderOpensInANewTabFromTheMenu()
     {
@@ -898,7 +943,7 @@ public sealed class WindowTests : IDisposable
         string Describe(object? item) => item switch
         {
             Separator => "-",
-            MenuItem { Header: StackPanel row } => string.Join("|", row.Children.OfType<Button>().Select(b => b.Content)),
+            MenuItem { Header: StackPanel row } => string.Join("|", row.Children.OfType<Button>().Select(Label)),
             MenuItem m => (string)m.Header!,
             _ => "?"
         };
@@ -924,7 +969,7 @@ public sealed class WindowTests : IDisposable
         var buttons = row.Children.OfType<Button>().ToList();
         menu.Close();
         Assert.Equal("Say", ((StackPanel)buttons[0].Content!).Children.OfType<TextBlock>().Single().Text);
-        Assert.Equal(["Rename", "Extract all"], buttons.Skip(1).Select(b => b.Content as string));
+        Assert.Equal(["Rename", "Extract all"], buttons.Skip(1).Select(Label));
         // Extracting a whole archive makes no sense in a folder, so it's greyed rather than gone.
         Assert.Equal([true, true, false], buttons.Select(b => b.IsEnabled));
     }
@@ -942,7 +987,7 @@ public sealed class WindowTests : IDisposable
         List<string> Tags(ListBox list) => list.Items.OfType<ListBoxItem>().Select(i => (string)i.Tag!).ToList();
 
         // Available is A to Z, separator first.
-        var names = available.Items.OfType<ListBoxItem>().Skip(1).Select(i => (string)i.Content!).ToList();
+        var names = available.Items.OfType<ListBoxItem>().Skip(1).Select(CustomizeDialog.TextOf).ToList();
         Assert.Equal(names.Order(StringComparer.CurrentCultureIgnoreCase), names);
         Assert.Equal("Separator", Tags(available)[0]);
 
@@ -951,14 +996,14 @@ public sealed class WindowTests : IDisposable
         shown.SelectedItems.Add(shown.Items[2]);
         Click("GroupButton");
         Assert.Equal(["Open", "Group:Command:abc|Edit", "Paste"], Tags(shown));
-        Assert.Equal("[ Echo | Edit ]", ((ListBoxItem)shown.Items[1]!).Content);
+        Assert.Equal("[ Echo | Edit ]", CustomizeDialog.TextOf((ListBoxItem)shown.Items[1]!));
 
         // Removing a line of buttons sends its items back to Available, in order.
         shown.SelectedItem = shown.Items[1];
         Click("RemoveButton");
         Assert.Contains("Command:abc", Tags(available));
         Assert.Contains("Edit", Tags(available));
-        names = available.Items.OfType<ListBoxItem>().Skip(1).Select(i => (string)i.Content!).ToList();
+        names = available.Items.OfType<ListBoxItem>().Skip(1).Select(CustomizeDialog.TextOf).ToList();
         Assert.Equal(names.Order(StringComparer.CurrentCultureIgnoreCase), names);
 
         shown.SelectedItems!.Clear();
@@ -1301,6 +1346,41 @@ public sealed class WindowTests : IDisposable
         Assert.Equal("New archive (2)", dialog.FindControl<TextBox>("NameBox")!.Text);
         dialog.Close();
         await making;
+    }
+
+    // Add folder is a typed path, starting on the active panel's folder. One that can't be found is warned
+    // about once, then added anyway: a share may need a login, a drive may be unplugged.
+    [AvaloniaFact]
+    public async Task FavoritesTakeATypedPathEvenOneNotFound()
+    {
+        var window = await Open(new AppSettings(Favorites: [], DefaultFavoritesAdded: true));
+        var editing = window.EditFavorites();
+        var dialog = (FavoritesDialog)await DialogOf(window);
+        dialog.GetLogicalDescendants().OfType<SplitButton>().Single().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(SplitButton.ClickEvent));
+        var prompt = await DialogOf(dialog);
+        var box = prompt.FindDescendantOfType<TextBox>()!;
+        Assert.Equal(Left, box.Text);
+        Key(prompt, Avalonia.Input.Key.Enter);
+        await Settle(() => dialog.OwnedWindows.Count == 0);
+
+        foreach (var typed in new[] { @"\\work-nas\docs\", Path.Combine(_root, "unplugged") })
+        {
+            var adding = dialog.AddTyped();
+            prompt = await DialogOf(dialog);
+            prompt.FindDescendantOfType<TextBox>()!.Text = typed;
+            Key(prompt, Avalonia.Input.Key.Enter);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(prompt.GetLogicalDescendants().OfType<TextBlock>(), t => t.IsVisible && t.Text?.StartsWith("Can't find that folder") == true);
+            Key(prompt, Avalonia.Input.Key.Enter);
+            await adding;
+        }
+        Assert.Equal([Left, @"\\work-nas\docs", Path.Combine(_root, "unplugged")], dialog.Paths);
+        // The share isn't marked missing just because it can't be reached from here; the local one is.
+        var rows = dialog.FindControl<ListBox>("List")!.Items.OfType<ListBoxItem>().ToList();
+        Assert.DoesNotContain(rows[1].GetLogicalDescendants().OfType<TextBlock>(), t => t.Text?.Contains("not found") == true);
+        Assert.Contains(rows[2].GetLogicalDescendants().OfType<TextBlock>(), t => t.Text?.Contains("not found") == true);
+        dialog.Close();
+        await editing;
     }
 
     [AvaloniaFact]
@@ -1810,6 +1890,9 @@ public sealed class WindowTests : IDisposable
         Panel(window, "LeftPanel").Select("notes.md");
         await Shot(() => Key(window, Avalonia.Input.Key.F5), "conflict");
     }
+
+    // A menu button's words: the button is the label, or an icon then the label.
+    private static string? Label(Button button) => button.Content as string ?? (button.Content as StackPanel)?.Children.OfType<TextBlock>().LastOrDefault()?.Text;
 
     private static async Task<Window> DialogOf(Window owner)
     {

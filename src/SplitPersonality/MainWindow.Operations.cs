@@ -856,6 +856,9 @@ public partial class MainWindow
         var kind = panel.Location.Kind;
         // While a line of buttons is being built, Add only notes what the item would be.
         List<(string Header, Func<Task> Action, string? Gesture, bool Enabled)>? capture = null;
+        // The built-in command being added, for its icon.
+        AppCommand? adding = null;
+        var look = (_settings.Display ?? new()).MenuButtons;
         void Add(string header, Func<Task> action, string? gesture = null, bool enabled = true)
         {
             if (capture != null)
@@ -864,6 +867,7 @@ public partial class MainWindow
                 return;
             }
             var item = new MenuItem { Header = header, IsEnabled = enabled };
+            if (adding is { Icon.Length: > 0 } command) item.Icon = Glyph(command.Icon, enabled);
             // Some shortcuts, like \ and *, aren't gestures Avalonia can show.
             try { if (gesture != null) item.InputGesture = KeyGesture.Parse(gesture); } catch (ArgumentException) { }
             item.Click += async (_, _) => await Run(action);
@@ -885,7 +889,7 @@ public partial class MainWindow
         void AddCommand(CustomCommand command)
         {
             var item = new MenuItem { Header = command.Name, InputGesture = CustomCommands.Gesture(command) };
-            if (CustomCommands.Icon(command) is { } icon) item.Icon = new Image { Source = icon, Width = 16, Height = 16 };
+            if (CommandIcons.View(command) is { } icon) item.Icon = icon;
             ToolTip.SetTip(item, CommandTip(command));
             item.Click += (_, _) => RunCommand(command, panel);
             EditOnRightClick(item, command);
@@ -899,6 +903,7 @@ public partial class MainWindow
             Button Make(object content, string tip, bool enabled, Func<Task> action)
             {
                 var button = new Button { Content = content, IsEnabled = enabled, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center };
+                if (look == ButtonLook.Icons) button.MinWidth = 36; // a label's width would leave the icon floating
                 ToolTip.SetTip(button, tip);
                 button.Click += async (_, _) =>
                 {
@@ -913,8 +918,9 @@ public partial class MainWindow
                 if (CustomCommands.Find(key, _settings.Commands) is { } command)
                 {
                     var content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
-                    if (CustomCommands.Icon(command) is { } icon) content.Children.Add(new Image { Source = icon, Width = 16, Height = 16 });
-                    content.Children.Add(new TextBlock { Text = command.Label is { Length: > 0 } label ? label : command.Name, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+                    if (look != ButtonLook.Labels && CommandIcons.View(command) is { } icon) content.Children.Add(icon);
+                    if (look != ButtonLook.Icons || content.Children.Count == 0)
+                        content.Children.Add(new TextBlock { Text = command.Label is { Length: > 0 } label ? label : command.Name, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
                     EditOnRightClick(Make(content, $"{command.Name}\n{CommandTip(command)}", true, () => Sync(() => RunCommand(command, panel))), command);
                     continue;
                 }
@@ -925,7 +931,12 @@ public partial class MainWindow
                 capture = null;
                 var text = shown?.Button ?? MenuItems.ButtonLabel(key);
                 var tip = (found.Header ?? builtIn.Name) + (found.Gesture != null ? $" ({found.Gesture})" : "");
-                Make(text, tip, found.Header != null && found.Enabled, found.Action ?? (() => Task.CompletedTask));
+                var enabled = found.Header != null && found.Enabled;
+                object face = look == ButtonLook.Labels || builtIn.Icon.Length == 0 ? text
+                    : look == ButtonLook.Icons ? Glyph(builtIn.Icon, enabled)
+                    : new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6, Children =
+                        { Glyph(builtIn.Icon, enabled), new TextBlock { Text = text, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center } } };
+                Make(face, tip, enabled, found.Action ?? (() => Task.CompletedTask));
             }
             menu.Items.Add(new MenuItem { Header = row, Classes = { "buttons" }, StaysOpenOnClick = true });
         }
@@ -947,9 +958,23 @@ public partial class MainWindow
         MenuShow? Emit(AppCommand command)
         {
             var show = command.InMenu != null ? command.InMenu(spot) : new MenuShow(command.Name);
+            adding = command;
             if (show != null) Add(show.Label, show.Run ?? (() => command.Run(this, panel)), show.ShowShortcut ? ShortcutOf(command) : null, show.Enabled);
+            adding = null;
             return show;
         }
+    }
+
+    // A built-in command's line icon, drawn like the toolbar's in the theme's icon color; faded when it can't be used.
+    internal static Avalonia.Controls.Shapes.Path Glyph(string data, bool enabled = true)
+    {
+        var glyph = new Avalonia.Controls.Shapes.Path
+        {
+            Width = 16, Height = 16, Stretch = Avalonia.Media.Stretch.Uniform, StrokeThickness = 1.5,
+            StrokeJoin = Avalonia.Media.PenLineJoin.Round, Data = Avalonia.Media.Geometry.Parse(data), Opacity = enabled ? 1 : 0.4
+        };
+        glyph.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppIconBrush"));
+        return glyph;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

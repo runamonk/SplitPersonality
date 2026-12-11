@@ -19,6 +19,43 @@ public class CommandIconTests : IDisposable
         Directory.Delete(_root, true);
     }
 
+    // With line icons, a command's icon is tinted: shown through a mask in the theme's icon colour, the light parts
+    // strongest on a dark theme and the dark parts on a light one. Without, it's the program's own.
+    [AvaloniaFact]
+    public void CommandIconsAreTintedWhenTheThemeUsesLineIcons()
+    {
+        var was = AppThemes.All.Single(t => t.Name == "Dark");
+        try
+        {
+            var command = new CustomCommand("c", "cmd", "\"C:\\Windows\\System32\\cmd.exe\" {folder}");
+            AppThemes.Apply(was with { LineIcons = false });
+            Assert.IsType<Avalonia.Controls.Image>(CommandIcons.View(command));
+            AppThemes.Apply(was with { LineIcons = true });
+            var tinted = Assert.IsType<Avalonia.Controls.Shapes.Rectangle>(CommandIcons.View(command));
+            Assert.IsType<Avalonia.Media.ImageBrush>(tinted.OpacityMask);
+
+            // One white pixel and one black, both solid.
+            var icon = new Avalonia.Media.Imaging.WriteableBitmap(new Avalonia.PixelSize(2, 1), new Avalonia.Vector(96, 96),
+                Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);
+            using (var frame = icon.Lock())
+                System.Runtime.InteropServices.Marshal.Copy(new byte[] { 255, 255, 255, 255, 0, 0, 0, 255 }, 0, frame.Address, 8);
+            byte[] Alphas(bool dark)
+            {
+                var mask = CommandIcons.Mask(icon, dark)!;
+                var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(8);
+                try
+                {
+                    mask.CopyPixels(new Avalonia.PixelRect(0, 0, 2, 1), buffer, 8, 8);
+                    return [System.Runtime.InteropServices.Marshal.ReadByte(buffer, 3), System.Runtime.InteropServices.Marshal.ReadByte(buffer, 7)];
+                }
+                finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buffer); }
+            }
+            Assert.Equal(new byte[] { 255, 89 }, Alphas(dark: true));
+            Assert.Equal(new byte[] { 89, 255 }, Alphas(dark: false));
+        }
+        finally { AppThemes.Apply(was); }
+    }
+
     private string Picture(string name, byte fill)
     {
         var path = Path.Combine(_root, name);
