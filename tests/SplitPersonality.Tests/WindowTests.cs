@@ -1076,6 +1076,26 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void FileIconsFollowTheIconColorUnlessTheyHaveTheirOwn()
+    {
+        var theme = AppThemes.All[0];
+        string Brush() => ((Avalonia.Media.SolidColorBrush)Avalonia.Application.Current!.Resources["AppFileIconBrush"]!).Color.ToString();
+        try
+        {
+            AppThemes.Apply(theme);
+            Assert.Equal(Avalonia.Media.Color.Parse(theme.Icon).ToString(), Brush());
+            AppThemes.Apply(theme with { FileIcon = "#FF8800" });
+            Assert.Equal(Avalonia.Media.Color.Parse("#FF8800").ToString(), Brush());
+        }
+        finally { AppThemes.Apply(theme); }
+
+        // Saved only when set, and checked like the other colors.
+        var json = ThemeCatalog.Serialize([theme with { Name = "Own", FileIcon = "#FF8800" }, AppThemes.All[1]]);
+        Assert.Equal(["#FF8800", null], ThemeCatalog.Parse(json).Select(t => t.FileIcon));
+        Assert.Throws<InvalidDataException>(() => ThemeCatalog.Parse(ThemeCatalog.Serialize([theme with { FileIcon = "orange-ish" }])));
+    }
+
+    [AvaloniaFact]
     public async Task RowsDrawLineIconsUnlessTheThemeTurnsThemOff()
     {
         FileRow Row(MainWindow w, string name) => ((IList<FileRow>)Panel(w, "LeftPanel").List.ItemsSource!).Single(r => r.Name == name);

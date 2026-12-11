@@ -12,7 +12,7 @@
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="local:QuickOpenItem">
             <Grid ColumnDefinitions="28,*,Auto" Margin="2,3">
-              <Path Data="{Binding IconData}" Width="18" Height="18" Stretch="Uniform" Stroke="{DynamicResource AppIconBrush}" StrokeThickness="1.4" VerticalAlignment="Center" />
+              <Path Data="{Binding IconData}" Width="18" Height="18" Stretch="Uniform" Stroke="{DynamicResource AppFileIconBrush}" StrokeThickness="1.4" VerticalAlignment="Center" />
               <StackPanel Grid.Column="1" Spacing="2">
                 <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                 <TextBlock Text="{Binding Location}" FontSize="11" Opacity="0.6" TextTrimming="PrefixCharacterEllipsis" />
