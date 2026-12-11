@@ -176,13 +176,69 @@ public partial class FilePanel
         }
         if (TabStrip(upright: false) is not { } strip) return;
         var spotFor = placement == TabPlacement.Bottom ? TabsBottom : TabsTop;
-        spotFor.Child = new ScrollViewer
+        spotFor.Child = Scroller(strip, _tabs.IndexOf(_tab));
+        spotFor.IsVisible = true;
+    }
+
+    // Tabs that don't fit scroll with ‹ › buttons at the ends (and the wheel), not a scrollbar over them.
+    private static Grid Scroller(StackPanel strip, int current)
+    {
+        var viewer = new ScrollViewer
         {
             Content = strip,
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
         };
-        spotFor.IsVisible = true;
+        Button Arrow(string text, string tip, int direction)
+        {
+            var button = new Button
+            {
+                Content = text, Classes = { "quiet" }, Padding = new Thickness(6, 0), MinHeight = 0, FontSize = 14, Focusable = false,
+                VerticalAlignment = VerticalAlignment.Stretch, IsVisible = false
+            };
+            ToolTip.SetTip(button, tip);
+            AutomationProperties.SetName(button, tip);
+            button.Click += (_, _) => viewer.Offset = viewer.Offset.WithX(viewer.Offset.X + direction * Math.Max(80, viewer.Viewport.Width * 0.7));
+            return button;
+        }
+        var left = Arrow("‹", "Scroll tabs left", -1);
+        var right = Arrow("›", "Scroll tabs right", 1);
+        void Update()
+        {
+            var spare = viewer.Extent.Width - viewer.Viewport.Width;
+            left.IsVisible = right.IsVisible = spare > 1;
+            left.IsEnabled = viewer.Offset.X > 1;
+            right.IsEnabled = viewer.Offset.X < spare - 1;
+        }
+        viewer.ScrollChanged += (_, _) => Update();
+        viewer.SizeChanged += (_, _) => Update();
+        viewer.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
+        {
+            viewer.Offset = viewer.Offset.WithX(viewer.Offset.X - (e.Delta.Y + e.Delta.X) * 60);
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // Keep the tab you're on in sight, once the strip has been laid out.
+        if (current >= 0 && current < strip.Children.Count)
+        {
+            var tab = strip.Children[current];
+            void Reveal(object? sender, EventArgs e)
+            {
+                if (viewer.Viewport.Width <= 0) return;
+                viewer.LayoutUpdated -= Reveal;
+                var x = viewer.Offset.X;
+                if (tab.Bounds.Right > x + viewer.Viewport.Width) x = tab.Bounds.Right - viewer.Viewport.Width;
+                if (tab.Bounds.Left < x) x = tab.Bounds.Left;
+                viewer.Offset = viewer.Offset.WithX(x);
+            }
+            viewer.LayoutUpdated += Reveal;
+        }
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        grid.Children.Add(left);
+        Grid.SetColumn(viewer, 1);
+        grid.Children.Add(viewer);
+        Grid.SetColumn(right, 2);
+        grid.Children.Add(right);
+        return grid;
     }
 
     // This panel's tabs and a + to add one; null while there's only one tab.
