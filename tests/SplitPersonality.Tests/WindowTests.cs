@@ -1431,6 +1431,8 @@ public sealed class WindowTests : IDisposable
         Assert.Contains(Names(left), n => n.Contains(Path.GetPathRoot(_root)!.TrimEnd('\\')));
         // Drives have no date, so no Modified column there; it comes back in a folder.
         var columns = left.FindControl<DataGrid>("List")!.Columns;
+        // Headers resize and sort but don't drag around: the order was never saved, and the ghost covered the text.
+        Assert.False(left.List.CanUserReorderColumns);
         var modified = columns.Single(c => c.SortMemberPath == "Modified");
         var type = columns.Single(c => c.SortMemberPath == "Type");
         Assert.False(modified.IsVisible);
@@ -1457,6 +1459,13 @@ public sealed class WindowTests : IDisposable
         await left.Navigate(Location.Folder(Left));
         Assert.True(modified.IsVisible);
         Assert.Equal((90d, 90d), (size.Width.Value, type.Width.Value));
+        // A narrow header's label uses the whole header, not the width less the theme's unused sort-arrow slot.
+        size.Width = new DataGridLength(60);
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var label = left.List.GetVisualDescendants().OfType<DataGridColumnHeader>().First(h => h.Content as string == "Size")
+            .GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>().First(c => c.Name == "PART_ContentPresenter");
+        Assert.True(label.Bounds.Width > 40, $"label is {label.Bounds.Width} wide");
     }
 
     [AvaloniaFact]
