@@ -31,7 +31,7 @@ public sealed record Location(LocationKind Kind, string Path, string? ArchivePat
         string full;
         try { full = PathRules.Normalize(trimmed); }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
-        if (Directory.Exists(full)) return new Location(LocationKind.Folder, full);
+        if (Directory.Exists(full) || PathRules.IsServer(full)) return new Location(LocationKind.Folder, full);
         // Walk up until an archive file turns up; the rest is the folder inside it.
         for (var candidate = full; candidate != null; candidate = System.IO.Path.GetDirectoryName(candidate))
         {
@@ -79,8 +79,15 @@ public sealed record Location(LocationKind Kind, string Path, string? ArchivePat
                 return (Folder(System.IO.Path.GetDirectoryName(ArchivePath!)!), System.IO.Path.GetFileName(ArchivePath!));
             case LocationKind.Folder:
                 var parent = System.IO.Path.GetDirectoryName(Path);
-                // A drive's parent is the list of drives, with the drive selected.
-                return parent == null ? (Computer, Path) : (Folder(parent), System.IO.Path.GetFileName(Path));
+                if (parent != null) return (Folder(parent), System.IO.Path.GetFileName(Path));
+                // A share's parent is its server's list of shares; a drive's or server's is the list of drives.
+                if (Path.StartsWith(@"\\", StringComparison.Ordinal) && !PathRules.IsServer(Path))
+                {
+                    var share = Path.TrimEnd('\\');
+                    var slash = share.LastIndexOf('\\');
+                    return (Folder(share[..slash]), share[(slash + 1)..]);
+                }
+                return (Computer, Path);
             case LocationKind.Device:
                 return (Parent ?? Computer, Name);
             case LocationKind.Search:

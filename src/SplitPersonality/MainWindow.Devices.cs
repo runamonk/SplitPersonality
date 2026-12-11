@@ -12,6 +12,13 @@ public partial class MainWindow
 
     private IntPtr OwnerHandle => TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
 
+    // Windows' sign-in box for a network place; off the UI thread, since it waits for the person.
+    internal Task<bool> SignIn(string path)
+    {
+        var owner = OwnerHandle;
+        return Task.Run(() => Network.SignIn(path, owner));
+    }
+
     private static string Describe(IReadOnlyList<FileEntry> entries) => entries.Count == 1 ? entries[0].Name : $"{entries.Count} items";
 
     // Between a device and a folder on disk, either way, or between two devices.

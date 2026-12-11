@@ -35,6 +35,35 @@ public sealed class CoreTests : IDisposable
     public void FiltersMatchNamesWildcardsAndExclusions(string filter, string name, bool kept) =>
         Assert.Equal(kept, new NameFilter(filter).Matches(name));
 
+    // "\\server" lists its shares; Up climbs a share to its server, then to the drives.
+    [Fact]
+    public void ServersAreAPlaceAndSharesClimbToThem()
+    {
+        Assert.True(PathRules.IsServer(@"\\work-nas"));
+        Assert.True(PathRules.IsServer(@"\\work-nas\"));
+        Assert.False(PathRules.IsServer(@"\\work-nas\docs"));
+        Assert.False(PathRules.IsServer(@"\\?\C:\Windows"));
+        Assert.False(PathRules.IsServer(@"C:\"));
+        Assert.Equal(@"\\work-nas", PathRules.Normalize(@"\\work-nas\"));
+        Assert.Equal(new Location(LocationKind.Folder, @"\\work-nas"), Location.Parse(@"\\work-nas"));
+
+        var up = Location.Folder(@"\\work-nas\docs\2024").Up()!.Value;
+        Assert.Equal((Location.Folder(@"\\work-nas\docs"), "2024"), up);
+        up = up.Location.Up()!.Value;
+        Assert.Equal((Location.Folder(@"\\work-nas"), "docs"), up);
+        Assert.Equal(Location.Computer, up.Location.Up()!.Value.Location);
+
+        // This machine only shares hidden ones (C$, ADMIN$), which stay out like in Explorer.
+        // Turned away for want of a login: those ask for one. Anything else, or off the network, doesn't.
+        Assert.True(Network.WantsLogin(@"\\work-nas\docs", new IOException("The user name or password is incorrect.", unchecked((int)0x8007052E))));
+        Assert.True(Network.WantsLogin(@"\\work-nas", new UnauthorizedAccessException()));
+        Assert.False(Network.WantsLogin(@"\\work-nas\docs", new IOException("The network path was not found.", unchecked((int)0x80070035))));
+        Assert.False(Network.WantsLogin(@"C:\Secret", new UnauthorizedAccessException()));
+
+        // Only where file sharing runs, which build machines may not have.
+        if (Directory.Exists(@"\\localhost\C$")) Assert.DoesNotContain(FolderListing.List(@"\\localhost"), e => e.Name.EndsWith('$'));
+    }
+
     [Fact]
     public void LocationsReadFoldersArchivesAndFoldersInsideArchives()
     {
