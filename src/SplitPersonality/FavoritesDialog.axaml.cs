@@ -19,6 +19,7 @@ public partial class FavoritesDialog : Window
             else if (e.Key == Key.Delete && List.SelectedItems?.Count > 0) { e.Handled = true; Remove(); }
         };
         List.SelectionChanged += (_, _) => UpdateButtons();
+        List.DoubleTapped += async (_, _) => await EditPicked();
     }
 
     internal MenuFlyout KnownMenu => (MenuFlyout)AddButton.Flyout!;
@@ -47,19 +48,39 @@ public partial class FavoritesDialog : Window
     {
         if (Owner is not MainWindow main) return;
         var start = main.Active.Location is { Kind: Core.LocationKind.Folder } here ? here.Path : "";
+        if (await AskPath("Add a favorite", start, "Add") is { } path) Add(path);
+    }
+
+    // The picked favorite, changed in place; double-clicking one does the same.
+    internal async Task EditPicked()
+    {
+        if (Picked() is not [var index] || List.Items[index] is not ListBoxItem { Tag: string path } || path == AppSettings.FavoriteSeparator) return;
+        if (await AskPath("Edit favorite", path, "Save", path) is not { } changed) return;
+        List.Items[index] = Row(changed);
+        ((ListBoxItem)List.Items[index]!).IsSelected = true;
+        UpdateButtons();
+    }
+
+    // Asks for a path, cleaned up; null when cancelled. Editing is the favorite being changed, which may keep its path.
+    private async Task<string?> AskPath(string title, string start, string action, string? editing = null)
+    {
+        if (Owner is not MainWindow main) return null;
         string? warned = null;
-        var text = await main.Prompt("Add a favorite", @"A folder, a network share (\\server\share) or a server (\\server).", start, "Add", Check, owner: this);
-        if (text != null) Add(Clean(text));
+        var text = await main.Prompt(title, @"A folder, a network share (\\server\share) or a server (\\server).", start, action, Check, owner: this);
+        return text == null ? null : Clean(text);
 
         string? Check(string text)
         {
             var trimmed = text.Trim();
             if (trimmed.Length == 0) return "Type a path.";
-            try { Clean(trimmed); }
+            string clean;
+            try { clean = Clean(trimmed); }
             catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return "That isn't a path."; }
+            if (Has(clean) && !(editing != null && PathRules.AreEqual(Core.KnownFolders.Resolve(clean), Core.KnownFolders.Resolve(editing))))
+                return "That's already a favorite.";
             if (Core.Location.Parse(trimmed) is { Kind: not (Core.LocationKind.Computer or Core.LocationKind.Network) } || trimmed == warned) return null;
             warned = trimmed;
-            return "Can't find that folder from here. Add again to add it anyway.";
+            return $"Can't find that folder from here. {action} again to {action.ToLowerInvariant()} it anyway.";
         }
         static string Clean(string text) =>
             text.Trim().StartsWith("shell:", StringComparison.OrdinalIgnoreCase) ? text.Trim() : PathRules.Normalize(text);
@@ -110,6 +131,7 @@ public partial class FavoritesDialog : Window
         UpButton.IsEnabled = picked.Count > 0 && picked[0] > 0;
         DownButton.IsEnabled = picked.Count > 0 && picked[^1] < List.Items.Count - 1;
         RemoveButton.IsEnabled = picked.Count > 0;
+        EditButton.IsEnabled = picked is [var one] && List.Items[one] is ListBoxItem { Tag: string path } && path != AppSettings.FavoriteSeparator;
         EmptyText.IsVisible = List.Items.Count == 0;
         // Filled ahead, not as it opens: a menu filled while opening showed up empty.
         FillKnownMenu();
@@ -119,6 +141,7 @@ public partial class FavoritesDialog : Window
         List.Items.OfType<ListBoxItem>().Select((item, i) => (item, i)).Where(x => x.item.IsSelected).Select(x => x.i).ToList();
 
     private async void Add_Click(object? sender, RoutedEventArgs e) => await AddTyped();
+    private async void Edit_Click(object? sender, RoutedEventArgs e) => await EditPicked();
 
     // After the last picked row, or at the end.
     private void AddSeparator_Click(object? sender, RoutedEventArgs e)
