@@ -65,6 +65,9 @@
           </Button>
         </TextBox.InnerRightContent>
       </TextBox>
+      <!-- The box's path when it isn't being typed in, trimmed in the middle; clicks go through to the box. -->
+      <TextBlock x:Name="PathLabel" FontSize="13" Margin="15,0,36,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                 TextTrimming="PathSegmentEllipsis" />
     </Grid>
 
     <!-- Tabs show once there's more than one, in one of these depending on settings. -->
