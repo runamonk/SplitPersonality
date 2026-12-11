@@ -4,7 +4,7 @@
         Title="Favorites" Width="560" Height="440" MinWidth="400" MinHeight="300"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource AppSurfaceBrush}">
-  <Grid Margin="26" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+  <Grid Margin="{DynamicResource AppDialogMargin}" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
     <TextBlock Text="Favorites" FontSize="23" FontWeight="SemiBold" />
     <TextBlock Grid.Row="1" Text="The star's list, in this order. Ctrl+D adds or removes the folder you're in." Opacity="0.65" TextWrapping="Wrap" />
     <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="12">
@@ -24,6 +24,7 @@
             <MenuFlyout Placement="BottomEdgeAlignedLeft" />
           </SplitButton.Flyout>
         </SplitButton>
+        <Button Classes="action" Content="Add separator" HorizontalAlignment="Stretch" Click="AddSeparator_Click" />
         <Button x:Name="UpButton" Classes="action" Content="Move up" HorizontalAlignment="Stretch" Click="Up_Click" />
         <Button x:Name="DownButton" Classes="action" Content="Move down" HorizontalAlignment="Stretch" Click="Down_Click" />
         <Button x:Name="RemoveButton" Classes="action" Content="Remove" HorizontalAlignment="Stretch" Click="Remove_Click" />

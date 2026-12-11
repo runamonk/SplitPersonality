@@ -6,6 +6,9 @@ namespace SplitPersonality;
 
 // Everything lives in %LOCALAPPDATA%\SplitPersonality\settings.json. Missing values take the defaults here,
 // so settings from an older version still load.
+// Adding a setting: it goes in exports by itself. If it's this PC's state instead (window, open folders, history,
+// one-time flags), add it to SettingsTransfer.WithStateOf. A file it needs (like command icons) has to be carried
+// in SettingsTransfer too.
 internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = null,
     int? WindowX = null, int? WindowY = null, double? WindowWidth = null, double? WindowHeight = null, bool WindowMaximized = false,
     bool AllowMultipleCopies = false, bool RunAsAdministrator = false, UpdateSettings? Updates = null,
@@ -27,7 +30,10 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     // so they work on any PC (and in an export).
     public static readonly string[] DefaultFavorites = ["shell:Desktop", "shell:Downloads"];
 
-    // As stored: a path or a shell:Name.
+    // A line between favorites in the star's menu.
+    public const string FavoriteSeparator = "-";
+
+    // As stored: a path, a shell:Name or a separator.
     [JsonIgnore] public string[] FavoriteList => Favorites ?? DefaultFavorites;
 
     // Puts the default favorites in front of a list saved before there were any, once, so taking one out sticks.
@@ -110,7 +116,7 @@ internal sealed record StartupSettings(bool RememberFolders = true, string? Left
 internal sealed record DisplaySettings(bool ShowHidden = false, bool ShowSystem = false, bool FoldersFirst = true,
     bool ShowIcons = true, bool ExactSizes = false, bool ClearFilterOnFolderChange = true,
     bool AutoRefresh = true, string[]? Toolbar = null, string[]? Menu = null, TabPlacement Tabs = TabPlacement.Top,
-    int ConfirmTabsOver = 10);
+    int ConfirmTabsOver = 10, Density Density = Density.Comfortable);
 
 internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecycleBin = true, bool ConfirmCopyMove = false,
     ConflictMode Conflicts = ConflictMode.Ask);

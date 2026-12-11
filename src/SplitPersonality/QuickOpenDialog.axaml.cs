@@ -40,7 +40,7 @@ public partial class QuickOpenDialog : Window
     internal QuickOpenDialog(AppSettings settings, Location current) : this()
     {
         _options = settings.QuickOpen ?? new();
-        var favorites = settings.FavoriteList.Select(KnownFolders.Resolve).ToList();
+        var favorites = settings.FavoriteList.Where(f => f != AppSettings.FavoriteSeparator).Select(KnownFolders.Resolve).ToList();
         foreach (var path in favorites) _local.Add(Item(path, "Favorite"));
         foreach (var path in (settings.RecentFolders ?? []).Where(p => !PathRules.AreEqual(p, current.Path) && !favorites.Contains(p, PathRules.Comparer)))
             _local.Add(Item(path, "Recent"));

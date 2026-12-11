@@ -42,9 +42,9 @@ had last time (or the fixed folders set in Settings), then your home folder.
   Home, same-folder-in-the-other-panel, new folder, terminal and Explorer buttons can be added, and your own commands.
   Right-click the toolbar ("Customize the toolbar…") to add, remove and reorder buttons in their own window.
 - The folder box is editable, and its dropdown (or Alt+Down) lists the last 20 folders.
-- The star opens favorites: add or remove this folder (or Ctrl+D), jump to one, or "Edit favorites…" to reorder,
+- The star opens favorites: add this folder (Ctrl+D adds or removes it), jump to one, or "Edit favorites…" to reorder,
   add and remove them in their own window, where folders that are gone are marked. It starts with Desktop and Downloads (added once to an older list; remove them and they stay gone);
-  the arrow on "Add folder…" lists Windows' other folders (Documents, Pictures, OneDrive and so on) to add in one click.
+  "Add separator" puts a line between groups; the arrow on "Add folder…" lists Windows' other folders (Documents, Pictures, OneDrive and so on) to add in one click.
 - Windows' own folders go by Explorer's names anywhere a path does: `shell:Downloads`, `shell:Desktop`, `shell:Documents`,
   `shell:Pictures`, `shell:Music`, `shell:Videos`, `shell:Profile`, `shell:OneDrive` and so on, wherever Windows has put them.
   A favorite saved that way follows the folder to another PC.
@@ -224,6 +224,9 @@ Debug builds get a plain .NET build of the helper beside them, so this works fro
 there points Windows at that build until it's turned on from another copy.
 
 ## Themes
+
+The lines button beside it sets the density: Compact, Comfortable or Spacious, which is how much room
+rows, lists, buttons and dialogs get. It changes straight away.
 
 The palette button in the bottom bar switches themes. **Edit themes…** opens the same
 editor as Brain Pending. Themes are stored in `%LOCALAPPDATA%\SplitPersonality\themes.json`

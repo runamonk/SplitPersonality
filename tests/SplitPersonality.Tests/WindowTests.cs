@@ -1207,6 +1207,53 @@ public sealed class WindowTests : IDisposable
         Assert.Equal([.. AppSettings.DefaultFavorites, Left], AppSettings.Read(SettingsFile).Favorites ?? []);
     }
 
+    [AvaloniaFact]
+    public async Task FavoritesCanHaveSeparators()
+    {
+        var photos = Path.Combine(Left, "photos");
+        var window = await Open(new AppSettings(Favorites: ["-", Left, "-", "-", photos, "-"], DefaultFavoritesAdded: true));
+        // The panel is in Left, already a favorite, so there's no add item. Doubled and end separators
+        // collapse: Left, line, photos, line, Edit.
+        var menu = Panel(window, "LeftPanel").FavoritesMenu()!;
+        Assert.Equal(["MenuItem", "Separator", "MenuItem", "Separator", "MenuItem"], menu.Items.Select(i => i!.GetType().Name));
+        Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), i => i.Header is string text && text.Contains("Remove"));
+        // In a folder that isn't one, adding is offered first.
+        await Panel(window, "LeftPanel").Navigate(Location.Folder(Right));
+        Assert.Equal("Add this folder to favorites", Panel(window, "LeftPanel").FavoritesMenu()!.Items.OfType<MenuItem>().First().Header);
+
+        var dialog = new FavoritesDialog([Left, photos]);
+        dialog.FindControl<ListBox>("List")!.Items.OfType<ListBoxItem>().First().IsSelected = true;
+        dialog.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == "Add separator")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal([Left, "-", photos], dialog.Paths);
+        // More than one is fine.
+        dialog.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == "Add separator")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(2, dialog.Paths.Count(p => p == "-"));
+    }
+
+    [AvaloniaFact]
+    public async Task DensityChangesTheSpacing()
+    {
+        var display = new DisplaySettings(Density: Density.Compact);
+        var window = await Open(new AppSettings(Display: display));
+        Assert.Equal(22.0, Avalonia.Application.Current!.Resources["AppRowHeight"]);
+        Assert.Equal(new Thickness(16), Avalonia.Application.Current.Resources["AppDialogMargin"]);
+        // The toolbar is rebuilt with the settings, so look its first button up each time.
+        double Tool() => Panel(window, "LeftPanel").GetLogicalDescendants().OfType<Button>().First(b => b.Classes.Contains("quiet") && b.Height > 0).Height;
+        Assert.Equal(26, Tool());
+
+        // The status bar's menu switches it straight away, and remembers it.
+        void Pick(string name) => window.DensityMenu().Items.OfType<MenuItem>().Single(i => (string)i.Header! == name)
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Pick("Spacious");
+        Assert.Equal(Density.Spacious, AppSettings.Read(SettingsFile).Display!.Density);
+        Assert.Equal(32.0, Avalonia.Application.Current.Resources["AppRowHeight"]);
+        Assert.Equal(36, Tool());
+        Pick("Comfortable");
+        Assert.Equal(30, Tool());
+    }
+
     // Not a check: renders the window so it can be looked at. Set SPLIT_SCREENSHOTS to a folder to get the pictures.
     [AvaloniaFact]
     public async Task Screenshots()
@@ -1254,6 +1301,18 @@ public sealed class WindowTests : IDisposable
                 center.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "window-tabs-center.png"));
                 center.Close();
                 window.Activate();
+                foreach (var density in Enum.GetValues<Density>())
+                {
+                    DensityStyles.Apply(density);
+                    var favorites = new FavoritesDialog(["shell:Desktop", "shell:Downloads", "-", Left, Path.Combine(Left, "photos")]);
+                    favorites.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(300, TestContext.Current.CancellationToken);
+                    Dispatcher.UIThread.RunJobs();
+                    favorites.CaptureRenderedFrame()?.Save(Path.Combine(folder!, $"dialog-favorites-{density}.png"));
+                    favorites.Close();
+                }
+                DensityStyles.Apply(Density.Comfortable);
                 await DeviceShots(window, folder!);
                 await DialogShots(window, folder!);
                 var editor = new ThemeEditorDialog(new ThemeCatalog(SettingsFile), "Dark");

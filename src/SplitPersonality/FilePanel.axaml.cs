@@ -522,7 +522,8 @@ public partial class FilePanel : UserControl
     private Button ToolButton(AppCommand item)
     {
         var icon = new Shape { Width = 18, Height = 18, Stretch = Stretch.Uniform, StrokeThickness = 1.5, StrokeJoin = PenLineJoin.Round, Data = Geometry.Parse(item.Icon) };
-        var button = new Button { Classes = { "quiet" }, Height = 30, MinWidth = 30, Padding = new Thickness(5) };
+        var button = new Button { Classes = { "quiet" }, [!HeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppToolSize"),
+            [!MinWidthProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppToolSize"), Padding = new Thickness(5) };
         Control content = icon;
         icon[!Shape.StrokeProperty] = button[!Button.ForegroundProperty];
         ToolTip.SetTip(button, ToolbarItems.Tip(item.Key));
@@ -551,7 +552,8 @@ public partial class FilePanel : UserControl
     // The program's own icon, with the label beside it when there is one. No icon and no label shows the name.
     private Button CommandButton(CustomCommand command)
     {
-        var button = new Button { Classes = { "quiet" }, Height = 30, MinWidth = 30, Padding = new Thickness(5), Tag = command };
+        var button = new Button { Classes = { "quiet" }, [!HeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppToolSize"),
+            [!MinWidthProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppToolSize"), Padding = new Thickness(5), Tag = command };
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
         if (CustomCommands.Icon(command) is { } icon) content.Children.Add(new Image { Source = icon, Width = 16, Height = 16 });
         var text = command.Label is { Length: > 0 } label ? label : content.Children.Count == 0 ? command.Name : null;
@@ -652,27 +654,38 @@ public partial class FilePanel : UserControl
         menu.ShowAt(anchor);
     }
 
-    private void ShowFavorites(Control anchor)
+    private void ShowFavorites(Control anchor) => FavoritesMenu()?.ShowAt(anchor);
+
+    internal MenuFlyout? FavoritesMenu()
     {
-        if (Host is not { } host) return;
+        if (Host is not { } host) return null;
         // Folders on devices can't be found again by path next time, so they can't be favorites.
         var here = Location.Kind is not (LocationKind.Computer or LocationKind.Device);
         var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
-        var toggle = new MenuItem
+        // Only adding: one already a favorite is taken out in Edit favorites (or with Ctrl+D).
+        if (!here || !host.Settings.IsFavorite(Location.Path))
         {
-            Header = here && host.Settings.IsFavorite(Location.Path) ? "Remove this folder from favorites" : "Add this folder to favorites",
-            InputGesture = new KeyGesture(Key.D, KeyModifiers.Control), IsEnabled = here
-        };
-        toggle.Click += (_, _) => host.ToggleFavorite(this);
-        menu.Items.Add(toggle);
-        var favorites = host.Settings.FavoriteList.Select(KnownFolders.Resolve).ToList();
-        if (favorites.Count > 0) menu.Items.Add(new Separator());
-        foreach (var path in favorites) menu.Items.Add(FolderItem(FolderHeader(path), path, here && PathRules.AreEqual(path, Location.Path)));
-        menu.Items.Add(new Separator());
+            var add = new MenuItem { Header = "Add this folder to favorites", InputGesture = new KeyGesture(Key.D, KeyModifiers.Control), IsEnabled = here };
+            add.Click += (_, _) => host.ToggleFavorite(this);
+            menu.Items.Add(add);
+            menu.Items.Add(new Separator());
+        }
+        // One line between groups however the separators fall, and none at either end.
+        foreach (var favorite in host.Settings.FavoriteList)
+        {
+            if (favorite == AppSettings.FavoriteSeparator)
+            {
+                if (menu.Items.Count > 0 && menu.Items[^1] is not Separator) menu.Items.Add(new Separator());
+                continue;
+            }
+            var path = KnownFolders.Resolve(favorite);
+            menu.Items.Add(FolderItem(FolderHeader(path), path, here && PathRules.AreEqual(path, Location.Path)));
+        }
+        if (menu.Items.Count > 0 && menu.Items[^1] is not Separator) menu.Items.Add(new Separator());
         var edit = new MenuItem { Header = "Edit favorites…" };
         edit.Click += async (_, _) => await host.Run(host.EditFavorites);
         menu.Items.Add(edit);
-        menu.ShowAt(anchor);
+        return menu;
     }
 
     // The path box's dropdown: the last folders opened, newest first.

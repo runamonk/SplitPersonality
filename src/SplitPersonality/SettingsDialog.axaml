@@ -30,7 +30,7 @@
       <Setter Property="Margin" Value="28,-8,0,0" />
     </Style>
   </Window.Styles>
-  <StackPanel Margin="26" Spacing="14">
+  <StackPanel Margin="{DynamicResource AppDialogMargin}" Spacing="14">
     <TextBlock Text="Settings" FontSize="23" FontWeight="SemiBold" />
 
     <!-- Every tab gets the same height, so switching doesn't resize the window. -->
