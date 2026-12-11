@@ -76,7 +76,7 @@
                 BorderThickness="0,1,0,0" BorderBrush="{DynamicResource AppLineBrush}"
                 AutomationProperties.Name="Files and folders" Sorting="List_Sorting" DoubleTapped="List_DoubleTapped">
         <DataGrid.Columns>
-          <DataGridTemplateColumn Header="Name" Width="*" MinWidth="120" SortMemberPath="Name">
+          <DataGridTemplateColumn Header="Name" Width="3*" MinWidth="120" SortMemberPath="Name">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="local:FileRow">
                 <Grid ColumnDefinitions="26,*,Auto" Margin="6,0,4,0" Opacity="{Binding Opacity}" Background="Transparent">
@@ -90,8 +90,8 @@
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <!-- Search results only. -->
-          <DataGridTemplateColumn Tag="Folder" Header="Folder" Width="220" SortMemberPath="Folder" CanUserSort="True" IsVisible="False">
+          <!-- Search results only. It shares the free room with Name, which gets the larger part. -->
+          <DataGridTemplateColumn Tag="Folder" Header="Folder" Width="2*" MinWidth="100" SortMemberPath="Folder" CanUserSort="True" IsVisible="False">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="local:FileRow">
                 <TextBlock Text="{Binding FolderLabel}" ToolTip.Tip="{Binding FolderLabel}" VerticalAlignment="Center" Margin="8,0,4,0" Opacity="0.7" TextTrimming="LeadingCharacterEllipsis" />

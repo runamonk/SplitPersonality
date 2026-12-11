@@ -294,6 +294,19 @@ public partial class MainWindow : Window
         finally { _checkingDrives = false; }
     }
 
+    // Turns a column on or off, for folders or for search results, in both panels.
+    internal void ToggleColumn(bool results, string key)
+    {
+        Remember(s =>
+        {
+            var display = s.Display ?? new();
+            var hidden = (results ? display.HiddenResultColumns ?? FilePanel.HiddenInResultsAtFirst : display.HiddenColumns ?? []).ToList();
+            if (!hidden.Remove(key)) hidden.Add(key);
+            return s with { Display = results ? display with { HiddenResultColumns = [.. hidden] } : display with { HiddenColumns = [.. hidden] } };
+        });
+        foreach (var panel in new[] { LeftPanel, RightPanel }) panel.ShowColumns(panel.Location.Search);
+    }
+
     private void ApplyDisplaySettings()
     {
         DensityStyles.Apply(_settings.Display?.Density ?? Density.Comfortable);
@@ -303,6 +316,7 @@ public partial class MainWindow : Window
         foreach (var panel in new[] { LeftPanel, RightPanel })
         {
             panel.ResetWatcher();
+            panel.ShowColumns(panel.Location.Search);
             panel.BuildToolbar();
             panel.UpdateTabs();
         }

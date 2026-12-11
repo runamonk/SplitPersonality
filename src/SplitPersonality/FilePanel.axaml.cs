@@ -324,8 +324,7 @@ public partial class FilePanel : UserControl
     // Shows a search's results as they come in. The search runs on, and keeps its results, when the panel moves on.
     private void Follow(SearchRun? search)
     {
-        foreach (var column in List.Columns)
-            column.IsVisible = column.Tag switch { "Folder" => search != null, "Match" => search?.Query.Text is { Length: > 0 }, _ => true };
+        ShowColumns(search);
         if (search == _search) return;
         if (_search != null && _searchChanged != null) _search.Changed -= _searchChanged;
         _search = search;
@@ -843,9 +842,50 @@ public partial class FilePanel : UserControl
 
     private void PathBox_LostFocus(object? sender, RoutedEventArgs e) => PathBox.Text = Location.Display;
 
+    internal static readonly string[] HiddenInResultsAtFirst = ["Type"];
+
+    private static string ColumnKey(DataGridColumn column) => column.SortMemberPath ?? column.Tag as string ?? "";
+
+    // Name always shows. Folder and Match only belong to results, Match only to a text search,
+    // and any of them can be turned off from the header's right-click menu.
+    internal void ShowColumns(SearchRun? search)
+    {
+        var display = Host?.Settings.Display ?? new();
+        var hidden = search != null ? display.HiddenResultColumns ?? HiddenInResultsAtFirst : display.HiddenColumns ?? [];
+        foreach (var column in List.Columns)
+        {
+            var key = ColumnKey(column);
+            column.IsVisible = key == "Name" || (!hidden.Contains(key) && key switch
+            {
+                "Folder" => search != null,
+                "Match" => search?.Query.Text is { Length: > 0 },
+                _ => true
+            });
+        }
+        Dispatcher.UIThread.Post(NameFillsAgain, DispatcherPriority.Background);
+    }
+
+    internal MenuFlyout ColumnsMenu()
+    {
+        var search = Location.Search;
+        var display = Host?.Settings.Display ?? new();
+        var hidden = search != null ? display.HiddenResultColumns ?? HiddenInResultsAtFirst : display.HiddenColumns ?? [];
+        var menu = new MenuFlyout();
+        foreach (var column in List.Columns.OrderBy(c => c.DisplayIndex))
+        {
+            var key = ColumnKey(column);
+            if (key == "Name" || (search == null && key is "Folder" or "Match") || (key == "Match" && search?.Query.Text is not { Length: > 0 })) continue;
+            var item = new MenuItem { Header = key, ToggleType = MenuItemToggleType.CheckBox, IsChecked = !hidden.Contains(key) };
+            item.Click += (_, _) => Host?.ToggleColumn(search != null, key);
+            menu.Items.Add(item);
+        }
+        return menu;
+    }
+
     // Name fills the room the other columns leave. A fill column can only take room from the columns after it,
     // so while its edge is dragged it gets a fixed width and can grow past the panel, pushing the others over.
     private DataGridColumn NameColumn => List.Columns.First(c => c.SortMemberPath == "Name");
+    private DataGridColumn FolderColumn => List.Columns.First(c => c.SortMemberPath == "Folder");
 
     private void NameHeader_Pressed(object? sender, PointerPressedEventArgs e)
     {
@@ -853,8 +893,9 @@ public partial class FilePanel : UserControl
         if (!column.Width.IsStar || (e.Source as Visual)?.FindAncestorOfType<DataGridColumnHeader>(includeSelf: true) is not { } header) return;
         // Its own header, or the left edge of the next one, which drags the same line.
         var next = List.Columns.Where(c => c.IsVisible && c.DisplayIndex > column.DisplayIndex).MinBy(c => c.DisplayIndex);
-        if (Equals(header.Content, column.Header) || (next != null && Equals(header.Content, next.Header) && e.GetPosition(header).X < 8))
-            column.Width = new DataGridLength(column.ActualWidth);
+        if (!Equals(header.Content, column.Header) && (next == null || !Equals(header.Content, next.Header) || e.GetPosition(header).X >= 8)) return;
+        // Folder (in results) fills too; it holds its width while Name pushes it over.
+        foreach (var fills in List.Columns.Where(c => c.Width.IsStar)) fills.Width = new DataGridLength(fills.ActualWidth);
     }
 
     // Back to filling once it's no wider than the room it would fill anyway.
@@ -864,7 +905,9 @@ public partial class FilePanel : UserControl
         if (name.Width.IsStar) return;
         var bar = List.GetVisualDescendants().OfType<ScrollBar>().FirstOrDefault(b => b.Orientation == Orientation.Vertical && b.IsVisible);
         var room = List.Bounds.Width - (bar?.Bounds.Width ?? 0) - List.Columns.Where(c => c.IsVisible && c != name).Sum(c => c.ActualWidth);
-        if (name.ActualWidth <= room + 1) name.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
+        if (name.ActualWidth > room + 1) return;
+        name.Width = new DataGridLength(3, DataGridLengthUnitType.Star);
+        FolderColumn.Width = new DataGridLength(2, DataGridLengthUnitType.Star);
     }
 
     private void List_Sorting(object? sender, DataGridColumnEventArgs e)
@@ -1037,6 +1080,11 @@ public partial class FilePanel : UserControl
     private void List_ContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         e.Handled = true;
+        if ((e.Source as Visual)?.FindAncestorOfType<DataGridColumnHeader>(includeSelf: true) is { } header)
+        {
+            ColumnsMenu().ShowAt(header, showAtPointer: true);
+            return;
+        }
         // A click that lands on no row is about the folder itself; the keyboard's menu key is about the selection.
         var blank = RowAt(e.Source) == null && e.TryGetPosition(List, out _);
         Host?.ShowContextMenu(this, List, blank);

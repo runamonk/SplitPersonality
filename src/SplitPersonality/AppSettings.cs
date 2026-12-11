@@ -127,7 +127,9 @@ internal sealed record StartupSettings(bool RememberFolders = true, string? Left
 internal sealed record DisplaySettings(bool ShowHidden = false, bool ShowSystem = false, bool FoldersFirst = true,
     bool ShowIcons = true, bool ExactSizes = false, bool ClearFilterOnFolderChange = true,
     bool AutoRefresh = true, string[]? Toolbar = null, string[]? Menu = null, TabPlacement Tabs = TabPlacement.Top,
-    int ConfirmTabsOver = 10, Density Density = Density.Comfortable);
+    int ConfirmTabsOver = 10, Density Density = Density.Comfortable,
+    // Columns turned off from the header's right-click menu: in folders, and in search results (null: Type).
+    string[]? HiddenColumns = null, string[]? HiddenResultColumns = null);
 
 internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecycleBin = true, bool ConfirmCopyMove = false,
     ConflictMode Conflicts = ConflictMode.Ask);
