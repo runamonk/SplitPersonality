@@ -14,7 +14,9 @@ internal sealed class ExplorerIntegration(RegistryKey root, string helper)
     // A default verb that was there before, kept beside ours to put back.
     private const string Previous = "SplitPersonalityPrevious";
     // Folder covers Win+E and every other folder; Directory and Drive have their own defaults that win over it.
-    private static readonly string[] Classes = ["Folder", "Directory", "Drive"];
+    // CompressedFolder (.zip) and ArchiveFolder (.7z, .tar, .gz… on Windows 11) are Explorer opening archives as folders.
+    private static readonly string[] Classes = ["Folder", "Directory", "Drive", "CompressedFolder", "ArchiveFolder"];
+    internal static readonly string[] ArchiveClasses = ["CompressedFolder", "ArchiveFolder"];
 
     public static ExplorerIntegration ForThisUser() =>
         new(Registry.CurrentUser, Path.Combine(AppContext.BaseDirectory, "SplitPersonalityOpen.exe"));
@@ -22,6 +24,8 @@ internal sealed class ExplorerIntegration(RegistryKey root, string helper)
     public bool HelperExists => File.Exists(helper);
 
     private string Command => $"\"{helper}\" \"%1\"";
+    // Archives name their class, so the helper can hand one back to that class's own Open, not to this verb again.
+    private string CommandFor(string name) => ArchiveClasses.Contains(name) ? $"{Command} \"{name}\"" : Command;
 
     public bool IsOn
     {
@@ -39,6 +43,12 @@ internal sealed class ExplorerIntegration(RegistryKey root, string helper)
         get
         {
             if (!IsOn) return false;
+            // Turned on before archives were taken over too.
+            foreach (var name in ArchiveClasses)
+            {
+                using var shell = root.OpenSubKey(ShellKey(name));
+                if (shell?.GetValue("") as string != Verb) return true;
+            }
             using var command = root.OpenSubKey(ShellKey("Directory") + $@"\{Verb}\command");
             if (command?.GetValue("") is not string line || line == Command) return false;
             var registered = line.StartsWith('"') && line.IndexOf('"', 1) is var end and > 0 ? line[1..end] : line;
@@ -59,7 +69,7 @@ internal sealed class ExplorerIntegration(RegistryKey root, string helper)
                 verb.SetValue("", "Open in Split Personality");
                 verb.SetValue("Icon", Path.Combine(Path.GetDirectoryName(helper)!, "SplitPersonality.exe"));
                 using var command = verb.CreateSubKey("command");
-                command.SetValue("", Command);
+                command.SetValue("", CommandFor(name));
             }
             shell.SetValue("", Verb);
         }

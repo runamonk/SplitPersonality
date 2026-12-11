@@ -181,6 +181,8 @@ Ctrl+Shift+O opens a small search box for folders. It lists favorites, recent
 folders and drives, and completes typed paths (`~`, `%APPDATA%`, `shell:Downloads`, `\\server\share`).
 If [Everything](https://www.voidtools.com/) is running, it searches every folder on
 your drives as you type. Enter opens in the active panel; Ctrl+Enter opens in the other one.
+With nothing typed, the folder you were in before this one is picked, so Ctrl+Shift+O, Enter flips between two.
+A drive letter on its own (`C:`) means that drive.
 Settings can include files too, change the result limit and exclude folders.
 
 ### Keys
@@ -252,7 +254,9 @@ it changes Windows, so turn it on per PC.
 
 With "Open folders in Split Personality instead of File Explorer" on, folders and drives opened from
 the desktop, Win+E and other programs open in a new tab in the panel in use (or switch to a tab already showing them), and start Split Personality
-if it isn't running. Win+E, This PC and Home show the drives list.
+if it isn't running. Win+E, This PC and Home show the drives list. Archives Explorer would open as folders
+(.zip, and .7z, .tar, .gz… on Windows 11) open in Split Personality too, from a browser's download list say,
+unless "Open archives as folders" is off; then they go back to Explorer.
 
 It sets this user's default folder action (under `HKCU\Software\Classes`, no admin rights) to
 `SplitPersonalityOpen.exe`, a small native helper beside the app. It passes real folders to

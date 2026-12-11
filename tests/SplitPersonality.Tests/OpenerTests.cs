@@ -62,6 +62,26 @@ public class OpenerTests
         Assert.False(global::Program.WantsAdministrator(file));
     }
 
+    [Fact]
+    public void ArchivesGoToSplitPersonalityUnlessItLeavesThemOut()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "sp-opener-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var zip = Path.Combine(folder, "pack.zip");
+            File.WriteAllText(zip, "");
+            var settings = Path.Combine(folder, "settings.json");
+            File.WriteAllText(settings, "{}");
+            Assert.Equal(zip, global::Program.ArchiveTarget($"\"{zip}\"", settings));
+            Assert.Null(global::Program.ArchiveTarget(Path.Combine(folder, "gone.zip"), settings));
+            Assert.Null(global::Program.ArchiveTarget("pack.zip", settings));
+            File.WriteAllText(settings, "{\"Archives\":{\"OpenAsFolders\": false}}");
+            Assert.Null(global::Program.ArchiveTarget(zip, settings));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
     // The flag the opener passes when the prompt was turned down is the one Split Personality looks for.
     [Fact]
     public void TheNoElevateFlagMatches() => Assert.Equal(global::Program.NoElevate, SplitPersonality.Program.NoElevate);

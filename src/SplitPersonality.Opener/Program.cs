@@ -17,6 +17,14 @@ static class Program
 
     static void Main(string[] args)
     {
+        // An archive comes with the class Windows found it under (CompressedFolder, ArchiveFolder).
+        if (args.Length > 1 && args[1].Length > 0)
+        {
+            var archive = ArchiveTarget(args[0]);
+            Log($"Asked to open archive [{args[0]}] as {args[1]}: " + (archive == null ? "Explorer's" : $"sending {archive}"));
+            if (archive == null || !Send(archive)) OpenWithClass(args[0], args[1]);
+            return;
+        }
         var original = args.Length > 0 ? Repair(args[0]) : "";
         var target = Target(original);
         Log($"Asked to open [{string.Join("] [", args)}]: " + (target == null ? "not a folder, so Explorer" : $"sending {target}"));
@@ -50,6 +58,65 @@ static class Program
         try { return Path.IsPathFullyQualified(text) && Directory.Exists(text) ? text : null; }
         catch (Exception e) when (e is ArgumentException or IOException) { return null; }
     }
+
+    // An archive file goes to Split Personality unless it's set to leave archives to other programs.
+    internal static string? ArchiveTarget(string argument, string? settings = null)
+    {
+        var text = argument.Trim().Trim('"');
+        try { return Path.IsPathFullyQualified(text) && File.Exists(text) && !ArchivesStayOut(settings) ? text : null; }
+        catch (Exception e) when (e is ArgumentException or IOException) { return null; }
+    }
+
+    private static bool ArchivesStayOut(string? file)
+    {
+        try
+        {
+            file ??= SettingsFile;
+            return File.Exists(file) && System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(file), "\"OpenAsFolders\"\\s*:\\s*false");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static string SettingsFile =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SplitPersonality", "settings.json");
+
+    // The class's own Open, named outright: asking for the default verb would come back here.
+    private static void OpenWithClass(string file, string className)
+    {
+        var verb = Marshal.StringToHGlobalUni("Open");
+        var path = Marshal.StringToHGlobalUni(file.Trim('"'));
+        var name = Marshal.StringToHGlobalUni(className);
+        try
+        {
+            var info = new ShellExecuteInfo
+            {
+                Size = Marshal.SizeOf<ShellExecuteInfo>(), Mask = 0x1, // SEE_MASK_CLASSNAME
+                Verb = verb, File = path, Class = name, Show = 1
+            };
+            if (!ShellExecuteExW(ref info)) Log($"Explorer's {className} wouldn't open it ({Marshal.GetLastWin32Error()})");
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(verb);
+            Marshal.FreeHGlobal(path);
+            Marshal.FreeHGlobal(name);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ShellExecuteInfo
+    {
+        public int Size;
+        public uint Mask;
+        public IntPtr Window, Verb, File, Parameters, Directory;
+        public int Show;
+        public IntPtr InstanceApp, IdList, Class, ClassKey;
+        public uint HotKey;
+        public IntPtr Icon, Process;
+    }
+
+    [DllImport("shell32.dll", SetLastError = true)]
+    private static extern bool ShellExecuteExW(ref ShellExecuteInfo info);
 
     // False when Split Personality isn't beside this, can't start, or doesn't answer.
     private static bool Send(string target)

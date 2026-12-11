@@ -116,9 +116,12 @@ public partial class MainWindow : Window
         {
             while (Program.FoldersToOpen.TryDequeue(out var folder))
             {
-                // Only a folder or the drives list: anyone of this user's may send, even to a copy run as administrator.
-                var place = folder == "Computer" ? Location.Computer : Directory.Exists(folder) ? Location.Parse(folder) : null;
-                if (place is not { Kind: LocationKind.Folder or LocationKind.Computer }) { ShowNotice($"Can't open {folder}: it isn't a folder."); continue; }
+                // Only a folder, the drives list or an archive file: anyone of this user's may send, even to a copy run as administrator.
+                var place = folder == "Computer" ? Location.Computer
+                    : Directory.Exists(folder) ? Location.Parse(folder)
+                    : (_settings.Archives ?? new()).OpenAsFolders && ArchiveFormats.IsArchive(folder) && File.Exists(folder) ? Location.InArchive(Path.GetFullPath(folder))
+                    : null;
+                if (place is not { Kind: LocationKind.Folder or LocationKind.Computer or LocationKind.Archive }) { ShowNotice($"Can't open {folder}: it isn't a folder."); continue; }
                 var open = new[] { _active, Other(_active) }
                     .Select(p => (Panel: p, Index: p.TabLocations.ToList().FindIndex(l => l.Kind == place.Kind && PathRules.AreEqual(l.Path, place.Path))))
                     .FirstOrDefault(t => t.Index >= 0);
