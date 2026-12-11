@@ -759,7 +759,12 @@ public sealed class WindowTests : IDisposable
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
         await Settle(() => File.Exists(target), tries: 200);
-        File.Delete(target);
+        // The file shows up before cmd lets go of it.
+        await Settle(() =>
+        {
+            try { File.Delete(target); return true; }
+            catch (IOException) { return false; }
+        }, tries: 200);
 
         var button = left.FindControl<Grid>("Toolbar")!.Children.OfType<Button>().Single();
         var at = button.TranslatePoint(new Point(10, 10), window)!.Value;
