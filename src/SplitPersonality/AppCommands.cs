@@ -77,7 +77,10 @@ public partial class MainWindow
             async (h, p) => { await p.NewTab(); p.FocusList(); })
         {
             Shortcut = "Ctrl+T",
-            InMenu = s => !s.Blank && s.Current != null && s.Panel.Into(s.Current) is { } into
+            // On folders: each in a tab of its own, like Open in new tab (Ctrl+Enter).
+            InMenu = s => !s.Blank && s.Selected.Count(e => e.IsFolder) is var many and > 1 && s.Kind is LocationKind.Folder or LocationKind.Computer && !s.OnDevice
+                ? new MenuShow($"Open {many} folders in new tabs", Run: () => s.Host.OpenInNewTabs(s.Panel), ShowShortcut: false)
+                : !s.Blank && s.Current != null && s.Panel.Into(s.Current) is { } into
                 ? new MenuShow("Open in a new tab", Run: async () => { await s.Panel.NewTab(into); s.Panel.FocusList(); }, ShowShortcut: false)
                 : new MenuShow("New tab")
         },
@@ -115,6 +118,14 @@ public partial class MainWindow
         new("OpenInOtherPanel", "Open in the other panel", "M 2,4 L 8,4 L 8,16 L 2,16 Z M 12,4 L 18,4 L 18,16 L 12,16 Z M 4,8 L 6,8 M 9.5,10 L 15,10 M 13,8 L 15,10 L 13,12",
             async (h, p) => { if (p.Current is { IsFolder: true } c && p.Location.Kind != LocationKind.Archive && !Devices.IsDevicePath(c.Path)) await h.Other(p).Navigate(Location.Folder(c.Path)); })
             { Button = "Open there", InMenu = s => When(s.Current is { IsFolder: true } && s.Kind != LocationKind.Archive && !s.OnDevice, "Open in the other panel") },
+        new("OpenInNewTab", "Open in new tab", "M 2,6 L 8,6 L 8,3 L 18,3 L 18,17 L 2,17 Z M 2,6 L 18,6 M 10,9 L 10,15 M 7,12 L 13,12",
+            (h, p) => h.OpenInNewTabs(p))
+        {
+            // Not in the standard menu, whose New tab already offers it on folders; there only if added.
+            Shortcut = "Ctrl+Enter", Button = "New tab",
+            InMenu = s => When(s.Kind is LocationKind.Folder or LocationKind.Computer && s.Selected.Any(e => e.IsFolder) && !s.OnDevice,
+                s.Selected.Count(e => e.IsFolder) > 1 ? "Open in new tabs" : "Open in new tab")
+        },
         new("Edit", "Edit", "M 3,17 L 4,13 L 14,3 L 17,6 L 7,16 Z M 12,5 L 15,8", Do((h, p) => h.EditCurrent()))
             { Shortcut = "F4", InMenu = s => When(s.Current is { IsFolder: false }, "Edit") },
         new("CopyToOther", "Copy to the other panel", "M 2,3 L 10,3 L 10,13 L 2,13 Z M 6,13 L 6,17 L 14,17 L 14,7 L 10,7 M 13,11 L 18,11 M 16,9 L 18,11 L 16,13",

@@ -35,6 +35,11 @@ public partial class MainWindow : Window
     {
         _settingsPath = settingsPath;
         _settings = AppSettings.Read(settingsPath);
+        if (_settings.Programs != null) Remember(s => s.MovePrograms());
+        if (!_settings.DefaultFavoritesAdded) Remember(s => s.AddDefaultFavorites());
+        if (settingsPath != null) CommandIcons.Folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!, "icons");
+        // A settings file that failed to read has no commands; its icons stay until it reads again.
+        if (_settings.Commands != null) CommandIcons.Clean(_settings.Commands);
         _themes = new ThemeCatalog(settingsPath);
         _startPaths = (left, right);
         string? themeError = null;
@@ -118,6 +123,20 @@ public partial class MainWindow : Window
             }
         }
         finally { _openingSent = false; }
+    }
+
+    // The picked folders (and drives) in new tabs after this one. One goes straight to its tab;
+    // more open behind, and past the limit in Settings it asks first.
+    internal async Task OpenInNewTabs(FilePanel panel)
+    {
+        if (panel.Location.Kind is not (LocationKind.Folder or LocationKind.Computer)) return;
+        var places = panel.SelectedEntries.Where(e => e.IsFolder && !Devices.IsDevicePath(e.Path)).Select(e => Location.Folder(e.Path)).ToList();
+        if (places.Count == 0) return;
+        if (places.Count == 1) { await panel.NewTab(places[0]); return; }
+        var limit = (_settings.Display ?? new()).ConfirmTabsOver;
+        if (limit > 0 && places.Count > limit
+            && !await Confirm("Open them all?", $"That opens {places.Count} new tabs.", $"Open {places.Count} tabs")) return;
+        panel.AddTabs(places);
     }
 
     // On, but pointing at the helper in a folder the app has since moved from: point it here.
@@ -220,7 +239,7 @@ public partial class MainWindow : Window
 
     internal async Task EditFavorites()
     {
-        var favorites = await ShowOwnedDialogAsync<string[]?>(new FavoritesDialog(_settings.Favorites ?? []));
+        var favorites = await ShowOwnedDialogAsync<string[]?>(new FavoritesDialog(_settings.FavoriteList));
         if (favorites == null) return;
         Remember(s => s with { Favorites = favorites });
         LeftPanel.UpdateFavorite();
@@ -428,7 +447,7 @@ public partial class MainWindow : Window
             AllowMultipleCopies = result.AllowMultipleCopies, RunAsAdministrator = result.RunAsAdministrator,
             Updates = (result.Updates ?? new()) with { LastCheckUtc = saved.Updates?.LastCheckUtc },
             Startup = result.Startup, Display = result.Display, Operations = result.Operations,
-            Archives = result.Archives, QuickOpen = result.QuickOpen, Programs = result.Programs,
+            Archives = result.Archives, QuickOpen = result.QuickOpen,
             Commands = result.Commands
         });
         ShowChangedSettings();
@@ -474,13 +493,14 @@ public partial class MainWindow : Window
         await using (var stream = await files[0].OpenReadAsync())
         using (var reader = new StreamReader(stream))
             json = await reader.ReadToEndAsync();
-        var (settings, themes, parts) = SettingsTransfer.Import(json, AppSettings.Read(_settingsPath));
+        var (settings, themes, parts, icons) = SettingsTransfer.Import(json, AppSettings.Read(_settingsPath));
         var extras = new[] { (parts.Commands, "your commands"), (themes != null, "color themes"), (parts.Favorites, "favorites"), (parts.StartupFolders, "start folders") }
             .Where(p => p.Item1).Select(p => p.Item2).ToList();
         var also = extras.Count == 0 ? "" : $" It also brings {string.Join(", ", extras[..^1])}{(extras.Count > 1 ? " and " : "")}{extras[^1]}.";
         if (!await Confirm("Import settings?", $"Replace your settings with the ones in {files[0].Name}?{also} This PC keeps its window, open folders and history.", "Import", owner))
             return false;
         if (themes != null) _themes.Replace(themes);
+        CommandIcons.Unpack(icons);
         Remember(_ => settings);
         ShowChangedSettings();
         ApplyTheme();
@@ -526,9 +546,9 @@ public partial class MainWindow : Window
 
     internal List<PaletteItem> PaletteItems(FilePanel panel)
     {
-        var items = Commands.Select(c => new PaletteItem(c.Name.TrimEnd('…'), c.Shortcut ?? "") { Run = () => c.Run(this, panel) }).ToList();
+        var items = Commands.Select(c => new PaletteItem(c.Name.TrimEnd('…'), ShortcutOf(c) ?? "") { Run = () => c.Run(this, panel) }).ToList();
         foreach (var command in _settings.Commands ?? [])
-            items.Add(new PaletteItem(command.Name, "Your command") { Run = () => { RunCommand(command, panel); return Task.CompletedTask; } });
+            items.Add(new PaletteItem(command.Name, command.Shortcut ?? "Your command") { Run = () => { RunCommand(command, panel); return Task.CompletedTask; } });
         return items;
     }
 
@@ -552,6 +572,20 @@ public partial class MainWindow : Window
         else ShowNotice($"{choice.Path} isn't there any more.");
     }
 
+    private CustomCommand? CommandFor(KeyEventArgs e, bool typing) =>
+        (_settings.Commands ?? []).FirstOrDefault(c => CustomCommands.Gesture(c) is { } gesture && gesture.Matches(e)
+            && (!typing || gesture.Key is >= Key.F1 and <= Key.F24));
+
+    // A built-in's shortcut, unless one of the user's commands has taken it.
+    internal string? ShortcutOf(AppCommand command) =>
+        command.Shortcut is { } shortcut && (_settings.Commands ?? []).Any(c => c.Shortcut is { } mine && ShortcutsMatch(mine, shortcut)) ? null : command.Shortcut;
+
+    internal static bool ShortcutsMatch(string left, string right)
+    {
+        try { return KeyGesture.Parse(left).Equals(KeyGesture.Parse(right)); }
+        catch (ArgumentException) { return string.Equals(left, right, StringComparison.OrdinalIgnoreCase); }
+    }
+
     private async void OnShortcut(object? sender, KeyEventArgs e)
     {
         if (_inDialog) return;
@@ -561,6 +595,14 @@ public partial class MainWindow : Window
         var none = e.KeyModifiers == KeyModifiers.None;
         var alt = e.KeyModifiers == KeyModifiers.Alt;
         var shift = e.KeyModifiers == KeyModifiers.Shift;
+        // The user's own come first, so one can take a built-in's key. In a text box only function keys
+        // count, so Ctrl+C and the like still copy text.
+        if (CommandFor(e, typing) is { } command)
+        {
+            e.Handled = true;
+            RunCommand(command, _active);
+            return;
+        }
         Func<Task>? action = (e.Key, typing) switch
         {
             (Key.O, _) when ctrlShift => QuickOpen,
@@ -595,6 +637,7 @@ public partial class MainWindow : Window
             (Key.Left, _) when alt => () => _active.GoBack(),
             (Key.Right, _) when alt => () => _active.GoForward(),
             (Key.Enter, false) when alt => () => { ShowProperties(); return Task.CompletedTask; },
+            (Key.Enter, false) when ctrl => () => OpenInNewTabs(_active),
             (Key.OemComma, _) when ctrl => OpenSettings,
             (Key.S, _) when ctrlShift => () => _active.CalculateSizes(),
             (Key.P, _) when ctrl => ShowPalette,

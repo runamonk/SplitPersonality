@@ -40,8 +40,9 @@ public partial class QuickOpenDialog : Window
     internal QuickOpenDialog(AppSettings settings, Location current) : this()
     {
         _options = settings.QuickOpen ?? new();
-        foreach (var path in settings.Favorites ?? []) _local.Add(Item(path, "Favorite"));
-        foreach (var path in (settings.RecentFolders ?? []).Where(p => !PathRules.AreEqual(p, current.Path) && !(settings.Favorites ?? []).Contains(p, PathRules.Comparer)))
+        var favorites = settings.FavoriteList.Select(KnownFolders.Resolve).ToList();
+        foreach (var path in favorites) _local.Add(Item(path, "Favorite"));
+        foreach (var path in (settings.RecentFolders ?? []).Where(p => !PathRules.AreEqual(p, current.Path) && !favorites.Contains(p, PathRules.Comparer)))
             _local.Add(Item(path, "Recent"));
         try
         {
@@ -70,7 +71,7 @@ public partial class QuickOpenDialog : Window
 
     // A path being typed: ~, %VARIABLES%, a drive or a share.
     private static bool LooksLikePath(string term) =>
-        term.StartsWith('~') || term.StartsWith('%') || term.StartsWith(@"\\") || term.Length >= 2 && term[1] == ':';
+        term.StartsWith('~') || term.StartsWith('%') || term.StartsWith(@"\\") || term.Length >= 2 && term[1] == ':' || KnownFolders.IsKnown(term);
 
     private void Filter()
     {
@@ -90,7 +91,8 @@ public partial class QuickOpenDialog : Window
     // The folder typed so far and, below it, the folders whose names start with the last part.
     private static IEnumerable<QuickOpenItem> PathMatches(string term)
     {
-        var expanded = term.StartsWith('~') ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + term[1..] : Environment.ExpandEnvironmentVariables(term);
+        var expanded = term.StartsWith('~') ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + term[1..]
+            : Environment.ExpandEnvironmentVariables(KnownFolders.Resolve(term));
         var found = new List<QuickOpenItem>();
         if (Location.Parse(expanded) is { Kind: not LocationKind.Computer } exact) found.Add(Item(exact.Path, "Path"));
         var cut = expanded.LastIndexOf('\\');

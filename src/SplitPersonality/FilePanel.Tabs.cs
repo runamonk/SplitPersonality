@@ -49,6 +49,15 @@ public partial class FilePanel
         await ShowTab(tab, save: false);
     }
 
+    // Tabs after this one, in order, without leaving this one.
+    internal void AddTabs(IEnumerable<Location> places)
+    {
+        SaveTab();
+        var at = _tabs.IndexOf(_tab) + 1;
+        foreach (var place in places) _tabs.Insert(at++, new PanelTab { Location = place, Sort = Sort, Descending = Descending });
+        UpdateTabs();
+    }
+
     // The last tab can't close: a panel always shows somewhere.
     internal async Task CloseTab(PanelTab? tab = null)
     {

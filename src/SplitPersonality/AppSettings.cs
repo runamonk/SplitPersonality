@@ -12,7 +12,7 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     PanelState? Left = null, PanelState? Right = null, bool RightActive = false, double? LeftShare = null,
     StartupSettings? Startup = null, DisplaySettings? Display = null, OperationSettings? Operations = null,
     ArchiveSettings? Archives = null, QuickOpenSettings? QuickOpen = null, ProgramSettings? Programs = null,
-    string[]? Favorites = null, string[]? RecentFolders = null, CustomCommand[]? Commands = null)
+    string[]? Favorites = null, string[]? RecentFolders = null, CustomCommand[]? Commands = null, bool DefaultFavoritesAdded = false)
 {
     // The quick-open list keeps this many recent folders.
     public const int RecentLimit = 20;
@@ -23,14 +23,62 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
         return this with { RecentFolders = recent };
     }
 
-    public bool IsFavorite(string path) => (Favorites ?? []).Contains(path, PathRules.Comparer);
+    // Null until the favorites are first changed, so a fresh start has these. Stored as shell: names,
+    // so they work on any PC (and in an export).
+    public static readonly string[] DefaultFavorites = ["shell:Desktop", "shell:Downloads"];
+
+    // As stored: a path or a shell:Name.
+    [JsonIgnore] public string[] FavoriteList => Favorites ?? DefaultFavorites;
+
+    // Puts the default favorites in front of a list saved before there were any, once, so taking one out sticks.
+    public AppSettings AddDefaultFavorites()
+    {
+        if (DefaultFavoritesAdded) return this;
+        if (Favorites == null) return this with { DefaultFavoritesAdded = true };
+        var missing = DefaultFavorites.Where(d => !Favorites.Any(f => PathRules.AreEqual(KnownFolders.Resolve(f), KnownFolders.Resolve(d))));
+        return this with { Favorites = [.. missing, .. Favorites], DefaultFavoritesAdded = true };
+    }
+
+    public bool IsFavorite(string path) => FavoriteList.Any(f => PathRules.AreEqual(KnownFolders.Resolve(f), path));
 
     public AppSettings ToggleFavorite(string path) => this with
     {
         Favorites = IsFavorite(path)
-            ? (Favorites ?? []).Where(f => !PathRules.AreEqual(f, path)).ToArray()
-            : (Favorites ?? []).Append(path).ToArray()
+            ? FavoriteList.Where(f => !PathRules.AreEqual(KnownFolders.Resolve(f), path)).ToArray()
+            : FavoriteList.Append(path).ToArray()
     };
+
+    // Settings > Programs used to pick F4's editor and the terminal. Now those are the user's own commands:
+    // the editor on F4, and both in place of the built-in Edit and Terminal on the toolbar and in the menu.
+    public AppSettings MovePrograms()
+    {
+        if (Programs is not { } programs) return this;
+        var commands = (Commands ?? []).ToList();
+        var display = Display;
+        if (programs.Editor is { Length: > 0 } editor)
+        {
+            var program = editor.Trim('"');
+            var edit = new CustomCommand(CustomCommands.NewId(), $"Edit in {Path.GetFileNameWithoutExtension(program)}",
+                (program.Contains(' ') ? $"\"{program}\"" : program) + " {file}", Shortcut: "F4");
+            commands.Add(edit);
+            display = Swap(display, "Edit", CustomCommands.Key(edit));
+        }
+        if (programs.Terminal is { Length: > 0 } terminal)
+        {
+            // {folder} means the same in a command, which also starts in the panel's folder.
+            var open = new CustomCommand(CustomCommands.NewId(), "Open terminal here", terminal);
+            commands.Add(open);
+            display = Swap(display, "Terminal", CustomCommands.Key(open));
+        }
+        return this with { Programs = null, Commands = commands.Count == 0 ? null : commands.ToArray(), Display = display };
+    }
+
+    // Null lists are the standard ones, which have neither Edit nor Terminal.
+    private static DisplaySettings? Swap(DisplaySettings? display, string from, string to)
+    {
+        string Replace(string key) => MenuItems.IsGroup(key) ? MenuItems.Group(MenuItems.Members(key).Select(Replace)) : key == from ? to : key;
+        return display == null ? null : display with { Toolbar = display.Toolbar?.Select(Replace).ToArray(), Menu = display.Menu?.Select(Replace).ToArray() };
+    }
 
     private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SplitPersonality", "settings.json");
     private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
@@ -61,7 +109,8 @@ internal sealed record StartupSettings(bool RememberFolders = true, string? Left
 // SizeFormat Short is "1.23 MB", Exact is every byte.
 internal sealed record DisplaySettings(bool ShowHidden = false, bool ShowSystem = false, bool FoldersFirst = true,
     bool ShowIcons = true, bool ExactSizes = false, bool ClearFilterOnFolderChange = true,
-    bool AutoRefresh = true, string[]? Toolbar = null, string[]? Menu = null, TabPlacement Tabs = TabPlacement.Top);
+    bool AutoRefresh = true, string[]? Toolbar = null, string[]? Menu = null, TabPlacement Tabs = TabPlacement.Top,
+    int ConfirmTabsOver = 10);
 
 internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecycleBin = true, bool ConfirmCopyMove = false,
     ConflictMode Conflicts = ConflictMode.Ask);
@@ -76,7 +125,7 @@ internal sealed record QuickOpenSettings(bool UseEverything = true, bool Include
     [JsonIgnore] public IReadOnlyList<string> ExcludedList => Excluded ?? QuickOpenSearch.DefaultExcluded;
 }
 
-// Empty means the built-in choice: Notepad for F4, Windows Terminal (or Command Prompt) for the terminal.
+// From before commands had shortcuts; only read, to turn into commands (AppSettings.MovePrograms).
 internal sealed record ProgramSettings(string? Editor = null, string? Terminal = null);
 
 // EveryDays = 0 checks on every startup.

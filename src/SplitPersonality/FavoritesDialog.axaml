@@ -18,7 +18,12 @@
       </ListBox>
       <TextBlock x:Name="EmptyText" Text="No favorites yet" Opacity="0.55" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
       <StackPanel Grid.Column="1" Spacing="8" MinWidth="120">
-        <Button Classes="action" Content="Add folder…" HorizontalAlignment="Stretch" Click="Add_Click" />
+        <!-- The arrow lists Windows' own folders; the button browses for any folder. -->
+        <SplitButton x:Name="AddButton" Content="Add folder…" HorizontalAlignment="Stretch" Click="Add_Click" AutomationProperties.Name="Add folder">
+          <SplitButton.Flyout>
+            <MenuFlyout Placement="BottomEdgeAlignedLeft" />
+          </SplitButton.Flyout>
+        </SplitButton>
         <Button x:Name="UpButton" Classes="action" Content="Move up" HorizontalAlignment="Stretch" Click="Up_Click" />
         <Button x:Name="DownButton" Classes="action" Content="Move down" HorizontalAlignment="Stretch" Click="Down_Click" />
         <Button x:Name="RemoveButton" Classes="action" Content="Remove" HorizontalAlignment="Stretch" Click="Remove_Click" />

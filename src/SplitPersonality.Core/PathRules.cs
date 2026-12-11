@@ -20,7 +20,7 @@ public static class PathRules
     // Full path without a trailing separator, except on a drive root ("C:\").
     public static string Normalize(string path)
     {
-        var full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')));
+        var full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(KnownFolders.Resolve(path.Trim().Trim('"'))));
         return Path.GetPathRoot(full) == full ? full : Path.TrimEndingDirectorySeparator(full);
     }
 

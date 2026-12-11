@@ -29,7 +29,7 @@ public class SettingsTransferTests
         Assert.DoesNotContain("LastCheckUtc", json);
         Assert.DoesNotContain(@"C:\\There", json);
 
-        var (settings, themes, _) = SettingsTransfer.Import(json, Here());
+        var (settings, themes, _, _) = SettingsTransfer.Import(json, Here());
         Assert.Equal("Nord", settings.ColorTheme);
         Assert.True(settings.Display!.ShowHidden);
         Assert.Equal(["Back", "Command:abc"], settings.Display.Toolbar!);
@@ -58,7 +58,7 @@ public class SettingsTransferTests
         Assert.DoesNotContain("bash.exe", json);
         Assert.DoesNotContain(@"D:\\Work", json);
 
-        var (settings, themes, _) = SettingsTransfer.Import(json, Here());
+        var (settings, themes, _, _) = SettingsTransfer.Import(json, Here());
         Assert.Null(themes);
         Assert.Equal("Mine", Assert.Single(settings.Commands!).Name);
         Assert.Equal([@"C:\Mine"], settings.Favorites!);
