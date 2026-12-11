@@ -27,6 +27,8 @@ public partial class QuickOpenDialog : Window
 
     private readonly QuickOpenSettings _options = new();
     private readonly List<QuickOpenItem> _local = [];
+    // The folder used before this one, picked while nothing is typed, so Enter flips back to it.
+    private string? _last;
     private CancellationTokenSource? _search;
 
     public QuickOpenDialog()
@@ -45,6 +47,7 @@ public partial class QuickOpenDialog : Window
         // A favorite with a name of its own is listed, and found, by it.
         foreach (var favorite in saved)
             _local.Add(Item(KnownFolders.Resolve(favorite), "Favorite") is var item && settings.FavoriteName(favorite) is { } name ? item with { Name = name } : item);
+        _last = (settings.RecentFolders ?? []).FirstOrDefault(p => !PathRules.AreEqual(p, current.Path));
         foreach (var path in (settings.RecentFolders ?? []).Where(p => !PathRules.AreEqual(p, current.Path) && !favorites.Contains(p, PathRules.Comparer)))
             _local.Add(Item(path, "Recent"));
         try
@@ -87,7 +90,9 @@ public partial class QuickOpenDialog : Window
         else
             items.AddRange(_local.Select(i => (Item: i, Score: QuickOpenSearch.Score(term, i.Path)))
                 .Where(r => r.Score >= 0).OrderByDescending(r => r.Score).Select(r => r.Item));
-        Show(items.DistinctBy(i => i.Path, PathRules.Comparer).ToList());
+        // A drive typed as a path shows as the drive, in the path's place at the top.
+        var shown = items.GroupBy(i => i.Path, PathRules.Comparer).Select(g => g.FirstOrDefault(i => i.Kind == "Drive") ?? g.First()).ToList();
+        Show(shown, term.Length == 0 && _last != null ? shown.FirstOrDefault(i => PathRules.AreEqual(i.Path, _last)) : null);
         if (_options.UseEverything && term.Length >= 2 && !LooksLikePath(term)) _ = AskEverything(term, items);
     }
 

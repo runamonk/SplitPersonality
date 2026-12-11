@@ -45,6 +45,10 @@ public sealed class CoreTests : IDisposable
         Assert.False(PathRules.IsServer(@"\\?\C:\Windows"));
         Assert.False(PathRules.IsServer(@"C:\"));
         Assert.Equal(@"\\work-nas", PathRules.Normalize(@"\\work-nas\"));
+        // A bare drive letter is the drive, not Windows' "current folder on that drive".
+        var drive = Path.GetPathRoot(_root)![..2];
+        Assert.Equal(drive + @"\", PathRules.Normalize(drive));
+        Assert.Equal(drive + @"\Windows", PathRules.Normalize(drive + "Windows"));
         Assert.Equal(new Location(LocationKind.Folder, @"\\work-nas"), Location.Parse(@"\\work-nas"));
 
         var up = Location.Folder(@"\\work-nas\docs\2024").Up()!.Value;

@@ -147,6 +147,16 @@ public sealed class WindowTests : IDisposable
         Assert.Equal(Right, right.TabLocations[0].Path);
         Assert.Empty(Program.FoldersToOpen);
 
+        // An archive opens as a folder too.
+        var zip = Path.Combine(_root, "sent.zip");
+        using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+            archive.CreateEntry("inside.txt");
+        Program.FoldersToOpen.Enqueue(zip);
+        window.OpenSentFolders();
+        await Settle(() => right.Location.Kind == LocationKind.Archive && Names(right).Contains("inside.txt"));
+        Assert.Equal(3, right.TabCount);
+        await right.CloseTab();
+
         // One already in a tab brings that tab up instead of opening another, in either panel.
         Program.FoldersToOpen.Enqueue(Right.ToUpperInvariant() + "\\");
         window.OpenSentFolders();
@@ -592,6 +602,22 @@ public sealed class WindowTests : IDisposable
         viewer = strip.GetVisualDescendants().OfType<ScrollViewer>().Single();
         await Settle(() => TabFaces(left)[^1].Bounds is { Width: > 0 } last
             && last.Left >= viewer.Offset.X && last.Right <= viewer.Offset.X + viewer.Viewport.Width + 1);
+    }
+
+    [AvaloniaFact]
+    public async Task QuickOpenPicksTheFolderUsedBeforeThisOne()
+    {
+        // Favorites are listed first, so the pick has to skip past them.
+        var window = await Open(new AppSettings(Favorites: [Right], DefaultFavoritesAdded: true));
+        var left = Panel(window, "LeftPanel");
+        var photos = Path.Combine(Left, "photos");
+        await left.Navigate(Location.Folder(photos));
+        await left.Navigate(Location.Folder(Left));
+        QuickOpenItem? Picked(QuickOpenDialog dialog) => dialog.GetLogicalDescendants().OfType<ListBox>().Single().SelectedItem as QuickOpenItem;
+        Assert.Equal(photos, Picked(new QuickOpenDialog(window.Settings, left.Location))?.Path);
+        // And from there, back again.
+        await left.Navigate(Location.Folder(photos));
+        Assert.Equal(Left, Picked(new QuickOpenDialog(window.Settings, left.Location))?.Path);
     }
 
     // The strip's tabs, left to right.
@@ -1403,6 +1429,17 @@ public sealed class WindowTests : IDisposable
         await left.GoUp();
         Assert.Equal(LocationKind.Computer, left.Location.Kind);
         Assert.Contains(Names(left), n => n.Contains(Path.GetPathRoot(_root)!.TrimEnd('\\')));
+        // Drives have no date, so no Modified column there; it comes back in a folder.
+        var columns = left.FindControl<DataGrid>("List")!.Columns;
+        var modified = columns.Single(c => c.SortMemberPath == "Modified");
+        var type = columns.Single(c => c.SortMemberPath == "Type");
+        Assert.False(modified.IsVisible);
+        Assert.DoesNotContain(left.ColumnsMenu().Items.OfType<MenuItem>(), i => i.Header as string == "Modified");
+        // Type takes the room, for "free of" notes.
+        Assert.True(type.Width.Value > 200);
+        await left.Navigate(Location.Folder(Left));
+        Assert.True(modified.IsVisible);
+        Assert.Equal(90, type.Width.Value);
     }
 
     [AvaloniaFact]
@@ -1524,6 +1561,12 @@ public sealed class WindowTests : IDisposable
         Assert.Equal("Holiday pictures", ((StackPanel)item.Header!).Children.OfType<TextBlock>().First().Text);
         var quick = new QuickOpenDialog(window.Settings, left.Location);
         Assert.Contains(quick.GetLogicalDescendants().OfType<ListBox>().SelectMany(l => l.Items.OfType<QuickOpenItem>()), i => i.Name == "Holiday pictures" && i.Path == photos);
+        // Typing a drive puts that drive first.
+        var drive = Path.GetPathRoot(Left)!;
+        quick.FindControl<TextBox>("Query")!.Text = drive[..2];
+        Dispatcher.UIThread.RunJobs();
+        var first = quick.GetLogicalDescendants().OfType<ListBox>().SelectMany(l => l.Items.OfType<QuickOpenItem>()).First();
+        Assert.Equal(("Drive", drive), (first.Kind, first.Path));
 
         var json = SettingsTransfer.Export(window.Settings, new SettingsParts(Themes: false), "[]");
         Assert.Equal("Holiday pictures", SettingsTransfer.Import(json, new AppSettings()).Settings.FavoriteName(photos));

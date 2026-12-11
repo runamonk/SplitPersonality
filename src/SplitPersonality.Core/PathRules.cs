@@ -28,7 +28,11 @@ public static class PathRules
     public static string Normalize(string path)
     {
         if (IsServer(path)) return path.Trim().Trim('"').TrimEnd('\\', '/');
-        var full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(KnownFolders.Resolve(path.Trim().Trim('"'))));
+        path = path.Trim().Trim('"');
+        // "C:" alone means Windows' current folder on C, which is wherever SP was started; people mean the drive.
+        if (path.Length >= 2 && path[1] == ':' && char.IsAsciiLetter(path[0]) && (path.Length == 2 || path[2] is not ('\\' or '/')))
+            path = path[..2] + "\\" + path[2..];
+        var full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(KnownFolders.Resolve(path)));
         return Path.GetPathRoot(full) == full ? full : Path.TrimEndingDirectorySeparator(full);
     }
 

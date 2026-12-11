@@ -49,6 +49,23 @@ public sealed class ExplorerIntegrationTests : IDisposable
             Assert.Equal("SplitPersonality", Default(name));
             Assert.Equal($"\"{_helper}\" \"%1\"", Default(name, @"SplitPersonality\command"));
         }
+        // Archives Explorer would open as folders come too, naming their class to be handed back to.
+        foreach (var name in new[] { "CompressedFolder", "ArchiveFolder" })
+        {
+            Assert.Equal("SplitPersonality", Default(name));
+            Assert.Equal($"\"{_helper}\" \"%1\" \"{name}\"", Default(name, @"SplitPersonality\command"));
+        }
+    }
+
+    [Fact]
+    public void TurnedOnBeforeArchivesItTakesThemOnRepair()
+    {
+        var integration = new ExplorerIntegration(_root, _helper);
+        integration.TurnOn();
+        _root.DeleteSubKeyTree(@"Software\Classes\ArchiveFolder");
+        Assert.True(integration.NeedsRepair);
+        integration.TurnOn();
+        Assert.False(integration.NeedsRepair);
     }
 
     [Fact]
@@ -59,7 +76,7 @@ public sealed class ExplorerIntegrationTests : IDisposable
         integration.TurnOff();
         Assert.False(integration.IsOn);
         using var classes = _root.OpenSubKey(@"Software\Classes");
-        foreach (var name in new[] { "Folder", "Directory", "Drive" })
+        foreach (var name in new[] { "Folder", "Directory", "Drive", "CompressedFolder", "ArchiveFolder" })
         {
             using var key = classes!.OpenSubKey(name);
             // The class keys stay (cheap and harmless); their shell keys, made only for this, go.
