@@ -239,9 +239,10 @@ public partial class MainWindow : Window
 
     internal async Task EditFavorites()
     {
-        var favorites = await ShowOwnedDialogAsync<string[]?>(new FavoritesDialog(_settings.FavoriteList));
+        var dialog = new FavoritesDialog(_settings.FavoriteList, _settings.FavoriteNames);
+        var favorites = await ShowOwnedDialogAsync<string[]?>(dialog);
         if (favorites == null) return;
-        Remember(s => s with { Favorites = favorites });
+        Remember(s => s with { Favorites = favorites, FavoriteNames = dialog.Names });
         LeftPanel.UpdateFavorite();
         RightPanel.UpdateFavorite();
         StatusText.Text = "Favorites saved";

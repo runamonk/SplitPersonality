@@ -31,6 +31,7 @@ internal static class SettingsTransfer
         {
             Startup = parts.StartupFolders ? startup : startup with { LeftFolder = null, RightFolder = null },
             Favorites = parts.Favorites ? settings.Favorites : null,
+            FavoriteNames = parts.Favorites ? settings.FavoriteNames : null,
             Commands = parts.Commands ? settings.Commands : null
         };
         var themes = parts.Themes ? JsonDocument.Parse(themesJson).RootElement.Clone() : (JsonElement?)null;
@@ -62,6 +63,7 @@ internal static class SettingsTransfer
         {
             Startup = parts.StartupFolders ? startup : startup with { LeftFolder = here.LeftFolder, RightFolder = here.RightFolder },
             Favorites = parts.Favorites ? settings.Favorites : current.Favorites,
+            FavoriteNames = parts.Favorites ? settings.FavoriteNames : current.FavoriteNames,
             Commands = parts.Commands ? settings.Commands : current.Commands
         };
         // An export from before commands had shortcuts may still have an editor and terminal.

@@ -48,26 +48,64 @@ public partial class FavoritesDialog : Window
     {
         if (Owner is not MainWindow main) return;
         var start = main.Active.Location is { Kind: Core.LocationKind.Folder } here ? here.Path : "";
-        if (await AskPath("Add a favorite", start, "Add") is { } path) Add(path);
+        if (await AskFavorite("Add a favorite", start, null, "Add") is not var (path, name)) return;
+        if (name != null) _names[path] = name;
+        Add(path);
     }
 
     // The picked favorite, changed in place; double-clicking one does the same.
     internal async Task EditPicked()
     {
         if (Picked() is not [var index] || List.Items[index] is not ListBoxItem { Tag: string path } || path == AppSettings.FavoriteSeparator) return;
-        if (await AskPath("Edit favorite", path, "Save", path) is not { } changed) return;
-        List.Items[index] = Row(changed);
+        if (await AskFavorite("Edit favorite", path, _names.GetValueOrDefault(path), "Save", path) is not var (changed, name)) return;
+        _names.Remove(path);
+        if (name != null) _names[changed] = name;
+        List.Items[index] = Row(changed, name);
         ((ListBoxItem)List.Items[index]!).IsSelected = true;
         UpdateButtons();
     }
 
-    // Asks for a path, cleaned up; null when cancelled. Editing is the favorite being changed, which may keep its path.
-    private async Task<string?> AskPath(string title, string start, string action, string? editing = null)
+    // Asks for a path, cleaned up, and the name to show it by (null: the folder's own); null when cancelled.
+    // Editing is the favorite being changed, which may keep its path.
+    private async Task<(string Path, string? Name)?> AskFavorite(string title, string path, string? name, string action, string? editing = null)
     {
         if (Owner is not MainWindow main) return null;
         string? warned = null;
-        var text = await main.Prompt(title, @"A folder, a network share (\\server\share) or a server (\\server).", start, action, Check, owner: this);
-        return text == null ? null : Clean(text);
+        var pathBox = new TextBox { Text = path };
+        var nameBox = new TextBox { Text = name ?? "", Watermark = "Leave empty for the folder's own name" };
+        var error = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
+        error.Bind(TextBlock.ForegroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppErrorBrush"));
+        var dialog = MainWindow.Dialog(title);
+        var accept = new Button { Content = action, Classes = { "action", "primary" } };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, Classes = { "action", "quiet" } };
+        void Submit()
+        {
+            if (Check(pathBox.Text ?? "") is { } problem)
+            {
+                error.Text = problem;
+                error.IsVisible = true;
+                return;
+            }
+            var shown = nameBox.Text?.Trim() ?? "";
+            dialog.Close(((string Path, string? Name)?)(Clean(pathBox.Text!), shown.Length > 0 ? shown : null));
+        }
+        accept.Click += (_, _) => Submit();
+        cancel.Click += (_, _) => dialog.Close(null);
+        foreach (var box in new[] { pathBox, nameBox }) box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Submit(); } };
+        dialog.Content = new StackPanel
+        {
+            [!MarginProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppDialogMargin"), Spacing = 10, Children =
+            {
+                new TextBlock { Text = title, FontSize = 23, FontWeight = Avalonia.Media.FontWeight.SemiBold },
+                new TextBlock { Text = @"A folder, a network share (\\server\share) or a server (\\server).", Opacity = 0.65, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                pathBox,
+                new TextBlock { Text = "Show it as", Margin = new Avalonia.Thickness(0, 6, 0, 0) },
+                nameBox, error,
+                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Margin = new Avalonia.Thickness(0, 6, 0, 0), Children = { cancel, accept } }
+            }
+        };
+        dialog.Opened += (_, _) => { pathBox.Focus(); pathBox.SelectAll(); };
+        return await main.ShowOwnedDialogAsync<(string Path, string? Name)?>(dialog, this);
 
         string? Check(string text)
         {
@@ -96,16 +134,30 @@ public partial class FavoritesDialog : Window
         UpdateButtons();
     }
 
-    internal FavoritesDialog(IEnumerable<string> favorites) : this()
+    // Names shown instead of a favorite's folder name, by its path as saved.
+    private readonly Dictionary<string, string> _names = new(PathRules.Comparer);
+
+    internal FavoritesDialog(IEnumerable<string> favorites, IReadOnlyDictionary<string, string>? names = null) : this()
     {
-        foreach (var path in favorites) List.Items.Add(Row(path));
+        foreach (var (path, name) in names ?? new Dictionary<string, string>()) _names[path] = name;
+        foreach (var path in favorites) List.Items.Add(Row(path, _names.GetValueOrDefault(path)));
         UpdateButtons();
     }
 
     internal string[] Paths => List.Items.OfType<ListBoxItem>().Select(i => (string)i.Tag!).ToArray();
 
+    // The names of the favorites still in the list; null when none has one.
+    internal Dictionary<string, string>? Names
+    {
+        get
+        {
+            var kept = Paths.Where(_names.ContainsKey).ToDictionary(p => p, p => _names[p]);
+            return kept.Count > 0 ? kept : null;
+        }
+    }
+
     // The folder's name, then its full path, on one line. One that isn't there any more is dimmed and says so.
-    internal static ListBoxItem Row(string path)
+    internal static ListBoxItem Row(string path, string? shownAs = null)
     {
         if (path == AppSettings.FavoriteSeparator)
             return new ListBoxItem
@@ -114,7 +166,7 @@ public partial class FavoritesDialog : Window
                 Content = new Separator { Margin = new Avalonia.Thickness(0) }
             };
         // A shell:Downloads favorite is named for the folder it stands for.
-        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(Core.KnownFolders.Resolve(path)));
+        var name = shownAs ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(Core.KnownFolders.Resolve(path)));
         // Network places can't always be checked (no login yet), so they're never marked missing.
         var missing = !path.StartsWith(@"\\", StringComparison.Ordinal) && !Directory.Exists(Core.KnownFolders.Resolve(path)) && Core.Location.Parse(path) == null;
         var text = new DockPanel();
