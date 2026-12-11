@@ -385,6 +385,11 @@ public partial class MainWindow
     // Before changing an archive: it has to be a kind that can be written, and its password has to be known.
     private async Task<bool> PrepareEdit(string archive)
     {
+        if (archive.StartsWith(NestedFolder + "\\", StringComparison.OrdinalIgnoreCase))
+        {
+            ShowNotice($"{Path.GetFileName(archive)} is inside another archive, so it can be read but not changed. Extract it to change it.");
+            return false;
+        }
         if (Archives.WritableFormat(archive) == null)
         {
             ShowNotice($"{Path.GetFileName(archive)} can be opened but not changed. Split Personality can change zip and tar archives (.zip, .tar, .tar.gz).");
@@ -608,6 +613,29 @@ public partial class MainWindow
         if (await ExtractForOpening(panel, entry) is not { } copy) return;
         if (edit) OpenInEditor(copy);
         else ShellOpen(copy);
+    }
+
+    // Archives inside archives are browsed from copies, kept while SP runs so going back in is quick.
+    private static readonly string NestedFolder = Path.Combine(OpenedFolder, "nested");
+    private readonly Dictionary<string, string> _nested = new(StringComparer.OrdinalIgnoreCase);
+
+    internal async Task<Location?> OpenNestedArchive(FilePanel panel, FileEntry entry)
+    {
+        if (panel.Archive is not { } index || entry.Key is not { } key) return null;
+        var id = $"{index.ArchivePath}|{File.GetLastWriteTimeUtc(index.ArchivePath).Ticks}|{key}";
+        if (!_nested.TryGetValue(id, out var copy) || !File.Exists(copy))
+        {
+            var items = index.Select([key]);
+            var (ok, password) = await EnsurePassword(index.ArchivePath, items);
+            if (!ok) return null;
+            var folder = Path.Combine(NestedFolder, Guid.NewGuid().ToString("N")[..8]);
+            var inner = key.Contains('/') ? key[..key.LastIndexOf('/')] : "";
+            if (!await RunJob($"Opening {entry.Name}", op => Archives.Extract(index.ArchivePath, password, items, inner, folder, op))) return null;
+            copy = Path.Combine(folder, entry.Name);
+            if (!File.Exists(copy)) return null;
+            _nested[id] = copy;
+        }
+        return Location.InArchive(copy) with { Name = entry.Name, Parent = panel.Location };
     }
 
     private async Task<string?> ExtractForOpening(FilePanel panel, FileEntry entry)

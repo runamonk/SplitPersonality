@@ -166,7 +166,7 @@ public partial class FilePanel : UserControl
                     archive = Host == null ? null : await Host.ReadArchive(target.ArchivePath!);
                     if (archive == null) return false;
                     // A folder that isn't in the archive (typed by hand, or gone since) opens the archive's top.
-                    if (!archive.HasFolder(target.Inner)) target = Location.InArchive(target.ArchivePath!);
+                    if (!archive.HasFolder(target.Inner)) target = target.Inside("");
                     entries = archive.List(target.Inner);
                     break;
             }
@@ -294,7 +294,12 @@ public partial class FilePanel : UserControl
         }
         if (Location.Kind == LocationKind.Archive)
         {
-            if (entry.IsFolder) await Navigate(Location.InArchive(Location.ArchivePath!, entry.Key!));
+            if (entry.IsFolder) await Navigate(Location.Inside(entry.Key!));
+            // An archive inside this one opens like a folder too, from a copy.
+            else if (!withWindows && (Host.Settings.Archives ?? new()).OpenAsFolders && ArchiveFormats.IsArchive(entry.Name))
+            {
+                if (await Host.OpenNestedArchive(this, entry) is { } nested) await Navigate(nested);
+            }
             else await Host.OpenArchiveEntry(this, entry);
             return;
         }

@@ -118,6 +118,8 @@ Commands start in the panel's folder. A command that needs a code with nothing t
   (to the other panel, beside the archive, or into a folder named after it).
 - Zip, tar and tar.gz archives can be changed: F5/F6, drag and drop or paste into an archive panel adds files,
   Delete removes them, and F7 makes a folder inside. New files in a password-protected zip get its password.
+- An archive inside an archive opens like a folder too (`outer.zip\inner.zip`), from a temporary copy.
+  It can be read and copied out of, but not changed; extract it first to change it.
 - Open a file inside an archive and it is extracted to a temporary folder,
   which is cleaned up when the app closes.
 - Password-protected archives (zip ZipCrypto and AES, 7z, rar) don't open at all until the password is given,
