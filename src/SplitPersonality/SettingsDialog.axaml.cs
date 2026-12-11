@@ -101,6 +101,11 @@ public partial class SettingsDialog : Window
         ArchiveLevel.SelectedIndex = archives.Level switch { <= 0 => 0, <= 3 => 1, <= 6 => 2, _ => 3 };
         ArchiveEncryption.SelectedIndex = (int)archives.Encryption;
 
+        var search = settings.Search ?? new();
+        SearchEverything.IsChecked = search.UseEverything;
+        MaxTextMB.Value = search.MaxTextMB;
+        SearchExcluded.Text = string.Join(Environment.NewLine, search.ExcludedList);
+
         var quick = settings.QuickOpen ?? new();
         UseEverything.IsChecked = quick.UseEverything;
         IncludeFiles.IsChecked = quick.IncludeFiles;
@@ -380,6 +385,7 @@ public partial class SettingsDialog : Window
         }
         // Store null for the default list, so better defaults in later versions still reach everyone.
         var excluded = Lines(Excluded.Text);
+        var searchExcluded = Lines(SearchExcluded.Text);
         var level = ArchiveLevel.SelectedItem is ComboBoxItem { Tag: string tag } ? int.Parse(tag) : 6;
         // Null for the standard toolbar, so a better standard in a later version reaches everyone who never changed it.
         // Deleted commands drop out here.
@@ -402,6 +408,8 @@ public partial class SettingsDialog : Window
                 (ZipEncryption)Math.Max(0, ArchiveEncryption.SelectedIndex), RememberPasswords.IsChecked == true),
             QuickOpen = new QuickOpenSettings(UseEverything.IsChecked == true, IncludeFiles.IsChecked == true, (int)(MaxResults.Value ?? 50),
                 excluded.SequenceEqual(QuickOpenSearch.DefaultExcluded) ? null : excluded),
+            Search = new SearchSettings(searchExcluded.SequenceEqual(SearchRun.DefaultExcluded) ? null : searchExcluded,
+                (int)(MaxTextMB.Value ?? 50), SearchEverything.IsChecked == true),
             Commands = _commands.Count == 0 ? null : _commands.ToArray()
         };
     }

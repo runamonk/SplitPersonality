@@ -193,6 +193,8 @@ public partial class MainWindow
     {
         foreach (var panel in new[] { LeftPanel, RightPanel })
         {
+            // Results lose what was moved or deleted, wherever it was.
+            if (panel.Location.Kind == LocationKind.Search) panel.PruneResults();
             if (panel.Location.Kind != LocationKind.Folder || !PathRules.AreEqual(panel.Location.Path, folder)) continue;
             if (select != null) await panel.Navigate(panel.Location, select, record: false);
             else await panel.Refresh();
@@ -214,7 +216,7 @@ public partial class MainWindow
         }
         if (target.Location.Kind == LocationKind.Archive)
         {
-            if (source.Location.Kind != LocationKind.Folder) { ShowNotice("Files go into an archive from a folder on disk. Extract them to a folder first."); return; }
+            if (source.Location.Kind is not (LocationKind.Folder or LocationKind.Search)) { ShowNotice("Files go into an archive from a folder on disk. Extract them to a folder first."); return; }
             await AddToArchive(target.Location, selected.Select(e => e.Path).ToList(), move, confirm: true);
             return;
         }
@@ -233,7 +235,7 @@ public partial class MainWindow
             await RefreshArchive(index.ArchivePath);
             return;
         }
-        if (source.Location.Kind != LocationKind.Folder) return;
+        if (source.Location.Kind is not (LocationKind.Folder or LocationKind.Search)) return;
         await Transfer(selected.Select(e => e.Path).ToList(), target.Location.Path, move);
     }
 
@@ -570,7 +572,7 @@ public partial class MainWindow
         if (selected.Count == 0) return;
         if (panel.Location.Kind == LocationKind.Device) { await DeleteOnDevice(panel, selected); return; }
         var archive = panel.Location.Kind == LocationKind.Archive ? panel.Location.ArchivePath : null;
-        if (archive == null && panel.Location.Kind != LocationKind.Folder) return;
+        if (archive == null && panel.Location.Kind is not (LocationKind.Folder or LocationKind.Search)) return;
         if (archive != null && !await PrepareEdit(archive)) return;
         var recycle = archive == null && Operations.UseRecycleBin && !permanently;
         var what = selected.Count == 1 ? selected[0].Name : $"these {selected.Count} items";
@@ -595,7 +597,8 @@ public partial class MainWindow
             return;
         }
         await RunJob(recycle ? $"Recycling {Describe(paths)}" : $"Deleting {Describe(paths)}", op => FileOperations.Delete(paths, recycle, op));
-        await panel.Navigate(panel.Location, next, record: false);
+        if (panel.Location.Kind == LocationKind.Search) panel.PruneResults();
+        else await panel.Navigate(panel.Location, next, record: false);
         await RefreshShowing(Other(panel).Location.Path);
     }
 
@@ -769,7 +772,7 @@ public partial class MainWindow
     private async Task ClipboardCopy(bool cut)
     {
         var panel = _active;
-        if (panel.Location.Kind != LocationKind.Folder) { ShowNotice("Copy and cut work on files on disk. To take files out of an archive, use Copy (F5)."); return; }
+        if (panel.Location.Kind is not (LocationKind.Folder or LocationKind.Search)) { ShowNotice("Copy and cut work on files on disk. To take files out of an archive, use Copy (F5)."); return; }
         var selected = panel.SelectedEntries;
         if (selected.Count == 0 || Clipboard == null) return;
         var data = new DataTransfer();
@@ -788,7 +791,7 @@ public partial class MainWindow
     {
         var panel = _active;
         if (Clipboard == null) return;
-        if (panel.Location.Kind == LocationKind.Computer) { ShowNotice("Paste into a folder or an archive."); return; }
+        if (panel.Location.Kind is LocationKind.Computer or LocationKind.Search) { ShowNotice("Paste into a folder or an archive."); return; }
         var files = await Clipboard.TryGetFilesAsync() ?? [];
         var paths = files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
         if (paths.Count == 0) { StatusText.Text = "Nothing to paste"; return; }

@@ -90,6 +90,22 @@
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
+          <!-- Search results only. -->
+          <DataGridTemplateColumn Tag="Folder" Header="Folder" Width="220" SortMemberPath="Folder" IsVisible="False">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate x:DataType="local:FileRow">
+                <TextBlock Text="{Binding FolderLabel}" ToolTip.Tip="{Binding FolderLabel}" VerticalAlignment="Center" Margin="8,0,4,0" Opacity="0.7" TextTrimming="LeadingCharacterEllipsis" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn Tag="Match" Header="Match" Width="260" CanUserSort="False" IsVisible="False">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate x:DataType="local:FileRow">
+                <TextBlock Text="{Binding MatchLabel}" ToolTip.Tip="{Binding MatchLabel}" VerticalAlignment="Center" Margin="8,0,4,0" Opacity="0.85"
+                           FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" TextTrimming="CharacterEllipsis" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
           <DataGridTemplateColumn Header="Size" Width="90" SortMemberPath="Size">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="local:FileRow">

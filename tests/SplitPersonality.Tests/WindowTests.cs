@@ -1254,6 +1254,119 @@ public sealed class WindowTests : IDisposable
         Assert.Equal(30, Tool());
     }
 
+    // Ctrl+F in the left panel, filled in by the caller, and the results tab it opens.
+    private async Task<FilePanel> SearchFor(MainWindow window, Action<SearchDialog> fill)
+    {
+        var panel = Panel(window, "LeftPanel");
+        panel.FocusList();
+        Key(window, Avalonia.Input.Key.F, RawInputModifiers.Control);
+        var dialog = (SearchDialog)await DialogOf(window);
+        Assert.Equal(Left, dialog.FindControl<TextBox>("RootBox")!.Text);
+        fill(dialog);
+        dialog.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == "Search")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => panel.Location.Search is { Done: true });
+        Dispatcher.UIThread.RunJobs();
+        return panel;
+    }
+
+    [AvaloniaFact]
+    public async Task CtrlFSearchesHereAndOpensResultsInANewTab()
+    {
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));
+        var panel = await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "*.jpg *.md");
+        Assert.Equal(2, panel.TabCount);
+        Assert.Equal(["notes.md", "beach.jpg"], Names(panel).Order().Reverse());
+        Assert.True(panel.List.Columns.Single(c => c.Tag as string == "Folder").IsVisible);
+        Assert.False(panel.List.Columns.Single(c => c.Tag as string == "Match").IsVisible);
+        Assert.Equal("Search: *.jpg *.md", FilePanel.TabTitle(panel.Location));
+        Assert.Equal(["*.jpg *.md"], window.Settings.RecentNames!);
+
+        // Enter on a result opens its folder in another new tab, with it picked; the results stay.
+        panel.Select("beach.jpg");
+        await panel.OpenCurrent();
+        Assert.Equal(3, panel.TabCount);
+        Assert.Equal(Path.Combine(Left, "photos"), panel.Location.Path);
+        Assert.Equal("beach.jpg", panel.Current!.Name);
+        Assert.False(panel.List.Columns.Single(c => c.Tag as string == "Folder").IsVisible);
+        await panel.SwitchTab(1);
+        Assert.Equal(LocationKind.Search, panel.Location.Kind);
+        Assert.Equal(2, Names(panel).Count);
+    }
+
+    [AvaloniaFact]
+    public async Task TextSearchShowsTheMatchAndDeletedResultsGo()
+    {
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false),
+            Operations: new OperationSettings(ConfirmDelete: false, UseRecycleBin: false)));
+        var panel = await SearchFor(window, d => d.FindControl<ComboBox>("TextQuery")!.Text = "t");
+        // "ten", "two" and "notes" have a t; "sand" doesn't.
+        Assert.Equal(["notes.md", "report 10.txt", "report 2.txt"], Names(panel).Order());
+        Assert.True(panel.List.Columns.Single(c => c.Tag as string == "Match").IsVisible);
+        Assert.Equal("1: ten", ((IList<FileRow>)panel.List.ItemsSource!).Single(r => r.Name == "report 10.txt").MatchLabel);
+
+        panel.Select("notes.md");
+        Key(window, Avalonia.Input.Key.Delete);
+        // Without the Recycle Bin it always asks.
+        var confirm = await DialogOf(window);
+        confirm.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == "Delete")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => !File.Exists(Path.Combine(Left, "notes.md")) && Names(panel).Count == 2);
+
+        // A refresh runs it again.
+        Write("left/photos/tide.txt", "tide");
+        await panel.Refresh();
+        await Settle(() => panel.Location.Search is { Done: true } && Names(panel).Count == 3);
+    }
+
+    [AvaloniaFact]
+    public async Task TypedSearchBoxesAreUsed()
+    {
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));
+        Panel(window, "LeftPanel").FocusList();
+        Key(window, Avalonia.Input.Key.F, RawInputModifiers.Control);
+        var dialog = (SearchDialog)await DialogOf(window);
+        var text = dialog.FindControl<ComboBox>("TextQuery")!;
+        text.Focus();
+        Dispatcher.UIThread.RunJobs();
+        dialog.KeyTextInput("sand");
+        Dispatcher.UIThread.RunJobs();
+        var name = dialog.FindControl<ComboBox>("NameBox")!;
+        name.Focus();
+        Dispatcher.UIThread.RunJobs();
+        dialog.KeyTextInput("*.jpg");
+        Dispatcher.UIThread.RunJobs();
+        var query = dialog.Build()!;
+        Assert.Equal("sand", query.Text);
+        Assert.Equal("*.jpg", query.Name);
+
+        // Enter in the text box searches with what was typed.
+        text.Focus();
+        Dispatcher.UIThread.RunJobs();
+        dialog.KeyPress(Avalonia.Input.Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        await Settle(() => Panel(window, "LeftPanel").Location.Search is { Done: true });
+        var search = Panel(window, "LeftPanel").Location.Search!;
+        Assert.Equal("sand", search.Query.Text);
+        Assert.Equal(["beach.jpg"], search.Snapshot().Select(e => e.Name));
+    }
+
+    [AvaloniaFact]
+    public async Task ABadSearchIsRefusedInTheDialog()
+    {
+        var window = await Open();
+        Panel(window, "LeftPanel").FocusList();
+        Key(window, Avalonia.Input.Key.F, RawInputModifiers.Control);
+        var dialog = (SearchDialog)await DialogOf(window);
+        dialog.FindControl<ComboBox>("TextQuery")!.Text = "(";
+        dialog.FindControl<CheckBox>("UseRegex")!.IsChecked = true;
+        Assert.Null(dialog.Build());
+        Assert.Contains("regular expression", dialog.FindControl<TextBlock>("Problem")!.Text);
+        dialog.FindControl<CheckBox>("UseRegex")!.IsChecked = false;
+        dialog.FindControl<TextBox>("RootBox")!.Text = Path.Combine(_root, "nowhere");
+        Assert.Null(dialog.Build());
+        dialog.Close();
+    }
+
     // Not a check: renders the window so it can be looked at. Set SPLIT_SCREENSHOTS to a folder to get the pictures.
     [AvaloniaFact]
     public async Task Screenshots()
@@ -1313,6 +1426,13 @@ public sealed class WindowTests : IDisposable
                     favorites.Close();
                 }
                 DensityStyles.Apply(Density.Comfortable);
+                var searching = new SearchDialog(window.Settings, Left);
+                searching.Show();
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(300, TestContext.Current.CancellationToken);
+                Dispatcher.UIThread.RunJobs();
+                searching.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "dialog-search.png"));
+                searching.Close();
                 await DeviceShots(window, folder!);
                 await DialogShots(window, folder!);
                 var editor = new ThemeEditorDialog(new ThemeCatalog(SettingsFile), "Dark");

@@ -132,6 +132,25 @@ Commands start in the panel's folder. A command that needs a code with nothing t
 Files in an archive can't be renamed yet. Adding to an AES-encrypted zip rewrites the whole archive,
 because the zip library can't add AES files in place.
 
+### Search
+
+Ctrl+F searches the folder you're in and its subfolders. Look for names (like the filter: `*.pdf report`,
+`!thumb*` leaves those out), text inside files (match case, whole word or a regular expression), a size range
+in MB, or when it was modified (today, the last 7 or 30 days, the last year, or between two dates).
+
+Results open in a new tab with the folder each one is in, its size and date, and for text the first line that
+matched. They come in as they're found; Esc stops a search, and Ctrl+R runs it again. Enter on a result opens
+its folder in another new tab with it picked, so the results stay where they are; Shift+Enter or F3 opens the
+file itself. Copy and move to the other panel, delete and the clipboard work on results as in a folder.
+Ctrl+F in a results tab starts from that search. Names and text you searched for are in the boxes' dropdowns.
+
+When [Everything](https://www.voidtools.com/) is running, it lists what to look at, so name searches are instant
+and a text search only has to read the files that fit, several at a time. Without it the folders are walked one
+by one, which on a whole drive takes a while. Binary files are skipped, and so are files over 50 MB.
+Settings > Search changes that limit, turns Everything off, and lists folders to leave out: by default
+`$Recycle.Bin`, `System Volume Information`, `WinSxS`, `AppData\Local\Temp`, `node_modules` and `.git`,
+unless the search starts inside one.
+
 ### Quick open
 
 Ctrl+Shift+O opens a small search box for folders. It lists favorites, recent
@@ -158,7 +177,8 @@ Settings can include files too, change the result limit and exclude folders.
 | F7 or Ctrl+Shift+N | New folder |
 | F8 or Delete | Recycle; Shift+Delete deletes permanently |
 | Alt+F5 / Alt+F9 | Create archive / extract |
-| * or Ctrl+F | Filter (Esc clears) |
+| * | Filter (Esc clears) |
+| Ctrl+F | Search for files |
 | Ctrl+L or Alt+D | Edit the path (Alt+Down for recent folders) |
 | Ctrl+D | Favorite this folder |
 | Ctrl+R | Refresh |
@@ -189,6 +209,7 @@ Ctrl+, or the gear in the bottom bar. Apply saves without closing.
 - **Archives**: open archives as folders, default format, compression and encryption,
   remembering passwords for the session.
 - **Quick open**: Everything on or off, include files, result limit, excluded folders.
+- **Search**: Everything for name searches, the largest file to read for text, excluded folders.
 
 Preferences live under `%LOCALAPPDATA%\SplitPersonality`, per computer.
 
