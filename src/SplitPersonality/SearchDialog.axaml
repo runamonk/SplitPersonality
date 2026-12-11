@@ -6,6 +6,19 @@
         Background="{DynamicResource AppSurfaceBrush}">
   <StackPanel Margin="{DynamicResource AppDialogMargin}" Spacing="6">
     <StackPanel.Styles>
+      <Style Selector="Button.link">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{DynamicResource AppLinkBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+      </Style>
+      <Style Selector="Button.link:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource AppLinkBrush}" />
+        <Setter Property="TextBlock.TextDecorations" Value="Underline" />
+      </Style>
       <Style Selector="TextBlock.heading">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="FontWeight" Value="SemiBold" />
@@ -37,6 +50,19 @@
     <StackPanel Orientation="Horizontal" Spacing="16">
       <CheckBox x:Name="Subfolders" Content="Include subfolders" IsChecked="True" />
       <CheckBox x:Name="IncludeFolders" Content="Find folders too" IsChecked="True" />
+    </StackPanel>
+    <!-- The folders left out, quietly; Change opens them for this search only. -->
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBlock x:Name="SkipSummary" FontSize="11" Opacity="0.6" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      <Button x:Name="SkipChange" Grid.Column="1" Classes="link" Content="Change" Click="SkipChange_Click" />
+    </Grid>
+    <StackPanel x:Name="SkipEditor" Spacing="4" IsVisible="False">
+      <TextBox x:Name="SkipBox" AcceptsReturn="True" Height="96" TextWrapping="NoWrap" AutomationProperties.Name="Folders this search leaves out" />
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+        <TextBlock Text="For this search only, one per line. Settings &gt; Search keeps the defaults." FontSize="11" Opacity="0.6" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Button Grid.Column="1" Classes="link" Content="Skip nothing" Click="SkipNothing_Click" />
+        <Button Grid.Column="2" Classes="link" Content="Defaults" Click="SkipDefaults_Click" />
+      </Grid>
     </StackPanel>
 
     <Grid ColumnDefinitions="*,*" ColumnSpacing="16">

@@ -150,7 +150,8 @@ and a text search only has to read the files that fit, several at a time. Withou
 by one, which on a whole drive takes a while. Binary files are skipped, and so are files over 50 MB.
 Settings > Search changes that limit, turns Everything off, and lists folders to leave out: by default
 `$Recycle.Bin`, `System Volume Information`, `WinSxS`, `AppData\Local\Temp`, `node_modules` and `.git`,
-unless the search starts inside one.
+unless the search starts inside one. The search window says which it's skipping; **Change** there edits the
+list for that search only, or **Skip nothing** searches them all.
 
 ### Quick open
 

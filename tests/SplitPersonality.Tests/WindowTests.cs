@@ -1479,6 +1479,44 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task ASearchCanSkipOtherFoldersOrNone()
+    {
+        var hidden = Path.Combine(Left, "node_modules");
+        Directory.CreateDirectory(hidden);
+        File.WriteAllText(Path.Combine(hidden, "deep.md"), "x");
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));
+
+        // The defaults skip node_modules, and the dialog says so quietly.
+        var panel = await SearchFor(window, d =>
+        {
+            Assert.StartsWith("Skipping 6 folders: $Recycle.Bin", d.FindControl<TextBlock>("SkipSummary")!.Text);
+            Assert.False(d.FindControl<StackPanel>("SkipEditor")!.IsVisible);
+            d.FindControl<ComboBox>("NameBox")!.Text = "*.md";
+        });
+        Assert.Equal(["notes.md"], Names(panel));
+
+        // Skip nothing, for this search only.
+        panel = await SearchFor(window, d =>
+        {
+            d.FindControl<Button>("SkipChange")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.True(d.FindControl<StackPanel>("SkipEditor")!.IsVisible);
+            d.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == "Skip nothing")
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Skipping no folders.", d.FindControl<TextBlock>("SkipSummary")!.Text);
+        });
+        Assert.Equal(["deep.md", "notes.md"], Names(panel).Order());
+        Assert.Equal(SearchRun.DefaultExcluded, window.Settings.Search?.ExcludedList ?? SearchRun.DefaultExcluded);
+
+        // Ctrl+F from those results starts from the same choice.
+        Key(window, Avalonia.Input.Key.F, RawInputModifiers.Control);
+        var again = (SearchDialog)await DialogOf(window);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Skipping no folders.", again.FindControl<TextBlock>("SkipSummary")!.Text);
+        again.Close();
+    }
+
+    [AvaloniaFact]
     public async Task TextSearchShowsTheMatchAndDeletedResultsGo()
     {
         var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false),
