@@ -42,6 +42,9 @@ public static class Everything
         if (!Registered.Value) throw new Win32Exception(Marshal.GetLastWin32Error());
         var window = CreateWindowExW(0, ReplyClass, "", 0, 0, 0, 0, 0, -3 /* HWND_MESSAGE */, 0, GetModuleHandleW(null), 0);
         if (window == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+        // Run as administrator, Windows drops messages from programs that aren't, and Everything usually isn't.
+        // Let its answer through to this one window.
+        ChangeWindowMessageFilterEx(window, WmCopyData, 1 /* MSGFLT_ALLOW */, 0);
         _reply = null;
         try
         {
@@ -169,6 +172,7 @@ public static class Everything
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern nint CreateWindowExW(uint exStyle, string className, string title, uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint param);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(nint window);
+    [DllImport("user32.dll")] private static extern bool ChangeWindowMessageFilterEx(nint window, uint message, uint action, nint info);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint DefWindowProcW(nint window, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern nint SendMessageTimeoutW(nint window, uint message, nint wParam, ref CopyData lParam, uint flags, uint timeout, out nint result);

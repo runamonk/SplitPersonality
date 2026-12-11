@@ -10,12 +10,14 @@ namespace SplitPersonality;
 public partial class SearchDialog : Window
 {
     private readonly SearchSettings _options = new();
+    private IReadOnlyList<string> _defaultSkip = SearchRun.DefaultExcluded;
 
     public SearchDialog()
     {
         InitializeComponent();
         KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
         When.SelectionChanged += (_, _) => Between.IsVisible = When.SelectedIndex == 5;
+        SkipBox.TextChanged += (_, _) => ShowSkip();
         Opened += (_, _) => { NameBox.Focus(); };
     }
 
@@ -26,6 +28,9 @@ public partial class SearchDialog : Window
         NameBox.ItemsSource = settings.RecentNames ?? [];
         TextQuery.ItemsSource = settings.RecentTexts ?? [];
         RootBox.Text = root;
+        _defaultSkip = _options.ExcludedList;
+        // A results tab's own choice carries over to the next search from it.
+        SkipBox.Text = string.Join(Environment.NewLine, last?.Excluded ?? _defaultSkip);
         EverythingNote.Text = !_options.UseEverything ? "" : Everything.IsRunning
             ? "Name searches use Everything." : "Everything isn't running, so folders are searched one by one.";
         if (last == null) return;
@@ -45,6 +50,26 @@ public partial class SearchDialog : Window
             To.SelectedDate = last.Before;
         }
     }
+
+    private IReadOnlyList<string> Skip => (SkipBox.Text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private void ShowSkip()
+    {
+        var skip = Skip;
+        SkipSummary.Text = skip.Count == 0 ? "Skipping no folders."
+            : $"Skipping {skip.Count} folder{(skip.Count == 1 ? "" : "s")}{(skip.SequenceEqual(_defaultSkip) ? "" : " (just this search)")}: {string.Join(", ", skip)}";
+    }
+
+    private void SkipChange_Click(object? sender, RoutedEventArgs e)
+    {
+        SkipEditor.IsVisible = !SkipEditor.IsVisible;
+        SkipChange.Content = SkipEditor.IsVisible ? "Hide" : "Change";
+        if (SkipEditor.IsVisible) SkipBox.Focus();
+    }
+
+    private void SkipNothing_Click(object? sender, RoutedEventArgs e) => SkipBox.Text = "";
+
+    private void SkipDefaults_Click(object? sender, RoutedEventArgs e) => SkipBox.Text = string.Join(Environment.NewLine, _defaultSkip);
 
     // Null, with the reason shown, when something can't be searched for.
     internal SearchQuery? Build()
@@ -72,7 +97,7 @@ public partial class SearchDialog : Window
         var query = new SearchQuery(root, NameBox.Text?.Trim() ?? "", TextQuery.Text is { Length: > 0 } text ? text : null,
             MatchCase.IsChecked == true, WholeWord.IsChecked == true, UseRegex.IsChecked == true, Subfolders.IsChecked == true,
             IncludeFolders.IsChecked == true, Bytes(MinSize.Value), Bytes(MaxSize.Value), after, before,
-            _options.ExcludedList, (long)Math.Max(1, _options.MaxTextMB) << 20, _options.UseEverything);
+            Skip, (long)Math.Max(1, _options.MaxTextMB) << 20, _options.UseEverything);
         if (query.MinSize > query.MaxSize) { Fail("The smallest size is bigger than the largest."); return null; }
         if (query.After > query.Before) { Fail("The first date is after the second."); return null; }
         try { query.TextMatcher(); }

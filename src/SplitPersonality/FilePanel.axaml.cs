@@ -487,7 +487,7 @@ public partial class FilePanel : UserControl
         var folders = _entries.Count(e => e.IsFolder);
         var files = _entries.Count - folders;
         var selected = SelectedEntries;
-        static string Plural(int n, string one) => n == 1 ? $"1 {one}" : $"{n} {one}s";
+        static string Plural(int n, string one) => n == 1 ? $"1 {one}" : $"{n} {one}{(one.EndsWith("ch") ? "es" : "s")}";
         var text = Location.Kind == LocationKind.Computer ? Plural(_entries.Count, "drive") : $"{Plural(folders, "folder")}, {Plural(files, "file")}";
         if (Location.Search is { } search)
             text = !search.Done ? $"Searching {search.Looking ?? search.Query.Root}…  {Plural(_entries.Count, "match")} so far"
