@@ -37,4 +37,32 @@ public class OpenerTests
     [InlineData(@"relative\path")]
     [InlineData("bad|name")]
     public void EverythingElseGoesToExplorer(string argument) => Assert.Null(Target(argument));
+
+    // Split Personality's lock says it's running, without waiting on its pipe.
+    [Fact]
+    public void ARunningCopyIsFoundByItsLock()
+    {
+        var name = "SplitPersonality-test-" + Guid.NewGuid().ToString("N");
+        Assert.False(global::Program.IsRunning(name));
+        using (new Mutex(false, name)) Assert.True(global::Program.IsRunning(name));
+        Assert.False(global::Program.IsRunning(name));
+    }
+
+    [Theory]
+    [InlineData("{\"RunAsAdministrator\":true}", true)]
+    [InlineData("{\n  \"RunAsAdministrator\" : true\n}", true)]
+    [InlineData("{\"RunAsAdministrator\":false}", false)]
+    [InlineData("{}", false)]
+    public void TheAdministratorSettingIsReadFromTheFile(string json, bool wanted)
+    {
+        var file = Path.Combine(Path.GetTempPath(), "sp-opener-" + Guid.NewGuid().ToString("N") + ".json");
+        File.WriteAllText(file, json);
+        try { Assert.Equal(wanted, global::Program.WantsAdministrator(file)); }
+        finally { File.Delete(file); }
+        Assert.False(global::Program.WantsAdministrator(file));
+    }
+
+    // The flag the opener passes when the prompt was turned down is the one Split Personality looks for.
+    [Fact]
+    public void TheNoElevateFlagMatches() => Assert.Equal(global::Program.NoElevate, SplitPersonality.Program.NoElevate);
 }

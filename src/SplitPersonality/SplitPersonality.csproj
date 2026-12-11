@@ -11,6 +11,8 @@
     <Description>Two panels, one file manager.</Description>
     <!-- Release builds get the tag's version from CI; anything else is a dev build that never updates. -->
     <Version>0.0.0-dev</Version>
+    <!-- Published builds are compiled ahead, so a cold start (a folder opened from Windows, say) doesn't wait for the JIT. -->
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
   </PropertyGroup>
 
   <ItemGroup>

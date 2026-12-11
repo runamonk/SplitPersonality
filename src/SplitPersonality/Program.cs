@@ -27,10 +27,15 @@ class Program
         var settings = AppSettings.Read();
         if (!first && !settings.AllowMultipleCopies && ShowOpenCopy()) return;
         // Not under a debugger: the elevated copy would run without it, and this one would just quit.
-        if (settings.RunAsAdministrator && !Elevation.IsAdministrator && !System.Diagnostics.Debugger.IsAttached && Elevation.Restart(args, running)) return;
+        // Nor when the folder opener already asked and was told no.
+        if (settings.RunAsAdministrator && !Elevation.IsAdministrator && !System.Diagnostics.Debugger.IsAttached && !args.Contains(NoElevate)
+            && Elevation.Restart(args, running)) return;
         ListenForCopies();
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
+
+    // Matches SplitPersonalityOpen's NoElevate.
+    internal const string NoElevate = "--no-elevate";
 
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()
