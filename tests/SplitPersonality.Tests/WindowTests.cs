@@ -544,6 +544,22 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task TheMenusButtonLineDoesNotKeepRoomForIconsAndShortcuts()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        left.Select("photos");
+        var menu = window.ShowContextMenu(left, left.List);
+        var row = menu.Items.OfType<MenuItem>().First(i => i.Classes.Contains("buttons"));
+        await Settle(() => row.Bounds.Width > 0);
+        var root = row.GetVisualDescendants().OfType<Border>().First(b => b.Name == "PART_LayoutRoot");
+        var header = row.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>().First(c => c.Name == "PART_HeaderPresenter");
+        // Only the item's own padding around the buttons; the shortcut column (Ctrl+Shift+C here) isn't added on.
+        Assert.Equal(row.Bounds.Width - root.Padding.Left - root.Padding.Right, header.Bounds.Width, 1);
+        menu.Close();
+    }
+
+    [AvaloniaFact]
     public async Task AFolderOpensInANewTabFromTheMenu()
     {
         var window = await Open();
@@ -1292,6 +1308,72 @@ public sealed class WindowTests : IDisposable
         await panel.SwitchTab(1);
         Assert.Equal(LocationKind.Search, panel.Location.Kind);
         Assert.Equal(2, Names(panel).Count);
+    }
+
+    [AvaloniaFact]
+    public async Task TheNameColumnCanBeDraggedWiderThanThePanel()
+    {
+        var window = await Open();
+        var list = Panel(window, "LeftPanel").List;
+        var name = list.Columns.First(c => c.SortMemberPath == "Name");
+        var others = list.Columns.Where(c => c.IsVisible && c != name).Select(c => c.ActualWidth).ToList();
+        var start = name.ActualWidth;
+        void Drag(double by)
+        {
+            var header = list.GetVisualDescendants().OfType<DataGridColumnHeader>().First(h => Equals(h.Content, name.Header));
+            var edge = header.TranslatePoint(new Point(header.Bounds.Width - 1, header.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(edge);
+            window.MouseDown(edge, MouseButton.Left);
+            for (var x = 1; x <= 20; x++) window.MouseMove(edge + new Point(by * x / 20, 0));
+            window.MouseUp(edge + new Point(by, 0), MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        // Wider than the panel: the other columns keep their widths and move over.
+        Drag(200);
+        Assert.Equal(start + 200, name.ActualWidth, 1);
+        Assert.Equal(others, list.Columns.Where(c => c.IsVisible && c != name).Select(c => c.ActualWidth));
+        Assert.False(name.Width.IsStar);
+
+        // Back down and it fills the panel again.
+        Drag(-300);
+        await Settle(() => name.Width.IsStar);
+        Assert.Equal(start, name.ActualWidth, 1);
+    }
+
+    [AvaloniaFact]
+    public async Task ResultsSortByClickingAHeaderAndGoToCommands()
+    {
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));
+        var panel = await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "*.txt *.md *.jpg");
+        void ClickHeader(string label)
+        {
+            var header = panel.List.GetVisualDescendants().OfType<DataGridColumnHeader>()
+                .First(h => (h.Content as string ?? "").StartsWith(label));
+            var point = header.TranslatePoint(new Point(10, header.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        var before = Names(panel);
+        ClickHeader("Name");
+        Assert.Equal(before.AsEnumerable().Reverse(), Names(panel));
+        ClickHeader("Name");
+        Assert.Equal(before, Names(panel));
+        // The rows only have labels for these, so the grid wouldn't sort them unless told it may.
+        foreach (var (label, sort) in new[] { ("Size", SortColumn.Size), ("Modified", SortColumn.Modified), ("Type", SortColumn.Type), ("Folder", SortColumn.Folder) })
+        {
+            ClickHeader(label);
+            Assert.Equal(sort, panel.Sort);
+        }
+        Assert.Equal(["notes.md", "report 2.txt", "report 10.txt", "beach.jpg"], Names(panel));
+
+        // A command gets the picked results, which live in different folders.
+        var output = Path.Combine(Right, "picked.txt");
+        var command = new CustomCommand("abc", "List", $"cmd.exe /c echo {{files}} > \"{output}\"");
+        panel.List.SelectAll();
+        window.RunCommand(command, panel);
+        await Settle(() => File.Exists(output) && File.ReadAllText(output).Contains("beach.jpg"), tries: 200);
     }
 
     [AvaloniaFact]

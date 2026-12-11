@@ -39,6 +39,7 @@
             <x:Double x:Key="AppRowHeight">26</x:Double>
             <x:Double x:Key="AppHeaderHeight">28</x:Double>
             <x:Double x:Key="AppToolSize">30</x:Double>
+            <x:Double x:Key="AppMenuButtonWidth">64</x:Double>
         </ResourceDictionary>
     </Application.Resources>
     <Application.Styles>
@@ -108,6 +109,15 @@
         <!-- The right-click menu's line of buttons: the buttons light up, the line around them doesn't. -->
         <Style Selector="MenuItem.buttons:pointerover /template/ Border#PART_LayoutRoot, MenuItem.buttons:selected /template/ Border#PART_LayoutRoot">
             <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <!-- The line takes the whole width, not the icon and shortcut columns' room on top of its own. -->
+        <Style Selector="MenuItem.buttons /template/ ContentPresenter#PART_HeaderPresenter">
+            <Setter Property="Grid.Column" Value="0" />
+            <Setter Property="Grid.ColumnSpan" Value="5" />
+        </Style>
+        <Style Selector="MenuItem.buttons Button">
+            <Setter Property="MinWidth" Value="{DynamicResource AppMenuButtonWidth}" />
+            <Setter Property="Padding" Value="{DynamicResource AppItemPadding}" />
         </Style>
         <!-- Fluent's disabled text matches its disabled fill in some palettes; fade the theme's own text instead. -->
         <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">

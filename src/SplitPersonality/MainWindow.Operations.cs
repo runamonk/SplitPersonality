@@ -687,9 +687,12 @@ public partial class MainWindow
     internal void RunCommand(CustomCommand command, FilePanel panel)
     {
         SetActive(panel);
-        static bool OnDisk(FilePanel p) => p.Location.Kind is LocationKind.Folder or LocationKind.Computer;
+        // Search results are real files too, each with its full path.
+        static bool OnDisk(FilePanel p) => p.Location.Kind is LocationKind.Folder or LocationKind.Computer or LocationKind.Search;
+        // In results, the folder is the one the result under the cursor is in.
+        static string? FolderOf(FilePanel p) => p.Location.Kind == LocationKind.Search ? Path.GetDirectoryName(p.Current?.Path) : p.Location.DiskFolder;
         var other = Other(panel);
-        var context = new CommandContext(panel.Location.DiskFolder, other.Location.DiskFolder,
+        var context = new CommandContext(FolderOf(panel), FolderOf(other),
             OnDisk(panel) ? panel.Current?.Path : null, OnDisk(panel) ? panel.SelectedEntries.Select(e => e.Path).ToList() : [],
             OnDisk(other) ? other.Current?.Path : null);
         var (line, missing) = CustomCommands.Expand(command.Command, context);
@@ -867,7 +870,7 @@ public partial class MainWindow
             var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
             Button Make(object content, string tip, bool enabled, Func<Task> action)
             {
-                var button = new Button { Content = content, IsEnabled = enabled, MinWidth = 70, Padding = new Thickness(10, 4), HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center };
+                var button = new Button { Content = content, IsEnabled = enabled, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center };
                 ToolTip.SetTip(button, tip);
                 button.Click += async (_, _) =>
                 {
