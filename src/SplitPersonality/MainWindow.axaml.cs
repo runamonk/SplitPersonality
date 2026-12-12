@@ -241,7 +241,7 @@ public partial class MainWindow : Window
     {
         var display = _settings.Display ?? new();
         var keys = menu ? MenuItems.Parse(display.Menu, _settings.Commands) : ToolbarItems.Parse(display.Toolbar, _settings.Commands);
-        if (await ShowOwnedDialogAsync<string[]?>(new CustomizeDialog(menu, keys, _settings.Commands ?? [])) is not { } chosen) return;
+        if (await ShowOwnedDialogAsync<string[]?>(new CustomizeDialog(menu, keys, _settings.Commands ?? [], (_settings.Display ?? new()).MenuButtons)) is not { } chosen) return;
         // Null for the standard layout, so a better standard in a later version reaches everyone who never changed it.
         var saved = chosen.SequenceEqual(menu ? MenuItems.DefaultKeys : ToolbarItems.DefaultKeys) ? null : chosen;
         Remember(s => s with { Display = menu ? (s.Display ?? new()) with { Menu = saved } : (s.Display ?? new()) with { Toolbar = saved } });

@@ -4,17 +4,25 @@ namespace SplitPersonality;
 // Each shows only when it makes sense for what's picked.
 internal static class MenuItems
 {
-    // A line of buttons in the menu is one entry: "Group:" and its items' keys joined by "|".
+    // A line of buttons in the menu is one entry: "Group:" and its items' keys joined by "|". One with a look of its own
+    // has it in brackets, "Group[Icons]:Copy|Cut"; without one it shows icons and labels.
     public const string GroupPrefix = "Group:";
+    private const string LookedPrefix = "Group[";
     public const int MaxButtons = 5;
     public const string Separator = "Separator";
 
     // Every built-in choice, in the list's order.
     public static IEnumerable<string> All => MainWindow.Commands.Select(c => c.Key).Append(Separator);
 
-    public static string Group(IEnumerable<string> keys) => GroupPrefix + string.Join("|", keys);
-    public static bool IsGroup(string key) => key.StartsWith(GroupPrefix);
-    public static string[] Members(string key) => IsGroup(key) ? key[GroupPrefix.Length..].Split('|', StringSplitOptions.RemoveEmptyEntries) : [key];
+    public static string Group(IEnumerable<string> keys, ButtonLook? look = null) =>
+        (look is { } own ? $"{LookedPrefix}{own}]:" : GroupPrefix) + string.Join("|", keys);
+    // Only a whole header counts: "Group[Icons" with no "]:" is a name like any other, and dropped as unknown.
+    public static bool IsGroup(string key) => key.StartsWith(GroupPrefix) || key.StartsWith(LookedPrefix) && key.IndexOf("]:", StringComparison.Ordinal) > 0;
+    // The first colon ends the prefix; the keys after it can hold colons of their own ("Command:bash").
+    public static string[] Members(string key) => IsGroup(key) ? key[(key.IndexOf(':') + 1)..].Split('|', StringSplitOptions.RemoveEmptyEntries) : [key];
+    public static ButtonLook? LookOf(string key) =>
+        IsGroup(key) && key.StartsWith(LookedPrefix) && key[LookedPrefix.Length..key.IndexOf("]:", StringComparison.Ordinal)] is var name
+            && Enum.GetNames<ButtonLook>().Contains(name) ? Enum.Parse<ButtonLook>(name) : null;
 
     private static readonly string DefaultRow = Group(["CopyToOther", "MoveToOther", "Rename"]);
 
@@ -45,7 +53,7 @@ internal static class MenuItems
                 var members = Members(name).Select(Known).OfType<string>()
                     .Where(k => k != Separator && !used.Contains(k)).Distinct().Take(MaxButtons).ToList();
                 used.UnionWith(members);
-                if (members.Count > 1) keys.Add(Group(members));
+                if (members.Count > 1) keys.Add(Group(members, LookOf(name)));
                 else keys.AddRange(members);
             }
             else if (Known(name) is { } key && (key == Separator || used.Add(key))) keys.Add(key);

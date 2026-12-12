@@ -97,7 +97,7 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     // Null lists are the standard ones, which have neither Edit nor Terminal.
     private static DisplaySettings? Swap(DisplaySettings? display, string from, string to)
     {
-        string Replace(string key) => MenuItems.IsGroup(key) ? MenuItems.Group(MenuItems.Members(key).Select(Replace)) : key == from ? to : key;
+        string Replace(string key) => MenuItems.IsGroup(key) ? MenuItems.Group(MenuItems.Members(key).Select(Replace), MenuItems.LookOf(key)) : key == from ? to : key;
         return display == null ? null : display with { Toolbar = display.Toolbar?.Select(Replace).ToArray(), Menu = display.Menu?.Select(Replace).ToArray() };
     }
 
@@ -136,6 +136,7 @@ internal sealed record DisplaySettings(bool ShowHidden = false, bool ShowSystem 
     bool AutoRefresh = true, string[]? Toolbar = null, string[]? Menu = null, TabPlacement Tabs = TabPlacement.Top,
     int ConfirmTabsOver = 10, Density Density = Density.Comfortable,
     // Columns turned off from the header's right-click menu: in folders, and in search results (null: Type).
+    // MenuButtons is the look of a menu group that hasn't one of its own; it was once set for all of them in Settings.
     string[]? HiddenColumns = null, string[]? HiddenResultColumns = null, ButtonLook MenuButtons = ButtonLook.Both);
 
 internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecycleBin = true, bool ConfirmCopyMove = false,

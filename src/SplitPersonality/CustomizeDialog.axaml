@@ -34,6 +34,8 @@
         <Button x:Name="GroupButton" Content="Group as buttons" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,12,0,0" Click="Group_Click"
                 ToolTip.Tip="Put the picked items on one line as buttons (up to 5)" />
         <Button x:Name="UngroupButton" Content="Ungroup" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="Ungroup_Click" />
+        <Button x:Name="EditGroupButton" Content="Edit group…" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="EditGroup_Click"
+                ToolTip.Tip="Reorder or remove its buttons, and choose icons, labels or both" />
         <Button Content="Reset" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,12,0,0" Click="Reset_Click" />
       </StackPanel>
       <StackPanel Grid.Column="2" Spacing="6">

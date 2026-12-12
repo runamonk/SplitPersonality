@@ -907,7 +907,8 @@ public partial class MainWindow
         List<(string Header, Func<Task> Action, string? Gesture, bool Enabled)>? capture = null;
         // The built-in command being added, for its icon.
         AppCommand? adding = null;
-        var look = (_settings.Display ?? new()).MenuButtons;
+        // Groups without a look of their own; this was once one setting for them all, and defaults to icons and labels.
+        var standardLook = (_settings.Display ?? new()).MenuButtons;
         void Add(string header, Func<Task> action, string? gesture = null, bool enabled = true)
         {
             if (capture != null)
@@ -946,7 +947,7 @@ public partial class MainWindow
         }
         // A line of buttons. Each closes the menu and does its job; the line itself does nothing.
         // Ones that don't fit what's picked are greyed rather than left out, so the line keeps its shape.
-        void AddButtons(IEnumerable<string> keys)
+        void AddButtons(IEnumerable<string> keys, ButtonLook look)
         {
             var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
             Button Make(object content, string tip, bool enabled, Func<Task> action)
@@ -995,7 +996,7 @@ public partial class MainWindow
         // The user's order. Each item only shows where it makes sense.
         foreach (var key in MenuItems.Parse(_settings.Display?.Menu, _settings.Commands))
         {
-            if (MenuItems.IsGroup(key)) AddButtons(MenuItems.Members(key));
+            if (MenuItems.IsGroup(key)) AddButtons(MenuItems.Members(key), MenuItems.LookOf(key) ?? standardLook);
             else if (key == MenuItems.Separator) Line();
             else if (FindCommand(key) is { } builtIn) Emit(builtIn);
             else if (CustomCommands.Find(key, _settings.Commands) is { } command) AddCommand(command);
