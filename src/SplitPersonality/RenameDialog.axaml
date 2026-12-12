@@ -1,0 +1,87 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:SplitPersonality"
+        x:Class="SplitPersonality.RenameDialog"
+        Title="Rename" Width="780" Height="600" MinWidth="560" MinHeight="420"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource AppSurfaceBrush}">
+  <Grid Margin="{DynamicResource AppDialogMargin}" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" RowSpacing="12">
+    <TextBlock x:Name="TitleText" Text="Rename" FontSize="23" FontWeight="SemiBold" />
+
+    <Grid Grid.Row="1" ColumnDefinitions="100,*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="8">
+      <TextBlock Text="Mode" VerticalAlignment="Center" />
+      <StackPanel Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
+        <ComboBox x:Name="ModeChoice" Width="260" AutomationProperties.Name="Mode">
+          <ComboBoxItem Content="Wildcards (* and ?)" />
+          <ComboBoxItem Content="Find and replace" />
+          <ComboBoxItem Content="Regular expression" />
+        </ComboBox>
+        <Button x:Name="ResetButton" Classes="quiet" Content="Reset" Click="Reset_Click" />
+      </StackPanel>
+
+      <TextBlock x:Name="OldLabel" Grid.Row="1" Text="Old name" VerticalAlignment="Center" />
+      <TextBox x:Name="OldBox" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" AutomationProperties.Name="Old name" />
+
+      <TextBlock x:Name="NewLabel" Grid.Row="2" Text="New name" VerticalAlignment="Center" />
+      <TextBox x:Name="NewBox" Grid.Row="2" Grid.Column="1" AutomationProperties.Name="New name" />
+      <Button x:Name="TokenButton" Grid.Row="2" Grid.Column="2" Classes="quiet" Content="Insert ▾"
+              ToolTip.Tip="Put a number, date or other detail in the new name, or start from an example. Right-click the box for the same." />
+    </Grid>
+
+    <StackPanel Grid.Row="2" Spacing="8">
+      <WrapPanel ItemSpacing="18" LineSpacing="6">
+        <CheckBox x:Name="IgnoreExtension" Content="Leave extensions alone" IsChecked="True" />
+        <CheckBox x:Name="MatchCase" Content="Match case" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="Case" VerticalAlignment="Center" />
+          <ComboBox x:Name="CaseChoice" Width="150" AutomationProperties.Name="Change case">
+            <ComboBoxItem Content="As it is" />
+            <ComboBoxItem Content="lower case" />
+            <ComboBoxItem Content="UPPER CASE" />
+            <ComboBoxItem Content="Title Case" />
+            <ComboBoxItem Content="Sentence case" />
+          </ComboBox>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="Numbers from" VerticalAlignment="Center" />
+          <NumericUpDown x:Name="NumberFrom" Width="150" Minimum="0" Maximum="999999" Increment="1" FormatString="0" Value="1" AutomationProperties.Name="Numbers start at" />
+          <TextBlock Text="by" VerticalAlignment="Center" />
+          <NumericUpDown x:Name="NumberStep" Width="130" Minimum="1" Maximum="9999" Increment="1" FormatString="0" Value="1" AutomationProperties.Name="Numbers go up by" />
+        </StackPanel>
+      </WrapPanel>
+      <TextBlock x:Name="HintText" Opacity="0.65" FontSize="12" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <Grid Grid.Row="3" ColumnDefinitions="Auto,*,*" ColumnSpacing="10" Margin="12,0,12,0">
+      <CheckBox x:Name="AllBox" IsChecked="True" IsThreeState="False" MinWidth="0" ToolTip.Tip="Tick or untick them all" AutomationProperties.Name="All" />
+      <TextBlock Grid.Column="1" Text="Current name" FontWeight="SemiBold" VerticalAlignment="Center" />
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="16">
+        <TextBlock Text="New name" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <CheckBox x:Name="OnlyChanges" Content="Only show what changes" FontSize="12" />
+      </StackPanel>
+    </Grid>
+
+    <ListBox x:Name="PreviewList" Grid.Row="4" AutomationProperties.Name="Preview">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="local:RenameRow">
+          <Grid ColumnDefinitions="Auto,*,*" ColumnSpacing="10">
+            <CheckBox IsChecked="{Binding Checked}" MinWidth="0" Padding="0" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}" />
+            <TextBlock Grid.Column="2" Text="{Binding NewName}" Opacity="{Binding NewOpacity}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                       IsVisible="{Binding !HasProblem}" ToolTip.Tip="{Binding NewName}" />
+            <TextBlock Grid.Column="2" Text="{Binding ProblemText}" Foreground="{DynamicResource AppErrorBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                       IsVisible="{Binding HasProblem}" ToolTip.Tip="{Binding ProblemText}" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+
+    <Grid Grid.Row="5" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <Button Classes="action quiet" Content="Cancel" IsCancel="True" Click="Cancel_Click" />
+        <Button x:Name="RenameButton" Classes="action primary" Content="Rename" Click="Rename_Click" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

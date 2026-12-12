@@ -584,12 +584,34 @@ public partial class MainWindow
     {
         var panel = _active;
         if (panel.Location.Kind == LocationKind.Device && panel.Current is { } onDevice) { await RenameOnDevice(panel, onDevice); return; }
+        if (panel.Location.Kind == LocationKind.Folder && panel.SelectedEntries is { Count: > 1 } several && !several.Any(e => e.IsDrive))
+        {
+            await RenameMany(panel, several);
+            return;
+        }
         if (panel.Current is not { } entry || panel.Location.Kind != LocationKind.Folder || entry.IsDrive) return;
         var stem = entry.IsFolder ? entry.Name.Length : Path.GetFileNameWithoutExtension(entry.Name).Length;
         var name = await Prompt("Rename", $"In {panel.Location.Path}", entry.Name, "Rename", CheckName(panel.Location.Path, entry.Name), selectLength: stem);
         if (name == null || name.Trim() == entry.Name) return;
         var renamed = FileOperations.Rename(entry.Path, name);
         await panel.Navigate(panel.Location, Path.GetFileName(renamed), record: false);
+        panel.FocusList();
+    }
+
+    // Several picked: the rename window with patterns and a preview, then the renames as a job.
+    private async Task RenameMany(FilePanel panel, List<FileEntry> selected)
+    {
+        // Numbers follow the list's order, not the order things were picked in.
+        var order = (panel.List.ItemsSource as IEnumerable<FileRow>)?.Select((r, i) => (r.Entry.Path, i))
+            .ToDictionary(x => x.Path, x => x.i, StringComparer.OrdinalIgnoreCase) ?? [];
+        selected = selected.OrderBy(e => order.GetValueOrDefault(e.Path, int.MaxValue)).ToList();
+        var plans = await ShowOwnedDialogAsync<List<RenamePlan>?>(new RenameDialog(selected));
+        if (plans is not { Count: > 0 }) return;
+        IReadOnlyList<string> renamed = [];
+        await RunJob(plans.Count == 1 ? $"Renaming {plans[0].OldName}" : $"Renaming {plans.Count} items", op => renamed = BatchRename.Apply(plans, op));
+        var names = renamed.Count > 0 ? renamed.Select(Path.GetFileName).OfType<string>().ToList()
+            : selected.Select(e => e.Name).ToList();
+        await panel.Navigate(panel.Location, names.FirstOrDefault(), record: false, keepSelected: names);
         panel.FocusList();
     }
 

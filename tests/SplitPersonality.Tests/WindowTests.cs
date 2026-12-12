@@ -85,6 +85,85 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task RenamingSeveralShowsAPreviewAndRenamesThePickedOnes()
+    {
+        var window = await Open();
+        var panel = Panel(window, "LeftPanel");
+        var rows = (IList<FileRow>)panel.List.ItemsSource!;
+        // Picked out of order; numbers still follow the list.
+        panel.List.SelectedItems!.Clear();
+        foreach (var name in new[] { "report 10.txt", "notes.md", "report 2.txt" })
+            panel.List.SelectedItems!.Add(rows.First(r => r.Name == name));
+        Key(window, Avalonia.Input.Key.F2);
+        await Settle(() => window.OwnedWindows.OfType<RenameDialog>().Any());
+        var dialog = window.OwnedWindows.OfType<RenameDialog>().Single();
+        Assert.Equal("Rename 3 items", dialog.FindControl<TextBlock>("TitleText")!.Text);
+        var status = dialog.FindControl<TextBlock>("StatusText")!;
+        var rename = dialog.FindControl<Button>("RenameButton")!;
+        Assert.Equal("Nothing would change.", status.Text);
+        Assert.False(rename.IsEnabled);
+
+        // Right-click the new name: an example fills in a whole pattern, and a code goes in at the cursor.
+        var newBox = dialog.FindControl<TextBox>("NewBox")!;
+        var menu = (MenuFlyout)newBox.ContextFlyout!;
+        void Click(MenuItem item) => item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        MenuItem Sub(string header) => menu.Items.OfType<MenuItem>().Single(i => i.Header as string == header);
+        Click(Sub("Examples").Items.OfType<MenuItem>().Single(i => ((string)i.Header!).StartsWith("Number after the name")));
+        Assert.Equal("* [#]", newBox.Text);
+        Assert.Equal(["notes 1.md", "report 2 2.txt", "report 10 3.txt"], dialog.Rows.Select(r => r.NewName).ToList());
+        newBox.CaretIndex = 0;
+        Click(Sub("Numbers").Items.OfType<MenuItem>().First(i => i.Header is StackPanel p && ((TextBlock)p.Children[0]).Text == "[##]"));
+        Assert.Equal("[##]* [#]", newBox.Text);
+        Assert.Contains(menu.Items.OfType<MenuItem>(), i => i.Header as string == "Paste");
+
+        // A name for all of them that clashes is caught, and Rename stays off.
+        var extensions = dialog.FindControl<CheckBox>("IgnoreExtension")!;
+        extensions.IsChecked = false;
+        dialog.FindControl<TextBox>("NewBox")!.Text = "same";
+        Dispatcher.UIThread.RunJobs();
+        Assert.All(dialog.Rows, r => Assert.True(r.HasProblem));
+        Assert.False(rename.IsEnabled);
+        extensions.IsChecked = true;
+
+        dialog.FindControl<TextBox>("OldBox")!.Text = "report *";
+        dialog.FindControl<TextBox>("NewBox")!.Text = "[##] Report *";
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(["notes.md", "01 Report 2.txt", "02 Report 10.txt"], dialog.Rows.Select(r => r.NewName).ToList());
+        Assert.Equal("2 items will be renamed.", status.Text);
+
+        // Unticked items are left alone and take no number.
+        dialog.Rows.Single(r => r.Name == "report 2.txt").Checked = false;
+        Assert.Equal("01 Report 10.txt", dialog.Rows.Single(r => r.Name == "report 10.txt").NewName);
+        dialog.FindControl<CheckBox>("OnlyChanges")!.IsChecked = true;
+        Assert.Equal(2, ((IEnumerable<RenameRow>)dialog.FindControl<ListBox>("PreviewList")!.ItemsSource!).Count());
+
+        // Enter on Cancel cancels; it doesn't rename.
+        var cancel = dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Cancel");
+        cancel.Focus();
+        dialog.KeyPress(Avalonia.Input.Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        await Settle(() => !window.OwnedWindows.Contains(dialog));
+        Assert.True(File.Exists(Path.Combine(Left, "report 10.txt")));
+
+        // Again, and this time Rename, from the box.
+        Key(window, Avalonia.Input.Key.F2);
+        await Settle(() => window.OwnedWindows.OfType<RenameDialog>().Any());
+        dialog = window.OwnedWindows.OfType<RenameDialog>().Single();
+        // Cancel kept nothing, so it starts from * to * again.
+        dialog.FindControl<TextBox>("OldBox")!.Text = "report *";
+        dialog.FindControl<TextBox>("NewBox")!.Text = "[##] Report *";
+        Dispatcher.UIThread.RunJobs();
+        dialog.Rows.Single(r => r.Name == "report 2.txt").Checked = false;
+        dialog.FindControl<TextBox>("NewBox")!.Focus();
+
+        dialog.KeyPress(Avalonia.Input.Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        await Settle(() => File.Exists(Path.Combine(Left, "01 Report 10.txt")), tries: 100);
+        Assert.True(File.Exists(Path.Combine(Left, "report 2.txt")));
+        Assert.True(File.Exists(Path.Combine(Left, "notes.md")));
+        await Settle(() => Names(panel).Contains("01 Report 10.txt"));
+        Assert.Contains("01 Report 10.txt", panel.SelectedEntries.Select(e => e.Name));
+    }
+
+    [AvaloniaFact]
     public async Task TheFilterKeepsMatchesAndSaysHowMany()
     {
         var window = await Open();

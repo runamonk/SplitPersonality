@@ -75,7 +75,14 @@ public static class FileOperations
             {
                 var step = path + "." + Guid.NewGuid().ToString("N")[..8];
                 Directory.Move(path, step);
-                Directory.Move(step, target);
+                try { Directory.Move(step, target); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // Don't leave it on the temporary name.
+                    try { Directory.Move(step, path); }
+                    catch (Exception again) when (again is IOException or UnauthorizedAccessException) { throw new IOException($"{e.Message} It's now called {Path.GetFileName(step)}.", e); }
+                    throw;
+                }
             }
             else Directory.Move(path, target);
         }
