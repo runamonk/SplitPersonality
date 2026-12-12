@@ -938,6 +938,8 @@ public partial class MainWindow
                 capture.Add((header, action, gesture, enabled));
                 return;
             }
+            // Only what can be used now is shown.
+            if (!enabled) return;
             var item = new MenuItem { Header = header, IsEnabled = enabled };
             if (adding is { Icon.Length: > 0 } command) item.Icon = Glyph(command.Icon, enabled);
             // Some shortcuts, like \ and *, aren't gestures Avalonia can show.
@@ -968,7 +970,7 @@ public partial class MainWindow
             menu.Items.Add(item);
         }
         // A line of buttons. Each closes the menu and does its job; the line itself does nothing.
-        // Ones that don't fit what's picked are greyed rather than left out, so the line keeps its shape.
+        // Ones that can't be used now are left out, and a line with none left isn't shown.
         void AddButtons(IEnumerable<string> keys, ButtonLook look)
         {
             var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
@@ -1004,13 +1006,14 @@ public partial class MainWindow
                 var text = shown?.Button ?? MenuItems.ButtonLabel(key);
                 var tip = (found.Header ?? builtIn.Name) + (found.Gesture != null ? $" ({found.Gesture})" : "");
                 var enabled = found.Header != null && found.Enabled;
+                if (!enabled) continue;
                 object face = look == ButtonLook.Labels || builtIn.Icon.Length == 0 ? text
                     : look == ButtonLook.Icons ? Glyph(builtIn.Icon, enabled)
                     : new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6, Children =
                         { Glyph(builtIn.Icon, enabled), new TextBlock { Text = text, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center } } };
                 Make(face, tip, enabled, found.Action ?? (() => Task.CompletedTask));
             }
-            menu.Items.Add(new MenuItem { Header = row, Classes = { "buttons" }, StaysOpenOnClick = true });
+            if (row.Children.Count > 0) menu.Items.Add(new MenuItem { Header = row, Classes = { "buttons" }, StaysOpenOnClick = true });
         }
 
         var spot = new MenuSpot(this, panel, blank);

@@ -703,18 +703,28 @@ public partial class FilePanel : UserControl
         if (await Navigate(target)) FocusList();
     }
 
-    // A folder in a menu: its name, with the whole path quieter beside it.
-    private static StackPanel FolderHeader(string path, string? shownAs = null)
+    // A folder in a menu: its name, with the whole path quieter beside it. A long path loses folders from
+    // the middle, like the folder box, rather than running off the menu; hovering shows all of it.
+    // A row fits the menu's usual width (456, less its margins): wider, the theme clips it rather than trimming.
+    // No row in this menu has a shortcut, which would take a column every row keeps room for.
+    // The path takes what's left beside the name, losing folders from the middle to fit.
+    private static DockPanel FolderHeader(string path, string? shownAs = null)
     {
         var name = shownAs ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-        return new StackPanel
+        var title = new TextBlock { Text = string.IsNullOrEmpty(name) ? path : name, MaxWidth = 200, TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(0, 0, 10, 0) };
+        DockPanel.SetDock(title, Dock.Left);
+        var header = new DockPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 10, Children =
+            MaxWidth = 388, Children =
             {
-                new TextBlock { Text = string.IsNullOrEmpty(name) ? path : name },
-                new TextBlock { Text = path, Opacity = 0.55, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }
+                title,
+                new TextBlock { Text = path, Opacity = 0.55, FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.PathSegmentEllipsis }
             }
         };
+        ToolTip.SetTip(header, path);
+        return header;
     }
 
     // Marks the one that is open now. Target is for places a path can't find again, such as devices.
@@ -854,7 +864,11 @@ public partial class FilePanel : UserControl
         // Only adding: one already a favorite is taken out in Edit favorites (or with Ctrl+D).
         if (!here || !host.Settings.IsFavorite(Location.Path))
         {
-            var add = new MenuItem { Header = "Add this folder to favorites", InputGesture = new KeyGesture(Key.D, KeyModifiers.Control), IsEnabled = here };
+            // Ctrl+D goes in the row's own text: as a shortcut it would take a column every row keeps room for,
+            // squeezing the paths. The key itself works either way.
+            var shortcut = new TextBlock { Text = "Ctrl+D", Opacity = 0.65, Margin = new Thickness(24, 0, 0, 0) };
+            DockPanel.SetDock(shortcut, Dock.Right);
+            var add = new MenuItem { Header = new DockPanel { Children = { shortcut, new TextBlock { Text = "Add this folder to favorites" } } }, IsEnabled = here };
             add.Click += (_, _) => host.ToggleFavorite(this);
             menu.Items.Add(add);
         }

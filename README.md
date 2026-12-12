@@ -108,11 +108,13 @@ had last time (or the fixed folders set in Settings), then your home folder.
   folder reads them straight off the clipboard, with SP's own progress, conflict questions, Pause and Cancel.
 - Panels refresh by themselves when files change on disk.
 - Open (Enter) with the Windows default program, F4 opens in Notepad (or your own command on F4), Alt+Enter shows Windows properties.
-- The right-click menu starts short: copy path, clipboard, a line of Copy / Move / Rename buttons, and Properties.
+- The right-click menu starts short: a line of Copy / Move / Rename / Delete buttons (copy and move go to the other
+  panel), Extract buttons for archives, new archive and add to archive, new folder, a line of Copy / Copy path / Cut /
+  Paste for the clipboard, and Properties.
   Everything else (open, extract, delete, terminal, favorites and so on) can be added from "Customize this menu…"
   at its bottom, which opens its own window. Items only show when they fit what's picked.
   Any items, your commands included, can share a line of buttons: Ctrl-click up to five there
-  and press Group as buttons. Buttons that don't fit what's picked are greyed, so the line keeps its shape.
+  and press Group as buttons. The menu only shows what can be used right now: items and buttons that don't fit what's picked are left out.
   Menu items show their icons (the toolbar's, in the theme's Icons color), and so does the Customize window.
   Each line of buttons shows icons and labels, or just one of them: pick it and Edit group… in Customize, which also
   reorders its buttons or takes some out.

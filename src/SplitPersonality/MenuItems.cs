@@ -24,16 +24,19 @@ internal static class MenuItems
         IsGroup(key) && key.StartsWith(LookedPrefix) && key[LookedPrefix.Length..key.IndexOf("]:", StringComparison.Ordinal)] is var name
             && Enum.GetNames<ButtonLook>().Contains(name) ? Enum.Parse<ButtonLook>(name) : null;
 
+    // What the first version's "CopyMoveRename" item was.
     private static readonly string DefaultRow = Group(["CopyToOther", "MoveToOther", "Rename"]);
 
-    // Short on purpose; everything else can be added in Settings > Menu.
+    // Short on purpose, but enough for most things without customizing; the rest can be added in Customize.
+    // Only what can be used shows, so the extract line appears for archives and stays out of the way otherwise.
     public static readonly string[] DefaultKeys =
     [
-        "CopyPath", "NewTab", "Separator",
-        "Copy", "Cut", "Paste", "Separator",
-        DefaultRow, "Separator",
-        "Properties", "Separator",
-        "Customize"
+        Group(["CopyToOther", "MoveToOther", "Rename", "Delete"]),
+        Group(["ExtractAll", "ExtractToFolder"]), "Separator",
+        "NewArchive", "AddToArchive", "Separator",
+        "NewFolder", "Separator",
+        Group(["Copy", "CopyPath", "Cut", "Paste"]), "Separator",
+        "Properties", "Customize"
     ];
 
     // Like the toolbar: unknown names and deleted commands are dropped. Separators can repeat; nothing else can,

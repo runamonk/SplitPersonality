@@ -229,9 +229,11 @@ public partial class CustomizeDialog : Window
         void Shift(int by)
         {
             if (buttons.SelectedItem is not ListBoxItem item || buttons.SelectedIndex + by is var to && (to < 0 || to >= buttons.ItemCount)) return;
+            // A fresh row: the same one put back isn't drawn again in this list.
+            var moved = Entry(TagOf(item));
             buttons.Items.Remove(item);
-            buttons.Items.Insert(to, item);
-            buttons.SelectedItem = item;
+            buttons.Items.Insert(to, moved);
+            buttons.SelectedItem = moved;
         }
         var editor = new Window
         {
