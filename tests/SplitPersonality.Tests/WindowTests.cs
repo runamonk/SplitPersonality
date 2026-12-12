@@ -2031,6 +2031,37 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task ArchivesInSearchResultsCanBeExtracted()
+    {
+        var sub = Directory.CreateDirectory(Path.Combine(Left, "deeper")).FullName;
+        Archives.Create(Path.Combine(Left, "one.zip"), [Path.Combine(Left, "notes.md")], new ArchiveOptions(), new Operation());
+        Archives.Create(Path.Combine(sub, "two.zip"), [Path.Combine(Left, "report 2.txt")], new ArchiveOptions(), new Operation());
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false),
+            Display: new DisplaySettings(Menu: ["ExtractHere", "ExtractToFolder", "ExtractToOther"])));
+        var panel = await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "*.zip");
+        Assert.Equal(["one.zip", "two.zip"], Names(panel).Order());
+        panel.SelectAll();
+        var menu = window.ShowContextMenu(panel, panel.List);
+        var items = menu.Items.OfType<MenuItem>().ToList();
+        menu.Close();
+        Assert.Equal(["Extract here", "Extract each to its own folder", "Extract to the other panel"], items.Select(i => i.Header as string));
+
+        // Each goes beside its own archive, not into the folder the search started from.
+        items[1].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        await Settle(() => File.Exists(Path.Combine(Left, "one", "notes.md")) && File.Exists(Path.Combine(sub, "two", "report 2.txt")), tries: 200);
+        Assert.False(Directory.Exists(Path.Combine(Left, "two")));
+
+        // Other things that work on files anywhere on disk show here too.
+        window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false),
+            Display: new DisplaySettings(Menu: ["CopyAs", "MoveAs", "Explorer", "Terminal", "AddToArchive"])));
+        panel = await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "two.zip");
+        panel.SelectAll();
+        menu = window.ShowContextMenu(panel, panel.List);
+        Assert.Equal(["Copy as…", "Move as…", "Show in Explorer", "Open terminal here"], menu.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        menu.Close();
+    }
+
+    [AvaloniaFact]
     public async Task CtrlFSearchesHereAndOpensResultsInANewTab()
     {
         var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));

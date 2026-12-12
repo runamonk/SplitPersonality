@@ -33,8 +33,11 @@ internal sealed class MenuSpot(MainWindow host, FilePanel panel, bool blank)
     public bool OtherFolder => host.Other(panel).Location.Kind == LocationKind.Folder;
     public bool OtherTarget => OtherFolder || host.Other(panel).Location.Kind is LocationKind.Archive or LocationKind.Device;
     public bool OnDevice => Kind == LocationKind.Device || Current != null && Devices.IsDevicePath(Current.Path);
-    public bool ArchivesPicked => Kind == LocationKind.Folder && Selected.Any(e => !e.IsFolder && ArchiveFormats.IsArchive(e.Path));
-    public string? Folder => OnDevice ? null : Kind == LocationKind.Computer ? Current?.Path : panel.Location.DiskFolder;
+    public bool ArchivesPicked => Kind is LocationKind.Folder or LocationKind.Search && Selected.Any(e => !e.IsFolder && ArchiveFormats.IsArchive(e.Path));
+    public string? Folder => OnDevice ? null : Kind == LocationKind.Computer ? Current?.Path
+        // A search result's own folder.
+        : Kind == LocationKind.Search ? Current is { } c ? c.IsFolder ? c.Path : Path.GetDirectoryName(c.Path) : null
+        : panel.Location.DiskFolder;
 }
 
 public partial class MainWindow
@@ -80,7 +83,7 @@ public partial class MainWindow
         {
             Shortcut = "Ctrl+T",
             // On folders: each in a tab of its own, like Open in new tab (Ctrl+Enter).
-            InMenu = s => !s.Blank && s.Selected.Count(e => e.IsFolder) is var many and > 1 && s.Kind is LocationKind.Folder or LocationKind.Computer && !s.OnDevice
+            InMenu = s => !s.Blank && s.Selected.Count(e => e.IsFolder) is var many and > 1 && s.Kind is LocationKind.Folder or LocationKind.Computer or LocationKind.Search && !s.OnDevice
                 ? new MenuShow($"Open {many} folders in new tabs", Run: () => s.Host.OpenInNewTabs(s.Panel), ShowShortcut: false)
                 : !s.Blank && s.Current != null && s.Panel.Into(s.Current) is { } into
                 ? new MenuShow("Open in a new tab", Run: async () => { await s.Panel.NewTab(into); s.Panel.FocusList(); }, ShowShortcut: false)
@@ -126,7 +129,7 @@ public partial class MainWindow
         {
             // Not in the standard menu, whose New tab already offers it on folders; there only if added.
             Shortcut = "Ctrl+Enter", Button = "New tab",
-            InMenu = s => When(s.Kind is LocationKind.Folder or LocationKind.Computer && s.Selected.Any(e => e.IsFolder) && !s.OnDevice,
+            InMenu = s => When(s.Kind is LocationKind.Folder or LocationKind.Computer or LocationKind.Search && s.Selected.Any(e => e.IsFolder) && !s.OnDevice,
                 s.Selected.Count(e => e.IsFolder) > 1 ? "Open in new tabs" : "Open in new tab")
         },
         new("Edit", "Edit", "M 3,17 L 4,13 L 14,3 L 17,6 L 7,16 Z M 12,5 L 15,8", Do((h, p) => h.EditCurrent()))
@@ -156,10 +159,10 @@ public partial class MainWindow
         },
         new("CopyAs", "Copy as…", "M 2,3 L 10,3 L 10,13 L 2,13 Z M 6,13 L 6,17 L 9,17 M 10,18 L 11,15 L 17,9 L 19,11 L 13,17 Z",
             (h, p) => h.CopyOrMoveAs(move: false))
-            { Shortcut = "Shift+F5", Button = "Copy as", InMenu = s => When(s.Picked && s.Kind == LocationKind.Folder, "Copy as…") },
+            { Shortcut = "Shift+F5", Button = "Copy as", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Copy as…") },
         new("MoveAs", "Move as…", "M 2,3 L 10,3 L 10,17 L 2,17 Z M 6,10 L 11,10 M 11,18 L 12,15 L 17,10 L 19,12 L 14,17 Z",
             (h, p) => h.CopyOrMoveAs(move: true))
-            { Shortcut = "Shift+F6", Button = "Move as", InMenu = s => When(s.Picked && s.Kind == LocationKind.Folder, "Move as…") },
+            { Shortcut = "Shift+F6", Button = "Move as", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Move as…") },
         new("Copy", "Copy", "M 7,7 L 17,7 L 17,17 L 7,17 Z M 4,13 L 3,13 L 3,3 L 13,3 L 13,4", (h, p) => h.ClipboardCopy(cut: false))
             { Shortcut = "Ctrl+C", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Copy") },
         new("Cut", "Cut", "M 3.5,14.5 A 2.5,2.5 0 1 0 8.5,14.5 A 2.5,2.5 0 1 0 3.5,14.5 M 11.5,14.5 A 2.5,2.5 0 1 0 16.5,14.5 A 2.5,2.5 0 1 0 11.5,14.5 M 7.5,12.5 L 15,2 M 12.5,12.5 L 5,2",
@@ -245,7 +248,7 @@ public partial class MainWindow
         {
             Button = "Explorer",
             // On a row, Explorer opens with it picked.
-            InMenu = s => s.Kind == LocationKind.Folder && s.Current is { } c
+            InMenu = s => s.Kind is LocationKind.Folder or LocationKind.Search && s.Current is { } c
                 ? new MenuShow("Show in Explorer", Run: () => { s.Host.ShowInExplorer(c.Path); return Task.CompletedTask; }) : null
         },
 
