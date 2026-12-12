@@ -1208,6 +1208,45 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task TheSearchTabSaysWhichEverythingAndKeepsTheChoice()
+    {
+        var window = await Open();
+        Key(window, Avalonia.Input.Key.OemComma, RawInputModifiers.Control);
+        var dialog = await DialogOf(window);
+        var tabs = dialog.FindControl<TabControl>("Tabs")!;
+        tabs.SelectedItem = tabs.Items.OfType<TabItem>().Single(t => t.Header as string == "Search");
+        Dispatcher.UIThread.RunJobs();
+        var choice = dialog.FindControl<ComboBox>("EverythingChoice")!;
+        var shown = dialog.FindControl<TextBlock>("SearchEverythingState")!;
+        await Settle(() => shown.Text != "Looking for Everything…");
+        var items = choice.Items.OfType<ComboBoxItem>().ToList();
+        Assert.Equal("Whichever Everything is running", items[0].Content);
+        Assert.Equal(Everything.Running().Count + 1, items.Count);
+        // A copy that isn't running (as a saved one that has since closed is offered): the way to get Everything shows.
+        // Not saved with one, so other tests asking Everything aren't sent to it.
+        choice.Items.Add(new ComboBoxItem { Content = "Everything (nosuch instance) (not running)", Tag = "nosuch" });
+        choice.SelectedIndex = choice.Items.Count - 1;
+        await Settle(() => shown.Text!.StartsWith("That copy"));
+        Assert.StartsWith("That copy of Everything isn't running.", dialog.FindControl<TextBlock>("SearchEverythingState")!.Text);
+        Assert.True(dialog.FindControl<HyperlinkButton>("SearchEverythingLink")!.IsVisible);
+        var path = Environment.GetEnvironmentVariable("SP_RENDER");
+        if (path != null) dialog.CaptureRenderedFrame()?.Save(path);
+
+        choice.SelectedIndex = 0;
+        await Settle(() => !shown.Text!.StartsWith("That copy"));
+        var state = shown.Text!;
+        Assert.Equal(Everything.IsRunning, state.StartsWith("Using Everything"));
+        Assert.Equal(!Everything.IsRunning, state.Contains("Until then"));
+        Assert.Equal(!Everything.IsRunning, dialog.FindControl<HyperlinkButton>("SearchEverythingLink")!.IsVisible);
+        Assert.Equal(!Everything.IsRunning, dialog.FindControl<HyperlinkButton>("EverythingLink")!.IsVisible);
+        if (path != null) dialog.CaptureRenderedFrame()?.Save(path.Replace(".png", "-running.png"));
+        dialog.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Save").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => window.OwnedWindows.Count == 0);
+        Assert.Null(window.Settings.Search!.EverythingInstance);
+        Assert.Null(Everything.Instance);
+    }
+
+    [AvaloniaFact]
     public async Task EditingACommandOpensSettingsOnIt()
     {
         var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),

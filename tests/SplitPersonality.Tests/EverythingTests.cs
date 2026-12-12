@@ -90,6 +90,33 @@ public sealed class EverythingTests
         Assert.Equal([@"D:\report", @"C:\Work\report", @"C:\Work\annual-report", @"C:\Work\old reports\summary"], ranked.Select(r => r.Path));
     }
 
+    [Fact]
+    public void EverythingsWindowNamesTellItsInstance()
+    {
+        Assert.Equal("EVERYTHING_TASKBAR_NOTIFICATION", Everything.ClassFor(""));
+        Assert.Equal("EVERYTHING_TASKBAR_NOTIFICATION_(1.5a)", Everything.ClassFor("1.5a"));
+        Assert.Equal("", Everything.InstanceOf("EVERYTHING_TASKBAR_NOTIFICATION"));
+        Assert.Equal("1.5a", Everything.InstanceOf("EVERYTHING_TASKBAR_NOTIFICATION_(1.5a)"));
+        Assert.Equal("work", Everything.InstanceOf(Everything.ClassFor("work")));
+        Assert.Null(Everything.InstanceOf("EVERYTHING"));
+        Assert.Null(Everything.InstanceOf("Notepad"));
+        Assert.True(Everything.IsTooOld(new Version(1, 3, 4, 686)));
+        Assert.False(Everything.IsTooOld(new Version(1, 4, 1, 1026)));
+        Assert.False(Everything.IsTooOld(new Version(1, 5, 0, 1383)));
+    }
+
+    [Fact]
+    public void ARunningEverythingSaysWhichVersionItIs()
+    {
+        Assert.SkipUnless(Everything.IsRunning, "Everything isn't running.");
+        var running = Everything.Running();
+        Assert.NotEmpty(running);
+        Assert.All(running, r => Assert.True(r.Version is { } v && !Everything.IsTooOld(v), $"{r.Instance}: {r.Version}"));
+        var current = Everything.Current(null);
+        Assert.NotNull(current);
+        Assert.Contains(running, r => r.Instance == current.Value.Instance && r.Version == current.Value.Version);
+    }
+
     // Only where Everything runs, so not on the build server.
     [Fact]
     public async Task FindsNotepadWhenEverythingRuns()

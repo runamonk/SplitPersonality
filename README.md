@@ -261,7 +261,7 @@ Ctrl+, or the gear in the bottom bar. Apply saves without closing.
 
 - **General**: open last time's folders or fixed ones, allow more than one copy, always run as administrator
   (which stops Windows letting you drag files in from Explorer), open folders instead of File Explorer, update checks.
-- **Panels**: hidden and system files, folders first, icons, exact sizes,
+- **Panels**: hidden and system files, folders first, exact sizes,
   clearing the filter on folder change, auto-refresh, where tabs go, when to ask before opening many tabs, and buttons for the toolbar and menu windows.
 - **Commands**: your own commands. An editor or terminal from an older version's Programs tab became one.
 - **Copying**: confirm copy/move and delete, Recycle Bin, what to do when a name exists.
@@ -269,6 +269,9 @@ Ctrl+, or the gear in the bottom bar. Apply saves without closing.
   remembering passwords for the session.
 - **Quick open**: Everything on or off, include files, result limit, excluded folders.
 - **Search**: Everything for name searches, the largest file to read for text, excluded folders.
+  It shows which Everything SP is using and its version (1.4 or newer is needed), with a link to voidtools.com
+  when none is running. "Use" picks a copy: whichever is running (the 1.5 alpha first), or one in particular,
+  such as the main instance or one started with `-instance`. Quick open uses the same one.
 
 Preferences live under `%LOCALAPPDATA%\SplitPersonality`, per computer.
 

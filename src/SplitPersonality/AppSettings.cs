@@ -130,9 +130,9 @@ internal enum SortColumn { Name, Size, Type, Modified, Folder }
 // Null start folders mean "where it was last time"; a folder that's gone falls back to the user's home folder.
 internal sealed record StartupSettings(bool RememberFolders = true, string? LeftFolder = null, string? RightFolder = null);
 
-// SizeFormat Short is "1.23 MB", Exact is every byte.
+// SizeFormat Short is "1.23 MB", Exact is every byte. Outlines or Windows' icons is the theme's choice (Line icons).
 internal sealed record DisplaySettings(bool ShowHidden = false, bool ShowSystem = false, bool FoldersFirst = true,
-    bool ShowIcons = true, bool ExactSizes = false, bool ClearFilterOnFolderChange = true,
+    bool ExactSizes = false, bool ClearFilterOnFolderChange = true,
     bool AutoRefresh = true, string[]? Toolbar = null, string[]? Menu = null, TabPlacement Tabs = TabPlacement.Top,
     int ConfirmTabsOver = 10, Density Density = Density.Comfortable,
     // Columns turned off from the header's right-click menu: in folders, and in search results (null: Type).
@@ -147,7 +147,9 @@ internal sealed record ArchiveSettings(bool OpenAsFolders = true, ArchiveFormat 
     ZipEncryption Encryption = ZipEncryption.Aes256, bool RememberPasswords = true);
 
 // Ctrl+F. Excluded null means the defaults; text is only looked for in files up to MaxTextMB.
-internal sealed record SearchSettings(string[]? Excluded = null, int MaxTextMB = 50, bool UseEverything = true)
+// EverythingInstance: null for whichever Everything is running, "" for the main one, or an -instance name.
+internal sealed record SearchSettings(string[]? Excluded = null, int MaxTextMB = 50, bool UseEverything = true,
+    string? EverythingInstance = null)
 {
     [JsonIgnore] public IReadOnlyList<string> ExcludedList => Excluded ?? SearchRun.DefaultExcluded;
 }

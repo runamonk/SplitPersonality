@@ -8,11 +8,10 @@ namespace SplitPersonality;
 // One row of a panel's list, with its text ready to show.
 public sealed class FileRow : INotifyPropertyChanged
 {
-    internal FileRow(FileEntry entry, bool exactSizes, bool icons, long? folderSize = null)
+    internal FileRow(FileEntry entry, bool exactSizes, long? folderSize = null)
     {
         Entry = entry;
         _exactSizes = exactSizes;
-        _icons = icons;
         _folderSize = folderSize;
     }
 
@@ -43,7 +42,7 @@ public sealed class FileRow : INotifyPropertyChanged
         }
     }
 
-    private readonly bool _exactSizes, _icons;
+    private readonly bool _exactSizes;
     private Bitmap? _icon;
     private bool _iconLooked;
 
@@ -71,7 +70,7 @@ public sealed class FileRow : INotifyPropertyChanged
     {
         get
         {
-            if (!_icons || _iconLooked || AppThemes.LineIcons) return _icon;
+            if (_iconLooked || AppThemes.LineIcons) return _icon;
             _iconLooked = true;
             return _icon = IconCache.For(Entry);
         }
