@@ -265,6 +265,131 @@ public sealed class CoreTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_root, "evil.txt")));
     }
 
+    private static List<RenameSource> Sources(params string[] paths) => paths.Select(p => new RenameSource(p, Directory.Exists(p), new DateTime(2026, 3, 4, 5, 6, 7))).ToList();
+    private static List<string> NewNames(IEnumerable<RenamePlan> plans) => plans.Select(p => p.NewName).ToList();
+
+    [Fact]
+    public void BatchRenameWorksOutNamesWithWildcardsTokensAndCase()
+    {
+        var a = Write("ren/holiday a.JPG", "a");
+        var b = Write("ren/holiday b.jpg", "b");
+        var c = Write("ren/notes.txt", "c");
+        var items = Sources(a, b, c);
+
+        // * to * changes nothing.
+        Assert.All(BatchRename.Preview(items, new RenameRule()), p => Assert.False(p.Changes));
+        // Pieces picked up by * and ? go back in order; an item the pattern misses is left alone and takes no number.
+        var plans = BatchRename.Preview(items, new RenameRule(Old: "holiday ?", New: "[folder] [##] ?"));
+        Assert.Equal(["ren 01 a.JPG", "ren 02 b.jpg", "notes.txt"], NewNames(plans));
+        Assert.False(plans[2].Matched);
+        // Extensions take part when asked to, and case changes apply to what's renamed.
+        Assert.Equal(["HOLIDAY A.JPG", "HOLIDAY B.JPG", "NOTES.TXT"], NewNames(BatchRename.Preview(items, new RenameRule(IgnoreExtension: false, Case: RenameCase.Upper))));
+        Assert.Equal(["Holiday A.JPG", "Holiday B.jpg", "Notes.txt"], NewNames(BatchRename.Preview(items, new RenameRule(Case: RenameCase.Title))));
+        // Numbers start and step where told; dates come from the modified time.
+        Assert.Equal(["10 x.JPG", "15 x.jpg"], NewNames(BatchRename.Preview(items[..2], new RenameRule(New: "[#] x", NumberFrom: 10, NumberStep: 5))));
+        Assert.Equal(["2026-03-04 holiday a.JPG"], NewNames(BatchRename.Preview(items[..1], new RenameRule(New: "[date] *"))));
+        // Find and replace is plain text and follows Match case.
+        Assert.Equal(["trip a.JPG", "trip b.jpg", "notes.txt"], NewNames(BatchRename.Preview(items, new RenameRule(RenameMode.Replace, "HOLIDAY", "trip"))));
+        Assert.All(BatchRename.Preview(items, new RenameRule(RenameMode.Replace, "HOLIDAY", "trip", MatchCase: true)), p => Assert.False(p.Changes));
+        // Regular expressions use groups; a token's $ isn't read as one.
+        Assert.Equal(["a-holiday.JPG", "b-holiday.jpg", "notes.txt"], NewNames(BatchRename.Preview(items, new RenameRule(RenameMode.Regex, @"^(\w+) (\w)$", "$2-$1"))));
+        Assert.Throws<ArgumentException>(() => BatchRename.Preview(items, new RenameRule(RenameMode.Regex, "(", "x")));
+    }
+
+    [Fact]
+    public void BatchRenameCatchesClashesAndBadNames()
+    {
+        var a = Write("clash/a.txt", "a");
+        var b = Write("clash/b.txt", "b");
+        Write("clash/taken.txt", "t");
+        var items = Sources(a, b);
+
+        // Both would end up with one name.
+        Assert.All(BatchRename.Preview(items, new RenameRule(New: "same")), p => Assert.Contains("also be called", p.Problem));
+        // A name already used by something that stays.
+        var taken = BatchRename.Preview(items[..1], new RenameRule(New: "taken"));
+        Assert.Contains("already something called", taken[0].Problem);
+        // A name Windows won't take.
+        Assert.NotNull(BatchRename.Preview(items[..1], new RenameRule(RenameMode.Replace, "a", "a:"))[0].Problem);
+        // Swapping two names is fine: each leaves the other's name free.
+        Assert.All(BatchRename.Preview(Sources(a, b), new RenameRule(RenameMode.Regex, "^(a|b)$", "${1}x")), p => Assert.Null(p.Problem));
+        var swap = BatchRename.Preview(Sources(a, b), new RenameRule(RenameMode.Regex, "^.$", "x"));
+        Assert.All(swap, p => Assert.NotNull(p.Problem));
+    }
+
+    [Fact]
+    public void BatchRenameAppliesSwapsShiftsAndCaseChanges()
+    {
+        var one = Write("apply/1.txt", "one");
+        var two = Write("apply/2.txt", "two");
+        var three = Write("apply/3.txt", "three");
+        var folder = Folder("apply/Photos");
+        var root = Path.Combine(_root, "apply");
+
+        // Shift every number up one: 1→2, 2→3, 3→4. Each new name is held by another until it moves.
+        var shift = BatchRename.Preview(Sources(one, two, three), new RenameRule(New: "[#]", NumberFrom: 2));
+        Assert.All(shift, p => Assert.Null(p.Problem));
+        var done = BatchRename.Apply(shift, new Operation());
+        Assert.Equal(3, done.Count);
+        Assert.Equal("one", File.ReadAllText(Path.Combine(root, "2.txt")));
+        Assert.Equal("two", File.ReadAllText(Path.Combine(root, "3.txt")));
+        Assert.Equal("three", File.ReadAllText(Path.Combine(root, "4.txt")));
+        Assert.False(File.Exists(Path.Combine(root, "1.txt")));
+
+        // A swap: 2 and 3 trade names.
+        var trade = BatchRename.Preview(Sources(Path.Combine(root, "2.txt"), Path.Combine(root, "3.txt")), new RenameRule(New: "[#]", NumberFrom: 3, NumberStep: -1));
+        BatchRename.Apply(trade, new Operation());
+        Assert.Equal("one", File.ReadAllText(Path.Combine(root, "3.txt")));
+        Assert.Equal("two", File.ReadAllText(Path.Combine(root, "2.txt")));
+
+        // Case alone, on a folder, which Windows won't do in one step.
+        var upper = BatchRename.Preview(Sources(folder), new RenameRule(Case: RenameCase.Upper));
+        BatchRename.Apply(upper, new Operation());
+        Assert.Contains("PHOTOS", Directory.GetDirectories(root).Select(Path.GetFileName));
+        Assert.Empty(Directory.GetFileSystemEntries(root, "*.sp-*"));
+    }
+
+    [Fact]
+    public void ACancelledBatchRenamePutsAsideNamesBack()
+    {
+        var one = Write("undo/1.txt", "one");
+        var two = Write("undo/2.txt", "two");
+        var root = Path.Combine(_root, "undo");
+        // 1→2 must step aside first. Cancelled once 2 has gone to 3, 1 comes back from its temporary name.
+        var shift = BatchRename.Preview(Sources(one, two), new RenameRule(New: "[#]", NumberFrom: 2));
+        using var cancel = new CancellationTokenSource();
+        var op = new Operation(token: cancel.Token, progress: new SyncProgress<OperationProgress>(p => { if (p.Current == "2.txt") cancel.Cancel(); }));
+        Assert.ThrowsAny<OperationCanceledException>(() => BatchRename.Apply(shift, op));
+        Assert.Equal("one", File.ReadAllText(Path.Combine(root, "1.txt")));
+        Assert.Equal("two", File.ReadAllText(Path.Combine(root, "3.txt")));
+        Assert.Empty(Directory.GetFileSystemEntries(root, "*.sp-*"));
+    }
+
+    [Fact]
+    public void ARotationStoppedHalfWayLeavesNothingOnATemporaryName()
+    {
+        var a = Write("spin/a.txt", "A");
+        var b = Write("spin/b.txt", "B");
+        var c = Write("spin/c.txt", "C");
+        var root = Path.Combine(_root, "spin");
+        // A→B steps aside, C→A goes, then it stops before B→C: A's old and new names are both taken.
+        RenamePlan Plan(string from, string to) => new(new RenameSource(from, false), to, null, true);
+        using var cancel = new CancellationTokenSource();
+        var op = new Operation(token: cancel.Token, progress: new SyncProgress<OperationProgress>(p => { if (p.Current == "c.txt") cancel.Cancel(); }));
+        Assert.ThrowsAny<OperationCanceledException>(() => BatchRename.Apply([Plan(a, "b.txt"), Plan(c, "a.txt"), Plan(b, "c.txt")], op));
+        Assert.Equal("C", File.ReadAllText(Path.Combine(root, "a.txt")));
+        Assert.Equal("B", File.ReadAllText(Path.Combine(root, "b.txt")));
+        Assert.Equal("A", File.ReadAllText(Path.Combine(root, "a (2).txt")));
+        Assert.Empty(Directory.GetFileSystemEntries(root, "*.sp-*"));
+    }
+
+    [Fact]
+    public void ARunawayPatternIsAnErrorNotACrash()
+    {
+        var slow = Write("slow/" + new string('a', 30) + "!.txt", "x");
+        Assert.Throws<ArgumentException>(() => BatchRename.Preview(Sources(slow), new RenameRule(RenameMode.Regex, "^(a+)+$", "x")));
+    }
+
     [Fact]
     public async Task APausedCopyWaitsAndCancelStillGetsThrough()
     {

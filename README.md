@@ -76,6 +76,10 @@ had last time (or the fixed folders set in Settings), then your home folder.
 - When a name already exists: Replace, Skip, Keep both (`name (2).txt`) or Stop,
   optionally for the rest of the job. A default can be set in Settings.
 - Rename (F2), new folder (F7), delete to the Recycle Bin (F8 / Delete), or permanently (Shift+Delete).
+  With several picked, F2 opens a rename window with a live preview: wildcards (`report *` → `[##] Report *`),
+  find and replace, or a regular expression, plus a number, the date, case changes and more. Right-click the new name
+  (or use Insert) for every code and ready-made examples, like a number after the name. Untick items to leave
+  them alone; names that would clash are shown in red and skipped. Swaps and shifts (1→2, 2→3) work.
   Network and removable drives have no Recycle Bin, so deleting there says it's for good and always asks.
 - Copies show their speed and the time left once they've run a second.
 - Drag and drop between panels and to or from Explorer. Ctrl copies, Shift moves; a plain drop asks which.
