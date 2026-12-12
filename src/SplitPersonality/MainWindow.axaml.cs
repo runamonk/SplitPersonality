@@ -44,7 +44,7 @@ public partial class MainWindow : Window
         _themes = new ThemeCatalog(settingsPath);
         _startPaths = (left, right);
         string? themeError = null;
-        try { _themes.Reload(); }
+        try { _themes.Reload(_settings.ColorTheme); }
         catch (Exception error) { themeError = "Could not load themes; using defaults. " + error.Message; }
         InitializeComponent();
         InitializeUpdates();
@@ -453,7 +453,7 @@ public partial class MainWindow : Window
         var reload = new MenuItem { Header = "Reload themes" };
         reload.Click += async (_, _) => await Run(() =>
         {
-            _themes.Reload();
+            _themes.Reload(_settings.ColorTheme);
             ApplyTheme();
             StatusText.Text = "Themes reloaded";
             return Task.CompletedTask;
