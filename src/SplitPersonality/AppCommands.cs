@@ -44,6 +44,14 @@ public partial class MainWindow
 {
     internal static AppCommand? FindCommand(string key) => Commands.FirstOrDefault(c => c.Key == key);
 
+    // Commands that were folded into others, for menus and toolbars saved before.
+    internal static string Renamed(string key) => key switch
+    {
+        "ExtractToFolder" => "ExtractHere",
+        "ExtractToOtherFolders" or "ExtractAll" => "ExtractToOther",
+        _ => key
+    };
+
     private static Func<MainWindow, FilePanel, Task> Do(Action<MainWindow, FilePanel> action) => (h, p) => { action(h, p); return Task.CompletedTask; };
 
     private static MenuShow? When(bool show, string label, bool enabled = true) => show ? new MenuShow(label, enabled) : null;
@@ -111,7 +119,8 @@ public partial class MainWindow
 
         // Files
         new("Open", "Open", "M 3,3 L 11,3 L 15,7 L 15,17 L 3,17 Z M 11,3 L 11,7 L 15,7 M 6,12 L 12,12 M 10,10 L 12,12 L 10,14", (h, p) => p.OpenCurrent())
-            { Shortcut = "Enter", InMenu = s => When(s.Current != null, s.Kind == LocationKind.Search ? "Show in its folder" : "Open") },
+            { Shortcut = "Enter", InMenu = s => s.Current == null ? null : s.Kind == LocationKind.Search
+                ? new MenuShow("Show in its folder", Run: () => s.Panel.ShowInItsFolder(), ShowShortcut: false) : new MenuShow("Open") },
         new("OpenWithWindows", "Open with Windows", "M 3,3 L 9,3 L 9,9 L 3,9 Z M 11,3 L 17,3 L 17,9 L 11,9 Z M 3,11 L 9,11 L 9,17 L 3,17 Z M 11,11 L 17,11 L 17,17 L 11,17 Z",
             Do((h, p) => h.OpenWithWindows()))
         {
@@ -141,7 +150,7 @@ public partial class MainWindow
             InMenu = s => !s.Picked ? null : s.Kind switch
             {
                 LocationKind.Folder or LocationKind.Search => new MenuShow("Copy to the other panel", s.OtherTarget),
-                LocationKind.Archive => new MenuShow("Extract to the other panel", s.OtherFolder, Button: "Extract"),
+                LocationKind.Archive => new MenuShow("Copy to the other panel", s.OtherFolder),
                 LocationKind.Device => new MenuShow("Copy to the other panel", s.OtherFolder || s.Host.Other(s.Panel).Location.Kind == LocationKind.Device),
                 _ => null
             }
@@ -152,7 +161,7 @@ public partial class MainWindow
             InMenu = s => !s.Picked ? null : s.Kind switch
             {
                 LocationKind.Folder or LocationKind.Search => new MenuShow("Move to the other panel", s.OtherTarget),
-                LocationKind.Archive => new MenuShow("Move out to the other panel", s.OtherFolder),
+                LocationKind.Archive => new MenuShow("Move to the other panel", s.OtherFolder),
                 LocationKind.Device => new MenuShow("Move to the other panel", s.OtherFolder || s.Host.Other(s.Panel).Location.Kind == LocationKind.Device),
                 _ => null
             }
@@ -210,25 +219,12 @@ public partial class MainWindow
         // Archives
         new("AddToArchive", "Add to archive…", "M 2,2 L 11,2 L 11,18 L 2,18 Z M 6,2 L 6,4 M 7.5,4 L 7.5,6 M 6,6 L 6,8 M 15.5,9 L 15.5,15 M 12.5,12 L 18.5,12",
             (h, p) => h.CreateArchive()) { Shortcut = "Alt+F5", Button = "Archive", InMenu = s => When(s.Picked && s.Kind == LocationKind.Folder, "Add to archive…") },
+        // Each archive goes into a folder named after it, beside it or in the other panel.
         new("ExtractHere", "Extract here", "M 2,2 L 11,2 L 11,12 L 2,12 Z M 6,2 L 6,4 M 7.5,4 L 7.5,6 M 6.5,12 L 6.5,18 M 4.5,16 L 6.5,18 L 8.5,16 M 13,18 L 18,18",
             (h, p) => h.ExtractArchives(ExtractTo.Here)) { InMenu = s => When(s.ArchivesPicked, "Extract here") },
-        new("ExtractToFolder", "Extract each to its own folder", "M 2,7 L 8,7 L 10,9 L 18,9 L 18,18 L 2,18 Z M 10,1 L 10,7 M 8,5 L 10,7 L 12,5",
-            (h, p) => h.ExtractArchives(ExtractTo.OwnFolder))
-        {
-            Button = "Extract to folder",
-            InMenu = s => When(s.ArchivesPicked, s.Selected.Count == 1 ? $"Extract to \"{StripArchiveExtension(s.Selected[0].Name)}\\\"" : "Extract each to its own folder")
-        },
-        new("ExtractToOther", "Extract archives to the other panel", "M 2,4 L 9,4 L 9,16 L 2,16 Z M 5,4 L 5,6 M 6.5,6 L 6.5,8 M 11,10 L 18,10 M 15.5,7.5 L 18,10 L 15.5,12.5",
+        new("ExtractToOther", "Extract to the other panel", "M 2,4 L 9,4 L 9,16 L 2,16 Z M 5,4 L 5,6 M 6.5,6 L 6.5,8 M 11,10 L 18,10 M 15.5,7.5 L 18,10 L 15.5,12.5",
             (h, p) => h.ExtractArchives(ExtractTo.OtherPanel))
-            { Shortcut = "Alt+F9", Button = "Extract", InMenu = s => When(s.ArchivesPicked, "Extract to the other panel", s.OtherFolder) },
-        new("ExtractAll", "Extract everything to the other panel", "M 2,4 L 9,4 L 9,16 L 2,16 Z M 11,8 L 18,8 M 16,6 L 18,8 L 16,10 M 11,13 L 18,13 M 16,11 L 18,13 L 16,15",
-            async (h, p) =>
-            {
-                if (p.Location.Kind != LocationKind.Archive) { h.ShowNotice("Open an archive in this panel first."); return; }
-                if (h.Other(p).Location.Kind != LocationKind.Folder) { h.ShowNotice("Open a folder in the other panel first."); return; }
-                await h.ExtractFromPanel(p, p.Archive?.List("") ?? [], h.Other(p).Location.Path, confirm: true);
-            })
-            { Button = "Extract all", InMenu = s => When(s.Kind == LocationKind.Archive, "Extract everything to the other panel", s.OtherFolder) },
+            { Shortcut = "Alt+F9", Button = "Extract there", InMenu = s => When(s.ArchivesPicked, "Extract to the other panel", s.OtherFolder) },
 
         // Windows
         new("Terminal", "Open terminal here", "M 2,3 L 18,3 L 18,17 L 2,17 Z M 5,7 L 8,10 L 5,13 M 10,13 L 14,13",

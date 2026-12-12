@@ -15,8 +15,23 @@ static class Program
         "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}", "::{679F85CB-0220-4080-B29B-5540CC05AAB6}"
     ];
 
+    // Explorer's windows answer calls from a single-threaded apartment only.
+    [STAThread]
     static void Main(string[] args)
     {
+        // A double-click inside an Explorer window stays in that window: only folders opened from
+        // elsewhere (the desktop, other programs) come to Split Personality. Win+E asks for This PC or
+        // Home, which still comes here even with an Explorer window in front.
+        if (args.Length > 0 && (args.Length > 1 || Target(Repair(args[0])) != "Computer") && ExplorerWindowInFront() is { } explorer)
+        {
+            var path = args.Length > 1 ? args[0].Trim('"') : Repair(args[0]).Trim('"');
+            var browsed = Browse(explorer, path);
+            Log($"Asked to open [{string.Join("] [", args)}] from an Explorer window: " + (browsed ? "opened there" : "Explorer's"));
+            if (browsed) return;
+            if (args.Length > 1 && args[1].Length > 0) OpenWithClass(args[0], args[1]);
+            else OpenInExplorer(path);
+            return;
+        }
         // An archive comes with the class Windows found it under (CompressedFolder, ArchiveFolder).
         if (args.Length > 1 && args[1].Length > 0)
         {
@@ -208,4 +223,105 @@ static class Program
 
     [DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(int processId);
+
+    // The Explorer folder window in front, if that's where the double-click was.
+    private static nint? ExplorerWindowInFront()
+    {
+        var window = GetAncestor(GetForegroundWindow(), 2); // GA_ROOT
+        if (window == 0) return null;
+        var name = new StringBuilder(64);
+        GetClassNameW(window, name, name.Capacity);
+        return name.ToString() == "CabinetWClass" ? window : null;
+    }
+
+    // Has that Explorer window go to the path itself, as it would without Split Personality.
+    // Through Explorer's own window list: IShellWindows, then each one's IShellBrowser.
+    private static unsafe bool Browse(nint window, string path)
+    {
+        nint windows = 0;
+        // Each tab has a browser of its own in a window inside the frame. The one in front comes first;
+        // hidden tabs still count as visible, so that's the way to tell.
+        var tab = FindWindowExW(window, 0, "ShellTabWindowClass", null);
+        try
+        {
+            CoInitializeEx(0, 2); // COINIT_APARTMENTTHREADED
+            var shellWindows = new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39");
+            var shellWindowsId = new Guid("85CB6900-4D95-11CF-960C-0080C7F4EE85");
+            var created = CoCreateInstance(&shellWindows, 0, 0x17, &shellWindowsId, &windows); // CLSCTX_ALL
+            if (created < 0 || windows == 0) return false;
+            var table = *(nint**)windows;
+            int count;
+            var counted = ((delegate* unmanaged[Stdcall]<nint, int*, int>)table[7])(windows, &count);
+            if (counted < 0) return false;
+            for (var i = 0; i < count; i++)
+            {
+                nint item = 0, provider = 0, browser = 0;
+                try
+                {
+                    var index = new Variant { Type = 3, Value = i }; // VT_I4
+                    var got = ((delegate* unmanaged[Stdcall]<nint, Variant, nint*, int>)table[8])(windows, index, &item);
+                    if (got < 0 || item == 0) continue;
+                    var providerId = new Guid("6D5140C1-7436-11CE-8034-00AA006009FA");
+                    if (Marshal.QueryInterface(item, in providerId, out provider) < 0) continue;
+                    var topBrowser = new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837");
+                    var browserId = new Guid("000214E2-0000-0000-C000-000000000046");
+                    var service = *(nint**)provider;
+                    if (((delegate* unmanaged[Stdcall]<nint, Guid*, Guid*, nint*, int>)service[3])(provider, &topBrowser, &browserId, &browser) < 0 || browser == 0) continue;
+                    var methods = *(nint**)browser;
+                    nint hwnd;
+                    var w = ((delegate* unmanaged[Stdcall]<nint, nint*, int>)methods[3])(browser, &hwnd);
+                    if (w < 0 || (tab != 0 ? hwnd != tab : GetAncestor(hwnd, 2) != window)) continue;
+                    if (SHParseDisplayName(path, 0, out var pidl, 0, out _) < 0) return false;
+                    try { return ((delegate* unmanaged[Stdcall]<nint, nint, uint, int>)methods[11])(browser, pidl, 1) >= 0; } // SBSP_SAMEBROWSER
+                    finally { Marshal.FreeCoTaskMem(pidl); }
+                }
+                finally
+                {
+                    if (browser != 0) Marshal.Release(browser);
+                    if (provider != 0) Marshal.Release(provider);
+                    if (item != 0) Marshal.Release(item);
+                }
+            }
+            return false;
+        }
+        catch (Exception e)
+        {
+            Log($"Couldn't reach the Explorer window ({e.GetType().Name}: {e.Message})");
+            return false;
+        }
+        finally
+        {
+            if (windows != 0) Marshal.Release(windows);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Variant
+    {
+        public ushort Type;
+        public ushort Reserved1, Reserved2, Reserved3;
+        public long Value;
+        public long Extra;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint FindWindowExW(nint parent, nint after, string? className, string? title);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint window, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassNameW(nint window, StringBuilder name, int size);
+
+    [DllImport("ole32.dll")]
+    private static extern int CoInitializeEx(nint reserved, uint flags);
+
+    [DllImport("ole32.dll")]
+    private static extern unsafe int CoCreateInstance(Guid* type, nint outer, uint context, Guid* id, nint* instance);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHParseDisplayName(string name, nint bindContext, out nint pidl, uint want, out uint attributes);
 }

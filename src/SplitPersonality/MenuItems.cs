@@ -32,7 +32,7 @@ internal static class MenuItems
     public static readonly string[] DefaultKeys =
     [
         Group(["CopyToOther", "MoveToOther", "Rename", "Delete"]),
-        Group(["ExtractAll", "ExtractToFolder"]), "Separator",
+        Group(["ExtractHere", "ExtractToOther"]), "Separator",
         "NewArchive", "AddToArchive", "Separator",
         "NewFolder", "Separator",
         Group(["Copy", "CopyPath", "Cut", "Paste"]), "Separator",
@@ -46,7 +46,7 @@ internal static class MenuItems
         var keys = new List<string>();
         var used = new HashSet<string>();
         string? Known(string name) =>
-            name == Separator || MainWindow.FindCommand(name) != null || CustomCommands.Find(name, commands) != null ? name : null;
+            MainWindow.Renamed(name) is var renamed && (renamed == Separator || MainWindow.FindCommand(renamed) != null || CustomCommands.Find(renamed, commands) != null) ? renamed : null;
         foreach (var raw in names ?? DefaultKeys)
         {
             // The first version had the Copy, Move and Rename line as an item of its own.

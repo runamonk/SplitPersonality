@@ -2,20 +2,42 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using SplitPersonality.Core;
 
 namespace SplitPersonality;
 
-// Ctrl+F: what to look for and where. Closes with the search to run, or nothing when cancelled.
+// Ctrl+F: what to look for and where. It searches here, and closes with the search once something turns up,
+// so nothing found leaves the boxes as they were to fix and try again. Nothing when cancelled.
 public partial class SearchDialog : Window
 {
     private readonly SearchSettings _options = new();
     private IReadOnlyList<string> _defaultSkip = SearchRun.DefaultExcluded;
+    private SearchRun? _run;
+    private bool _handedOver;
+    private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(150) };
+
+    // What was last searched for, or typed in when it closed, for the tab to start from next time.
+    internal SearchQuery? Criteria { get; private set; }
 
     public SearchDialog()
     {
         InitializeComponent();
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            if (_run is { Done: false }) _run.Stop();
+            else Close();
+        };
+        _watch.Tick += (_, _) => Watch();
+        Closing += (_, _) => { if (!_handedOver) Criteria = Build() ?? Criteria; };
+        // A search that found nothing yet stops with the dialog; one that's handed over carries on in its tab.
+        Closed += (_, _) =>
+        {
+            _watch.Stop();
+            if (!_handedOver) _run?.Stop();
+        };
         When.SelectionChanged += (_, _) => Between.IsVisible = When.SelectedIndex == 5;
         SkipBox.TextChanged += (_, _) => ShowSkip();
         Opened += (_, _) => { NameBox.Focus(); };
@@ -114,8 +136,46 @@ public partial class SearchDialog : Window
 
     private void Search_Click(object? sender, RoutedEventArgs e)
     {
-        if (Build() is { } query) Close(query);
+        if (_run is { Done: false } || Build() is not { } query) return;
+        Criteria = query;
+        _run = new SearchRun(query);
+        _run.Start();
+        SearchButton.IsEnabled = false;
+        CancelButton.Content = "Stop";
+        Status.Text = "Searching…";
+        Status.IsVisible = true;
+        _watch.Start();
     }
 
-    private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();
+    // The first thing found opens the results; a search that ends with nothing says so and leaves the boxes be.
+    private void Watch()
+    {
+        if (_run == null) return;
+        // Done is read before the count, so a last find just before the end isn't missed.
+        var done = _run.Done;
+        if (_run.Count > 0)
+        {
+            _watch.Stop();
+            _handedOver = true;
+            Close(_run);
+            return;
+        }
+        if (!done)
+        {
+            Status.Text = _run.Looking is { } folder ? $"Searching {folder}…" : "Searching…";
+            return;
+        }
+        _watch.Stop();
+        SearchButton.IsEnabled = true;
+        CancelButton.Content = "Cancel";
+        Status.Text = _run.Error is { } error ? $"Stopped: {error}" : _run.Stopped ? "Stopped. Nothing found." : "Nothing found.";
+        NameBox.Focus();
+    }
+
+    // While searching, it stops the search; otherwise it closes.
+    private void Cancel_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_run is { Done: false }) _run.Stop();
+        else Close();
+    }
 }

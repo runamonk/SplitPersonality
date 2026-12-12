@@ -26,6 +26,16 @@ internal static class Links
     // What is at the path itself; null when nothing is. A broken link is something.
     public static FileAttributes? AttributesOf(string path)
     {
+        // Asked of Windows straight, because "nothing there" comes back from .NET as an exception, and extracting
+        // a big archive asks this of thousands of folders that don't exist yet. Only plain drive paths, though:
+        // .NET trims a trailing separator first, and long and device paths have rules of their own.
+        if (OperatingSystem.IsWindows() && path.Length is > 3 and < 260 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\'
+            && !path.Contains('/') && !Path.EndsInDirectorySeparator(path))
+        {
+            var found = GetFileAttributesW(path);
+            if (found != uint.MaxValue) return (FileAttributes)found;
+            if (Marshal.GetLastWin32Error() is 2 or 3) return null; // ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND
+        }
         try { return File.GetAttributes(path); }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
     }
@@ -229,6 +239,9 @@ internal static class Links
 
     [StructLayout(LayoutKind.Sequential)]
     private struct BasicInfo { public long CreationTime, LastAccessTime, LastWriteTime, ChangeTime; public uint Attributes; }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFileAttributesW(string path);
 
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFile(string name, uint access, uint share, nint security, uint disposition, uint flags, nint template);

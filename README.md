@@ -161,7 +161,7 @@ Commands start in the panel's folder. A command that needs a code with nothing t
 
 - Press Enter on a zip, 7z, rar, tar, tar.gz, tar.bz2 or tar.xz to browse it like a folder.
 - Copy files out of an archive with F5, move them out with F6, or extract whole archives with Alt+F9
-  (to the other panel, beside the archive, or into a folder named after it).
+  or Extract here. Each goes into a folder named after it; a name already taken gets a free one.
 - Zip, tar and tar.gz archives can be changed: F5/F6, drag and drop or paste into an archive panel adds files,
   Delete removes them, and F7 makes a folder inside. New files in a password-protected zip get its password.
 - An archive inside an archive opens like a folder too (`outer.zip\inner.zip`), from a temporary copy.
@@ -194,11 +194,14 @@ Ctrl+F searches the folder you're in and its subfolders. Look for names (like th
 `!thumb*` leaves those out), text inside files (match case, whole word or a regular expression), a size range
 in MB, or when it was modified (today, the last 7 or 30 days, the last year, or between two dates).
 
-Results open in a new tab with the folder each one is in, its size and date, and for text the first line that
-matched. They come in as they're found; Esc stops a search, and Ctrl+R runs it again. Enter on a result opens
-its folder in another new tab with it picked, so the results stay where they are; Shift+Enter or F3 opens the
-file itself. Copy and move to the other panel, delete and the clipboard work on results as in a folder.
-Ctrl+F in a results tab starts from that search. Names and text you searched for are in the boxes' dropdowns.
+The search runs in the dialog, and the results open in a new tab once something turns up; if nothing does, the
+dialog says so and keeps what you typed, to fix and try again. Results show the folder each one is in, its size and date, and for text the first line that
+matched. They come in as they're found; Esc stops a search, and Ctrl+R runs it again. Enter or a double-click
+on a result opens it as it would in its folder, except that a folder or archive opens in a new tab, so the results
+stay where they are. The right-click menu always starts with Show in its folder, which opens the folder it's in
+in a new tab with it picked. Copy and move to the other panel, delete and the clipboard work on results as in a folder.
+Ctrl+F in a results tab starts from that search, and in any other tab from what you last searched for there,
+until Split Personality closes. Names and text you searched for are in the boxes' dropdowns.
 
 When [Everything](https://www.voidtools.com/) is running, it lists what to look at, so name searches are instant
 and a text search only has to read the files that fit, several at a time. Without it the folders are walked one

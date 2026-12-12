@@ -308,12 +308,14 @@ public partial class FilePanel : UserControl
     {
         if (List.SelectedItem is not FileRow row || Host == null) return;
         var entry = row.Entry;
-        // A result opens in a new tab beside the results, which stay as they are.
+        // A result opens as it would in its folder, but a folder or archive goes in a new tab beside the results,
+        // which stay as they are.
         if (Location.Kind == LocationKind.Search)
         {
-            if (withWindows && !entry.IsFolder) Host.ShellOpen(entry.Path);
-            else if (entry.IsFolder) await NewTab(Location.Folder(entry.Path));
-            else await NewTab(Location.Folder(Path.GetDirectoryName(entry.Path)!), entry.Name);
+            if (entry.IsFolder) await NewTab(Location.Folder(entry.Path));
+            else if (!withWindows && (Host.Settings.Archives ?? new()).OpenAsFolders && ArchiveFormats.IsArchive(entry.Path))
+                await NewTab(Location.InArchive(entry.Path));
+            else Host.ShellOpen(entry.Path);
             return;
         }
         if (Location.Kind == LocationKind.Archive)
@@ -338,6 +340,13 @@ public partial class FilePanel : UserControl
         else if (!withWindows && (Host.Settings.Archives ?? new()).OpenAsFolders && ArchiveFormats.IsArchive(entry.Path))
             await Navigate(Location.InArchive(entry.Path));
         else Host.ShellOpen(entry.Path);
+    }
+
+    // A result's folder in a new tab beside the results, with it picked.
+    internal async Task ShowInItsFolder()
+    {
+        if (List.SelectedItem is FileRow row && Path.GetDirectoryName(row.Entry.Path) is { } folder)
+            await NewTab(Location.Folder(folder), row.Entry.Name);
     }
 
     internal void SelectAll() => List.SelectAll();
