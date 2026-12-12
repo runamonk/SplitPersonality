@@ -164,6 +164,7 @@ public partial class MainWindow
             destination = PathRules.Normalize(chosen);
         }
         var denied = false;
+        var links = false;
         var done = await RunJob($"{(move ? "Moving" : "Copying")} {Describe(sources)}", op =>
         {
             // Caught here, not left to the job, so a debugger doesn't stop on it.
@@ -172,13 +173,24 @@ public partial class MainWindow
                 if (move) FileOperations.Move(sources, destination, op, newName);
                 else FileOperations.Copy(sources, destination, op, newName);
             }
-            catch (UnauthorizedAccessException) { denied = true; }
+            catch (UnauthorizedAccessException)
+            {
+                denied = true;
+                links = op.HasLinks;
+            }
         });
         // Somewhere like C:\ needs admin rights. Windows' own copy engine asks for them, the way Explorer does;
-        // anything already moved is left out, and anything already copied it asks about. It can't rename on the way.
+        // anything already moved is left out, and anything already copied it asks about. It can't rename on the way,
+        // and isn't trusted with links, which it may copy as what they lead to. HasLinks is also set when the
+        // selection couldn't all be looked through first, so what wasn't seen isn't handed over either.
         if (denied && newName != null)
         {
             ShowNotice($"Windows needs admin rights to write to {destination}. {(move ? "Move" : "Copy")} it there without a new name, then rename it.");
+            done = false;
+        }
+        else if (denied && links)
+        {
+            ShowNotice($"Windows needs admin rights to write to {destination}. What's left includes links, or couldn't all be looked through to tell, and Windows' own copy engine might not keep links as links, so it wasn't handed over.");
             done = false;
         }
         else if (denied)
@@ -290,6 +302,9 @@ public partial class MainWindow
     internal async Task<ArchiveIndex?> ReadArchive(string path)
     {
         var info = new FileInfo(path);
+        // Through a link, it's the archive's own date and size that say whether it changed.
+        try { if (info.Exists && info.LinkTarget != null && info.ResolveLinkTarget(true) is FileInfo { Exists: true } real) info = real; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var password = PasswordFor(path);
         if (_archives.TryGetValue(path, out var cached) && cached.Modified == info.LastWriteTimeUtc && cached.Length == info.Length
             && (!cached.Index.HasEncrypted || password != null))

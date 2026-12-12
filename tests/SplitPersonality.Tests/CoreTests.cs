@@ -126,6 +126,43 @@ public sealed class CoreTests : IDisposable
         else Assert.Equal(error, Assert.Throws<IOException>(() => FolderListing.ValidateName(name)).Message);
     }
 
+    // Junctions need no special rights, so they stand in for links here.
+    private static void Junction(string link, string target)
+    {
+        using var make = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"")
+            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+        make.WaitForExit();
+        Assert.True(Directory.Exists(link) && new DirectoryInfo(link).LinkTarget != null, "mklink /J failed");
+    }
+
+    [Fact]
+    public void LinksAreCopiedMovedAndDeletedAsThemselves()
+    {
+        var target = Folder("elsewhere");
+        Write("elsewhere/big.txt", "not mine");
+        Write("from/tree/own.txt", "mine");
+        Junction(Path.Combine(_root, "from", "tree", "jump"), target);
+        var to = Folder("to");
+
+        // Copied as a link to the same place, not as a copy of what it leads to.
+        FileOperations.Copy([Path.Combine(_root, "from", "tree")], to, new Operation());
+        var copied = new DirectoryInfo(Path.Combine(to, "tree", "jump"));
+        Assert.True(copied.Attributes.HasFlag(FileAttributes.ReparsePoint));
+        Assert.Equal(target, copied.LinkTarget!.TrimEnd('\\'), ignoreCase: true);
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(to, "tree", "own.txt")));
+
+        // Moved on the same drive, it is still a link.
+        var moved = Folder("moved");
+        FileOperations.Move([copied.FullName], moved, new Operation());
+        Assert.False(Directory.Exists(copied.FullName));
+        Assert.NotNull(new DirectoryInfo(Path.Combine(moved, "jump")).LinkTarget);
+
+        // Deleting the links leaves what they lead to alone.
+        FileOperations.Delete([Path.Combine(moved, "jump"), Path.Combine(_root, "from", "tree")], recycle: false, new Operation());
+        Assert.False(Directory.Exists(Path.Combine(moved, "jump")));
+        Assert.Equal("not mine", File.ReadAllText(Path.Combine(target, "big.txt")));
+    }
+
     [Fact]
     public void CopyBringsFoldersAndTimesAndReportsProgress()
     {
