@@ -1421,6 +1421,71 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task LocationsOpensAtOnceAndCatchesUp()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        await left.Navigate(Location.Folder(Left));
+        await FilePanel.WarmDrives;
+        FilePanel._lastDrives = [new FileEntry("Stale (Q:)", @"Q:\", true, IsDrive: true, Note: "Local disk")];
+        // A drive that's slow to answer: the read waits until the test lets it go.
+        using var answer = new ManualResetEventSlim();
+        FilePanel.ReadDrives = () => { answer.Wait(); return FolderListing.Drives(); };
+        try
+        {
+            var showing = left.ShowLocations(left, Avalonia.Controls.PlacementMode.BottomEdgeAlignedLeft);
+            // Open before the drives have been read again, on the list from last time.
+            var menu = left.LocationsShown!;
+            Assert.True(menu.IsOpen);
+            string Headers() => string.Join("|", menu.Items.OfType<MenuItem>().Select(i => i.Header is StackPanel p ? ((TextBlock)p.Children[0]).Text : i.Header as string));
+            Assert.Contains("Stale (Q:)", Headers());
+            answer.Set();
+            await showing;
+            // Then the real drives replace it in the same menu.
+            Assert.DoesNotContain("Stale (Q:)", Headers());
+            Assert.Contains(Path.GetPathRoot(_root)!.TrimEnd('\\'), Headers());
+            menu.Hide();
+        }
+        finally
+        {
+            FilePanel.ReadDrives = FolderListing.Drives;
+            FilePanel._lastDrives = null;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ASlowOldDriveReadDoesNotUndoANewerOne()
+    {
+        await FilePanel.WarmDrives;
+        List<FileEntry> Named(string name) => [new FileEntry(name, @"Q:\", true, IsDrive: true)];
+        using var slow = new ManualResetEventSlim();
+        var first = true;
+        FilePanel.ReadDrives = () =>
+        {
+            if (!first) return Named("New");
+            first = false;
+            slow.Wait();
+            return Named("Old");
+        };
+        try
+        {
+            // Started first, stuck on a drive that's slow to answer; then a newer read finishes.
+            var old = Task.Run(FilePanel.ReadAndKeep);
+            while (first) await Task.Delay(10);
+            FilePanel.ReadAndKeep();
+            Assert.Equal("New", FilePanel._lastDrives![0].Name);
+            slow.Set();
+            await old;
+            Assert.Equal("New", FilePanel._lastDrives![0].Name);
+        }
+        finally
+        {
+            FilePanel.ReadDrives = FolderListing.Drives;
+            FilePanel._lastDrives = null;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task UpFromADriveShowsTheDrives()
     {
         var window = await Open();

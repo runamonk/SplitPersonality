@@ -57,6 +57,8 @@ public partial class FilePanel : UserControl
 
     public FilePanel()
     {
+        // Starts the first drive read now rather than at the first click on Locations.
+        _ = WarmDrives;
         _tab = new PanelTab();
         _tabs = [_tab];
         _back = _tab.Back;
@@ -737,14 +739,63 @@ public partial class FilePanel : UserControl
     }
 
     // Read fresh each time, so a drive plugged in a moment ago is there. The same list as the star's.
-    private async Task ShowDrives(Control anchor)
+    private Task ShowDrives(Control anchor) => ShowLocations(anchor, PlacementMode.BottomEdgeAlignedLeft);
+
+    // The last drive list, shared by both panels and first read at startup. A mapped drive whose server is asleep can
+    // take seconds to answer, so the menu opens on this at once and swaps in the fresh list if anything changed.
+    internal static List<FileEntry>? _lastDrives;
+    // How drives are read; tests hold it back.
+    internal static Func<List<FileEntry>> ReadDrives = FolderListing.Drives;
+    // The Locations menu last shown, for tests.
+    internal MenuFlyout? LocationsShown { get; private set; }
+    internal static readonly Task WarmDrives = Task.Run(() =>
     {
-        var drives = await Task.Run(FolderListing.Drives);
-        if (FavoritesMenu(drives) is { } menu)
+        try { ReadAndKeep(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    });
+    private static readonly object DrivesLock = new();
+    private static long _drivesAsked, _drivesKept;
+
+    // Reads run side by side (a slow mapped drive, two panels), so one is kept only if it started after the one it
+    // would replace: a slow old read can't put back a list from before a drive was plugged in.
+    internal static List<FileEntry> ReadAndKeep()
+    {
+        long ticket;
+        lock (DrivesLock) ticket = ++_drivesAsked;
+        var drives = ReadDrives();
+        lock (DrivesLock)
+            if (ticket > _drivesKept)
+            {
+                _drivesKept = ticket;
+                _lastDrives = drives;
+            }
+        return drives;
+    }
+
+    internal async Task ShowLocations(Control anchor, PlacementMode placement)
+    {
+        var reading = Task.Run(ReadAndKeep);
+        if (_lastDrives is not { } last)
         {
-            menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
-            menu.ShowAt(anchor);
+            last = await reading;
+            if (FavoritesMenu(last) is { } first)
+            {
+                first.Placement = placement;
+                first.ShowAt(anchor);
+                LocationsShown = first;
+            }
+            return;
         }
+        if (FavoritesMenu(last) is not { } menu) return;
+        menu.Placement = placement;
+        menu.ShowAt(anchor);
+        LocationsShown = menu;
+        var fresh = await reading;
+        if (fresh.SequenceEqual(last) || !menu.IsOpen || FavoritesMenu(fresh) is not { } rebuilt) return;
+        var items = rebuilt.Items.ToList();
+        rebuilt.Items.Clear();
+        menu.Items.Clear();
+        foreach (var item in items) menu.Items.Add(item);
     }
 
     // Each drive with its note, the one open now marked; Network, Linux and devices open as their own places.
@@ -768,12 +819,7 @@ public partial class FilePanel : UserControl
         }
     }
 
-    // The drives are read fresh each time, off the UI thread: a mapped drive that's gone can take a while to say so.
-    private async Task ShowFavorites(Control anchor)
-    {
-        var drives = await Task.Run(FolderListing.Drives);
-        FavoritesMenu(drives)?.ShowAt(anchor);
-    }
+    private Task ShowFavorites(Control anchor) => ShowLocations(anchor, PlacementMode.BottomEdgeAlignedRight);
 
     // One list for anywhere: the drives when given (with All drives), then the favorites, then adding and editing them.
     internal MenuFlyout? FavoritesMenu(List<FileEntry>? drives = null)

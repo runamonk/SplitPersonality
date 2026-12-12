@@ -426,8 +426,8 @@ public static partial class Archives
 
     // Each folder from just below root down to folder, made where missing when create is set. One that is a link or a
     // mounted drive would send what's written below it somewhere else, so it stops the extraction before anything goes
-    // through it. Root itself may be one: that's the folder the person chose.
-    private static void Below(string root, string folder, bool create)
+    // through it. Root itself may be one: that's the folder the person chose. Pasting from the clipboard uses it too.
+    internal static void Below(string root, string folder, bool create, string doing = "extracting", string done = "taken out")
     {
         var relative = Path.GetRelativePath(root, folder);
         if (relative == ".") return;
@@ -437,16 +437,16 @@ public static partial class Archives
             path = Path.Combine(path, part);
             if (create && Links.AttributesOf(path) == null) Directory.CreateDirectory(path);
             if (Links.AttributesOf(path) is { } there && there.HasFlag(FileAttributes.ReparsePoint) && Links.Read(path) != null)
-                throw new IOException($"{path} is a link or a mounted drive, and extracting through it would write somewhere else, " +
-                    $"so nothing {(create ? "more " : "")}was taken out.");
+                throw new IOException($"{path} is a link or a mounted drive, and {doing} through it would write somewhere else, " +
+                    $"so nothing {(create ? "more " : "")}was {done}.");
         }
     }
 
     // A folder, or a link to one, where a file would go is never replaced or written into.
-    private static void NotAFolder(string target, string key)
+    internal static void NotAFolder(string target, string key, string done = "taken out")
     {
         if (Links.AttributesOf(target) is { } there && there.HasFlag(FileAttributes.Directory))
-            throw new IOException($"{target} is a folder{(there.HasFlag(FileAttributes.ReparsePoint) ? " or a link" : "")}, so {key} can't be taken out there.");
+            throw new IOException($"{target} is a folder{(there.HasFlag(FileAttributes.ReparsePoint) ? " or a link" : "")}, so {key} can't be {done} there.");
     }
 
     private static void WriteFile(ArchiveItem item, string root, string target, Func<Stream> open, Operation op)
