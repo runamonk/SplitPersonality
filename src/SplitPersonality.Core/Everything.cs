@@ -30,6 +30,80 @@ public static class Everything
 
     public static bool IsRunning => OperatingSystem.IsWindows() && Find() != 0;
 
+    // Which copy to ask: null for whichever is running (1.5 alpha first), "" for the main instance
+    // (1.4, or 1.5 run as the main one), or a name started with -instance.
+    public static string? Instance { get; set; }
+
+    public const string DownloadPage = "https://www.voidtools.com/downloads/";
+
+    private const string ClassPrefix = "EVERYTHING_TASKBAR_NOTIFICATION";
+
+    public static string ClassFor(string instance) => instance.Length == 0 ? ClassPrefix : $"{ClassPrefix}_({instance})";
+
+    // The instance a window class belongs to, or null for a window that isn't Everything's.
+    public static string? InstanceOf(string windowClass) =>
+        windowClass == ClassPrefix ? ""
+        : windowClass.StartsWith(ClassPrefix + "_(", StringComparison.Ordinal) && windowClass.EndsWith(')') ? windowClass[(ClassPrefix.Length + 2)..^1]
+        : null;
+
+    // 1.4 brought the query SP sends; older copies don't answer it.
+    public static bool IsTooOld(Version version) => version < new Version(1, 4);
+
+    // The copies running now, with their versions (null when one doesn't say). Asks each one, so not on the UI thread.
+    public static IReadOnlyList<(string Instance, Version? Version)> Running() =>
+        Windows().Select(w => (w.Instance, VersionOf(w.Window))).ToList();
+
+    private static List<(string Instance, nint Window)> Windows()
+    {
+        var found = new List<(string, nint)>();
+        if (!OperatingSystem.IsWindows()) return found;
+        var name = new char[256];
+        EnumWindows((window, _) =>
+        {
+            var length = GetClassNameW(window, name, name.Length);
+            if (InstanceOf(new string(name, 0, Math.Max(0, length))) is { } instance && !found.Exists(f => f.Item1 == instance))
+                found.Add((instance, window));
+            return true;
+        }, 0);
+        return found;
+    }
+
+    // The copy SP would ask with this choice (see Instance); null when it isn't running.
+    public static (string Instance, Version? Version)? Current(string? instance)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var window = Find(instance);
+        if (window == 0) return null;
+        var name = new char[256];
+        var length = GetClassNameW(window, name, name.Length);
+        return (InstanceOf(new string(name, 0, Math.Max(0, length))) ?? "", VersionOf(window));
+    }
+
+    // Where Everything is usually installed; null when it isn't found there.
+    public static string? InstalledPath()
+    {
+        foreach (var root in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
+        foreach (var folder in new[] { "Everything 1.5a", "Everything" })
+        foreach (var exe in new[] { "Everything64.exe", "Everything.exe" })
+        {
+            var path = Path.Combine(Environment.GetFolderPath(root), folder, exe);
+            if (File.Exists(path)) return path;
+        }
+        return null;
+    }
+
+    // EVERYTHING_IPC_GET_MAJOR_VERSION to _BUILD_NUMBER (0-3), sent as WM_USER.
+    private static Version? VersionOf(nint window)
+    {
+        var parts = new int[4];
+        for (var i = 0; i < 4; i++)
+        {
+            if (SendMessageTimeoutW(window, 0x0400, i, 0, 0x0002 /* SMTO_ABORTIFHUNG */, 500, out var value) == 0) return null;
+            parts[i] = (int)value;
+        }
+        return parts[0] == 0 && parts[1] == 0 ? null : new Version(parts[0], parts[1], parts[2], parts[3]);
+    }
+
     // Null when Everything isn't running. Cancelling stops waiting; Everything still answers, and it's ignored.
     public static Task<IReadOnlyList<EverythingItem>?> SearchAsync(string search, bool matchPath, int max, TimeSpan timeout, CancellationToken token) =>
         Task.Factory.StartNew(() => Search(search, matchPath, max, timeout, token), token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -125,11 +199,15 @@ public static class Everything
         return items;
     }
 
-    private static nint Find()
+    private static nint Find() => Find(Instance);
+
+    private static nint Find(string? instance)
     {
+        if (instance != null) return FindWindowW(ClassFor(instance), null);
         foreach (var name in WindowClasses)
             if (FindWindowW(name, null) is var window and not 0) return window;
-        return 0;
+        // Neither: any other instance that's running.
+        return Windows() is [var first, ..] ? first.Window : 0;
     }
 
     private static bool Register()
@@ -176,6 +254,11 @@ public static class Everything
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint DefWindowProcW(nint window, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern nint SendMessageTimeoutW(nint window, uint message, nint wParam, ref CopyData lParam, uint flags, uint timeout, out nint result);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    private static extern nint SendMessageTimeoutW(nint window, uint message, nint wParam, nint lParam, uint flags, uint timeout, out nint result);
+    private delegate bool EnumProc(nint window, nint param);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, nint param);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(nint window, char[] name, int size);
     [DllImport("user32.dll")] private static extern uint MsgWaitForMultipleObjects(uint count, nint[]? handles, bool waitAll, uint milliseconds, uint wakeMask);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool PeekMessageW(out Message message, nint window, uint min, uint max, uint remove);
     [DllImport("user32.dll")] private static extern bool TranslateMessage(ref Message message);

@@ -69,7 +69,6 @@ public partial class SettingsDialog : Window
         var display = settings.Display ?? new();
         ShowHidden.IsChecked = display.ShowHidden;
         ShowSystem.IsChecked = display.ShowSystem;
-        ShowIcons.IsChecked = display.ShowIcons;
         ExactSizes.IsChecked = display.ExactSizes;
         _commands.AddRange(settings.Commands ?? []);
         _toolbar = ToolbarItems.Parse(display.Toolbar, _commands);
@@ -111,9 +110,7 @@ public partial class SettingsDialog : Window
         IncludeFiles.IsChecked = quick.IncludeFiles;
         MaxResults.Value = quick.MaxResults;
         Excluded.Text = string.Join(Environment.NewLine, quick.ExcludedList);
-        EverythingState.Text = Everything.IsRunning
-            ? "Everything is running, so this works now."
-            : "Everything isn't running. It's a free download from voidtools.com; without it, quick open lists favorites, recent folders and drives.";
+        FillEverything(search.EverythingInstance);
 
 
         RememberFolders.IsCheckedChanged += (_, _) => Fade();
@@ -357,6 +354,78 @@ public partial class SettingsDialog : Window
         _apply?.Invoke(settings);
     }
 
+    // The Everything picker: whichever is running, each copy running now, and the saved one if it isn't.
+    // Asking Everything waits on it, so that's done off the UI thread and filled in after.
+    private void FillEverything(string? saved)
+    {
+        EverythingChoice.Items.Add(new ComboBoxItem { Content = "Whichever Everything is running", Tag = null });
+        if (saved != null) EverythingChoice.Items.Add(new ComboBoxItem { Content = EverythingName(saved, null), Tag = saved });
+        EverythingChoice.SelectedIndex = EverythingChoice.Items.Count - 1;
+        SearchEverythingState.Text = EverythingState.Text = "Looking for Everything…";
+        SearchEverythingLink.IsVisible = EverythingLink.IsVisible = false;
+        EverythingChoice.SelectionChanged += (_, _) => _ = ShowEverything();
+        _ = LoadEverything();
+    }
+
+    private async Task LoadEverything()
+    {
+        var running = await Task.Run(Everything.Running);
+        var items = EverythingChoice.Items.OfType<ComboBoxItem>().ToList();
+        foreach (var (instance, version) in running)
+        {
+            if (items.Find(i => (string?)i.Tag == instance) is { } item) item.Content = EverythingName(instance, version);
+            else EverythingChoice.Items.Add(new ComboBoxItem { Content = EverythingName(instance, version), Tag = instance });
+        }
+        foreach (var item in items)
+            if (item.Tag is string instance && !running.Any(r => r.Instance == instance)) item.Content += " (not running)";
+        await ShowEverything();
+    }
+
+    private int _everythingAsk;
+
+    private static string EverythingName(string instance, Version? version) =>
+        "Everything" + (version == null ? "" : " " + version) + (instance.Length == 0 ? " (main instance)" : $" ({instance} instance)");
+
+    // What the picked copy is doing, on both tabs; the download link when there's nothing usable.
+    private async Task ShowEverything()
+    {
+        var ask = ++_everythingAsk;
+        var picked = (EverythingChoice.SelectedItem as ComboBoxItem)?.Tag as string;
+        var (current, installed) = await Task.Run(() =>
+        {
+            var found = Everything.Current(picked);
+            return (found, found == null ? Everything.InstalledPath() : null);
+        });
+        if (ask != _everythingAsk) return; // Another pick since; that one shows.
+        string state;
+        var usable = false;
+        if (current is { } c && c.Version is { } v && Everything.IsTooOld(v))
+            state = $"Everything {v} is running, but SP needs 1.4 or newer. Update it from voidtools.com.";
+        else if (current is { } found)
+        {
+            state = $"Using {EverythingName(found.Instance, found.Version)}.";
+            usable = true;
+        }
+        else if (EverythingChoice.SelectedIndex > 0)
+            state = "That copy of Everything isn't running. Start it, or pick another.";
+        else if (installed is { } path)
+            state = $"Everything is installed ({path}) but isn't running. Start it and SP uses it straight away.";
+        else
+            state = "Everything isn't installed. It's free from voidtools.com.";
+        SearchEverythingState.Text = usable ? state : state + " Until then, search reads the folders itself.";
+        EverythingState.Text = usable ? state : state + " Until then, quick open lists favorites, recent folders and drives.";
+        SearchEverythingLink.IsVisible = EverythingLink.IsVisible = !usable;
+    }
+
+    // Through Explorer, so the browser doesn't run as administrator when SP does.
+    private void EverythingLink_Click(object? sender, RoutedEventArgs e)
+    {
+        // By its full path: run elevated, a bare name could pick up an explorer.exe from the current folder.
+        var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(explorer) { ArgumentList = { Everything.DownloadPage } }); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
+
     // Everything the dialog shows, as settings. Null, with the reason shown, when something needs fixing first.
     private AppSettings? Collect()
     {
@@ -398,7 +467,7 @@ public partial class SettingsDialog : Window
             RunAsAdministrator = RunAsAdministrator.IsChecked == true,
             Updates = (_settings.Updates ?? new()) with { CheckOnStartup = CheckOnStartup.IsChecked == true, EveryDays = (int)(EveryDays.Value ?? 0) },
             Display = new DisplaySettings(ShowHidden.IsChecked == true, ShowSystem.IsChecked == true, FoldersFirst.IsChecked == true,
-                ShowIcons.IsChecked == true, ExactSizes.IsChecked == true, ClearFilter.IsChecked == true,
+                ExactSizes.IsChecked == true, ClearFilter.IsChecked == true,
                 AutoRefresh.IsChecked == true, toolbar.SequenceEqual(ToolbarItems.DefaultKeys) ? null : toolbar,
                 menu.SequenceEqual(MenuItems.DefaultKeys) ? null : menu, (TabPlacement)Math.Max(0, TabsWhere.SelectedIndex),
                 (int)(ConfirmTabsOver.Value ?? 10), (_settings.Display ?? new()).Density,
@@ -411,7 +480,8 @@ public partial class SettingsDialog : Window
             QuickOpen = new QuickOpenSettings(UseEverything.IsChecked == true, IncludeFiles.IsChecked == true, (int)(MaxResults.Value ?? 50),
                 excluded.SequenceEqual(QuickOpenSearch.DefaultExcluded) ? null : excluded),
             Search = new SearchSettings(searchExcluded.SequenceEqual(SearchRun.DefaultExcluded) ? null : searchExcluded,
-                (int)(MaxTextMB.Value ?? 50), SearchEverything.IsChecked == true),
+                (int)(MaxTextMB.Value ?? 50), SearchEverything.IsChecked == true,
+                (EverythingChoice.SelectedItem as ComboBoxItem)?.Tag as string),
             Commands = _commands.Count == 0 ? null : _commands.ToArray()
         };
     }

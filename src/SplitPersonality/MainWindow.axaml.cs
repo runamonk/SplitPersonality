@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     {
         _settingsPath = settingsPath;
         _settings = AppSettings.Read(settingsPath);
+        Everything.Instance = _settings.Search?.EverythingInstance;
         if (_settings.Programs != null) Remember(s => s.MovePrograms());
         if (!_settings.DefaultFavoritesAdded) Remember(s => s.AddDefaultFavorites());
         if (settingsPath != null) CommandIcons.Folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!, "icons");
@@ -513,6 +514,7 @@ public partial class MainWindow : Window
 
     private void ShowChangedSettings()
     {
+        Everything.Instance = _settings.Search?.EverythingInstance;
         if (!(_settings.Archives ?? new()).RememberPasswords) _passwords.Clear();
         ApplyDisplaySettings();
         LeftPanel.Rebuild(LeftPanel.Current?.Name);

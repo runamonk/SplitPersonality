@@ -73,8 +73,6 @@
           <CheckBox x:Name="ShowHidden" Content="Show hidden files and folders" />
           <CheckBox x:Name="ShowSystem" Content="Show protected Windows files too" />
           <TextBlock Classes="hint" Text="Hidden system files such as desktop.ini and $Recycle.Bin. Best left off." />
-          <CheckBox x:Name="ShowIcons" Content="Show Windows file icons" />
-          <TextBlock Classes="hint" Text="Off draws simple outlines instead, which is a little quicker on huge folders." />
           <CheckBox x:Name="ExactSizes" Content="Show sizes in bytes (1,234,567) instead of 1.18 MB" />
 
           <TextBlock Classes="heading" Text="BEHAVIOR" Margin="0,10,0,0" />
@@ -216,7 +214,8 @@
           <TextBlock Text="Ctrl+Shift+O finds a folder by name: favorites, recent folders and drives, and every folder on the computer through Everything."
                      TextWrapping="Wrap" Opacity="0.65" />
           <CheckBox x:Name="UseEverything" Content="Search the whole computer with Everything" />
-          <TextBlock x:Name="EverythingState" Classes="hint" />
+          <TextBlock x:Name="EverythingState" Classes="hint" TextWrapping="Wrap" />
+          <HyperlinkButton x:Name="EverythingLink" Content="Get Everything from voidtools.com" Padding="0" Margin="28,-8,0,0" Click="EverythingLink_Click" />
           <CheckBox x:Name="IncludeFiles" Content="Find files too; opening one shows it in its folder" />
           <StackPanel Orientation="Horizontal" Spacing="10">
             <TextBlock Text="Show at most" VerticalAlignment="Center" />
@@ -234,6 +233,12 @@
                      TextWrapping="Wrap" Opacity="0.65" />
           <CheckBox x:Name="SearchEverything" Content="Use Everything for name searches when it's running" />
           <TextBlock Classes="hint" Text="Much faster on big drives. Searches for text always read the files." />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Use" VerticalAlignment="Center" />
+            <ComboBox x:Name="EverythingChoice" MinWidth="320" AutomationProperties.Name="Which Everything to use" />
+          </StackPanel>
+          <TextBlock x:Name="SearchEverythingState" Classes="hint" TextWrapping="Wrap" />
+          <HyperlinkButton x:Name="SearchEverythingLink" Content="Get Everything from voidtools.com" Padding="0" Margin="28,-8,0,0" Click="EverythingLink_Click" />
           <StackPanel Orientation="Horizontal" Spacing="10">
             <TextBlock Text="Look for text in files up to" VerticalAlignment="Center" />
             <NumericUpDown x:Name="MaxTextMB" Width="120" Minimum="1" Maximum="4096" Increment="10" FormatString="0" AutomationProperties.Name="Largest file to read, in MB" />

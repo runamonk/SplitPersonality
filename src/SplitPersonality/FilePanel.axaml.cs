@@ -390,7 +390,7 @@ public partial class FilePanel : UserControl
         var matching = shown.Where(e => filter.Matches(e.Name)).ToList();
         matching.Sort(Compare(display.FoldersFirst));
         var rows = new List<FileRow>(matching.Count);
-        rows.AddRange(matching.Select(e => new FileRow(e, display.ExactSizes, display.ShowIcons, folderSize: Measured(e))));
+        rows.AddRange(matching.Select(e => new FileRow(e, display.ExactSizes, folderSize: Measured(e))));
         List.ItemsSource = rows;
 
         if (keepSelected is { Count: > 0 })
