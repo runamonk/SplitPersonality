@@ -35,7 +35,7 @@ had last time (or the fixed folders set in Settings), then your home folder.
   or "Open in a new tab" on a folder's right-click menu. Ctrl+Enter opens every picked folder in new tabs after this one,
   staying where you are; past 10 at once it asks first (Settings > Panels, 0 never asks). Each tab keeps its own folder, history and sort.
   Click a tab to pick it, drag it along the strip to move it, middle-click or Ctrl+W to close it, Ctrl+Tab to move
-  between them. Files dropped on a tab go into its folder, the same as dropping them on its list. They go above the list,
+  between them. Right-click a tab to move it to the other panel, history and all. Files dropped on a tab go into its folder, the same as dropping them on its list. They go above the list,
   below it, or between the panels on one shared bar, written up and down (Settings > Panels). Tabs are remembered, and swap with their panel.
 - A toolbar on each panel: back, forward, up, root of the drive (`\`), locations, the folder box, refresh,
   swap panels and new tab.
@@ -103,7 +103,8 @@ had last time (or the fixed folders set in Settings), then your home folder.
 - Copying or moving somewhere that needs admin rights, like `C:\`, hands over to Windows' own copy engine,
   which asks for them the way Explorer does. Not when links are involved, or when the selection couldn't all be
   looked through first, since that engine may not keep links as links.
-- Clipboard cut, copy and paste work with Explorer. Ctrl+Shift+C copies paths as text.
+- Clipboard cut, copy and paste work with Explorer. Ctrl+C inside an archive takes the files out to a temporary folder first,
+  so they paste anywhere. Ctrl+Shift+C copies paths as text.
   Files copied over Remote Desktop (or out of Outlook) arrive as contents rather than paths: pasting them into a
   folder reads them straight off the clipboard, with SP's own progress, conflict questions, Pause and Cancel.
 - Panels refresh by themselves when files change on disk.
