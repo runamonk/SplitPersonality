@@ -785,7 +785,7 @@ public sealed class WindowTests : IDisposable
     {
         foreach (var look in new[] { ButtonLook.Labels, ButtonLook.Icons, ButtonLook.Both })
         {
-            var window = await Open(new AppSettings(Display: new DisplaySettings(MenuButtons: look)));
+            var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Copy", "Group:CopyToOther|Cut"], MenuButtons: look)));
             var left = Panel(window, "LeftPanel");
             left.Select("photos");
             var menu = window.ShowContextMenu(left, left.List);
@@ -799,6 +799,44 @@ public sealed class WindowTests : IDisposable
     }
 
     // Each line of buttons has its own look, kept in its saved entry; the Customize window edits it.
+    [AvaloniaFact]
+    public async Task MovingRowsKeepsThemOnScreen()
+    {
+        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group:Cut|Paste", "Rename", "Delete"])));
+        var customizing = window.Customize(menu: true);
+        var dialog = (CustomizeDialog)await DialogOf(window);
+        void Shown(ListBox list)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Assert.All(list.Items.OfType<ListBoxItem>(), i => Assert.NotNull(i.GetVisualParent()));
+        }
+
+        // The main list.
+        var shown = dialog.FindControl<ListBox>("Shown")!;
+        shown.SelectedItem = shown.Items[2];
+        dialog.FindControl<Button>("UpButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("Delete", ((ListBoxItem)shown.Items[1]!).Tag);
+        Shown(shown);
+
+        // The group's own window.
+        shown.SelectedItem = shown.Items[0];
+        dialog.FindControl<Button>("EditGroupButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => dialog.OwnedWindows.Count == 1);
+        var editor = dialog.OwnedWindows[0];
+        var buttons = editor.GetLogicalDescendants().OfType<ListBox>().First();
+        Button Find(string text) => editor.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == text);
+        buttons.SelectedIndex = 1;
+        Find("Move up").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(["Paste", "Cut"], buttons.Items.OfType<ListBoxItem>().Select(i => (string)i.Tag!));
+        Assert.Equal(0, buttons.SelectedIndex);
+        Shown(buttons);
+        Find("Move down").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(["Cut", "Paste"], buttons.Items.OfType<ListBoxItem>().Select(i => (string)i.Tag!));
+        Shown(buttons);
+        editor.Close();
+        dialog.Close();
+    }
+
     [AvaloniaFact]
     public async Task EachGroupHasItsOwnLookAndCanBeEdited()
     {
@@ -886,7 +924,7 @@ public sealed class WindowTests : IDisposable
         var names = menu.Items.Select(i => i switch
         {
             Separator => "-",
-            MenuItem { Header: StackPanel p } => p.Children.OfType<TextBlock>().First().Text,
+            MenuItem { Header: Panel p } => p.Children.OfType<TextBlock>().First().Text,
             MenuItem m => m.Header as string,
             _ => "?"
         }).ToList();
@@ -900,7 +938,7 @@ public sealed class WindowTests : IDisposable
     [AvaloniaFact]
     public async Task AFolderOpensInANewTabFromTheMenu()
     {
-        var window = await Open();
+        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["NewTab"])));
         var left = Panel(window, "LeftPanel");
         left.Select("photos");
         var menu = window.ShowContextMenu(left, left.List);
@@ -1196,10 +1234,12 @@ public sealed class WindowTests : IDisposable
             MenuItem m => (string)m.Header!,
             _ => "?"
         };
-        Assert.Equal(["Copy path", "New tab", "-", "Copy", "Cut", "Paste", "-", "Copy|Move|Rename", "-", "Properties", "-", "Customize this menu…"],
-            menu.Items.Select(Describe).ToList());
+        // The extract line only shows for archives. Paste only shows with something on the clipboard, which is the
+        // machine's own, so it's left out of the comparison.
+        Assert.Equal(["Copy|Move|Rename|Delete", "-", "New archive…", "Add to archive…", "-", "New folder", "-", "Copy|Copy path|Cut", "-",
+            "Properties", "Customize this menu…"], menu.Items.Select(Describe).Select(d => d.Replace("|Paste", "")).ToList());
 
-        var copy = ((StackPanel)((MenuItem)menu.Items[7]!).Header!).Children.OfType<Button>().First();
+        var copy = ((StackPanel)((MenuItem)menu.Items[0]!).Header!).Children.OfType<Button>().First();
         copy.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await Settle(() => File.Exists(Path.Combine(Right, "notes.md")));
         Assert.False(menu.IsOpen);
@@ -1218,9 +1258,18 @@ public sealed class WindowTests : IDisposable
         var buttons = row.Children.OfType<Button>().ToList();
         menu.Close();
         Assert.Equal("Say", ((StackPanel)buttons[0].Content!).Children.OfType<TextBlock>().Single().Text);
-        Assert.Equal(["Rename", "Extract all"], buttons.Skip(1).Select(Label));
-        // Extracting a whole archive makes no sense in a folder, so it's greyed rather than gone.
-        Assert.Equal([true, true, false], buttons.Select(b => b.IsEnabled));
+        // Extracting a whole archive makes no sense in a folder, so it's left out: the menu only shows what can be used.
+        Assert.Equal(["Rename"], buttons.Skip(1).Select(Label));
+        Assert.All(buttons, b => Assert.True(b.IsEnabled));
+
+        // A line with nothing usable left isn't shown at all, and neither is a greyed item.
+        window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group:ExtractAll|ExtractHere", "Separator", "Rename", "Back"])));
+        left = Panel(window, "LeftPanel");
+        left.Select("notes.md");
+        menu = window.ShowContextMenu(left, left.List);
+        var items = menu.Items.ToList();
+        menu.Close();
+        Assert.Equal("Rename", Assert.IsType<MenuItem>(Assert.Single(items)).Header);
     }
 
     [AvaloniaFact]
@@ -1580,7 +1629,7 @@ public sealed class WindowTests : IDisposable
             // Open before the drives have been read again, on the list from last time.
             var menu = left.LocationsShown!;
             Assert.True(menu.IsOpen);
-            string Headers() => string.Join("|", menu.Items.OfType<MenuItem>().Select(i => i.Header is StackPanel p ? ((TextBlock)p.Children[0]).Text : i.Header as string));
+            string Headers() => string.Join("|", menu.Items.OfType<MenuItem>().Select(i => i.Header is Panel p ? ((TextBlock)p.Children[0]).Text : i.Header as string));
             Assert.Contains("Stale (Q:)", Headers());
             answer.Set();
             await showing;
@@ -1594,6 +1643,38 @@ public sealed class WindowTests : IDisposable
             FilePanel.ReadDrives = FolderListing.Drives;
             FilePanel._lastDrives = null;
         }
+    }
+
+    [AvaloniaFact]
+    public async Task ALongFavoritePathIsTrimmedInTheMiddleNotCutOff()
+    {
+        var deep = Path.Combine(Left, "a rather long folder name", "and another long one", "and yet another one here", "the end");
+        Directory.CreateDirectory(deep);
+        // A long name of its own too, so name and path together are wider than the menu lets a row be.
+        var window = await Open(new AppSettings(Favorites: [deep], FavoriteNames: new() { [deep] = "My favorite folder with a fairly long name" },
+            DefaultFavoritesAdded: true));
+        var left = Panel(window, "LeftPanel");
+        await left.ShowLocations(left, Avalonia.Controls.PlacementMode.BottomEdgeAlignedLeft);
+        var menu = left.LocationsShown!;
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Dispatcher.UIThread.RunJobs();
+        var item = menu.Items.OfType<MenuItem>().Single(i => i.Header is Panel p && p.Children.OfType<TextBlock>().Last().Text == deep);
+        var header = (Panel)item.Header!;
+        var path = header.Children.OfType<TextBlock>().Last();
+        Assert.Equal(Avalonia.Media.TextTrimming.PathSegmentEllipsis, path.TextTrimming);
+        // It ends inside the row, the row inside the menu, and the path was shortened to get there.
+        Assert.True(path.Bounds.Right <= header.Bounds.Width + 0.5, $"The path ends at {path.Bounds.Right} in a row {header.Bounds.Width} wide.");
+        var presenter = item.GetVisualAncestors().OfType<MenuFlyoutPresenter>().First();
+        var end = header.TranslatePoint(new Avalonia.Point(header.Bounds.Width, 0), presenter)!.Value.X;
+        Assert.True(end <= presenter.Bounds.Width, $"The row ends at {end} in a menu {presenter.Bounds.Width} wide.");
+        // No row, the one with a shortcut included, is wider than the menu.
+        Assert.All(menu.Items.OfType<MenuItem>(), i => Assert.True(i.Bounds.Width <= presenter.Bounds.Width, $"{i.Bounds.Width} in {presenter.Bounds.Width}"));
+        // None has a shortcut column; Add shows Ctrl+D in its own text.
+        Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), i => i.InputGesture != null);
+        Assert.Contains(menu.Items.OfType<MenuItem>(), i => i.Header is Panel p && p.Children.OfType<TextBlock>().Any(t => t.Text == "Ctrl+D"));
+        Assert.True(path.TextLayout.TextLines.Any(l => l.HasCollapsed), $"The path wasn't shortened: path {path.Bounds} row {header.Bounds} text {path.TextLayout.Width} presenter {item.Bounds}");
+        Assert.Equal(deep, ToolTip.GetTip(header));
+        menu.Hide();
     }
 
     [AvaloniaFact]
@@ -1791,8 +1872,8 @@ public sealed class WindowTests : IDisposable
         Assert.Equal("Holiday pictures", AppSettings.Read(SettingsFile).FavoriteName(photos));
 
         var star = left.FavoritesMenu()!;
-        var item = star.Items.OfType<MenuItem>().Single(i => i.Header is StackPanel p && p.Children.OfType<TextBlock>().Last().Text == photos);
-        Assert.Equal("Holiday pictures", ((StackPanel)item.Header!).Children.OfType<TextBlock>().First().Text);
+        var item = star.Items.OfType<MenuItem>().Single(i => i.Header is Panel p && p.Children.OfType<TextBlock>().Last().Text == photos);
+        Assert.Equal("Holiday pictures", ((Panel)item.Header!).Children.OfType<TextBlock>().First().Text);
         var quick = new QuickOpenDialog(window.Settings, left.Location);
         Assert.Contains(quick.GetLogicalDescendants().OfType<ListBox>().SelectMany(l => l.Items.OfType<QuickOpenItem>()), i => i.Name == "Holiday pictures" && i.Path == photos);
         // Typing a drive puts that drive first.
@@ -1858,7 +1939,8 @@ public sealed class WindowTests : IDisposable
         Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), i => i.Header is string text && text.Contains("Remove"));
         // In a folder that isn't one, adding is offered, just above Edit.
         await Panel(window, "LeftPanel").Navigate(Location.Folder(Right));
-        Assert.Equal("Add this folder to favorites", Panel(window, "LeftPanel").FavoritesMenu()!.Items.OfType<MenuItem>().SkipLast(1).Last().Header);
+        Assert.Equal(["Ctrl+D", "Add this folder to favorites"], ((Panel)Panel(window, "LeftPanel").FavoritesMenu()!.Items.OfType<MenuItem>().SkipLast(1).Last().Header!)
+            .Children.OfType<TextBlock>().Select(t => t.Text));
 
         var dialog = new FavoritesDialog([Left, photos]);
         dialog.FindControl<ListBox>("List")!.Items.OfType<ListBoxItem>().First().IsSelected = true;
