@@ -142,7 +142,7 @@ public partial class MainWindow : Window
     // more open behind, and past the limit in Settings it asks first.
     internal async Task OpenInNewTabs(FilePanel panel)
     {
-        if (panel.Location.Kind is not (LocationKind.Folder or LocationKind.Computer)) return;
+        if (panel.Location.Kind is not (LocationKind.Folder or LocationKind.Computer or LocationKind.Search)) return;
         var places = panel.SelectedEntries.Where(e => e.IsFolder && !Devices.IsDevicePath(e.Path)).Select(e => Location.Folder(e.Path)).ToList();
         if (places.Count == 0) return;
         if (places.Count == 1) { await panel.NewTab(places[0]); return; }

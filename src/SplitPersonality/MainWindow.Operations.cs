@@ -290,8 +290,10 @@ public partial class MainWindow
         var source = _active;
         var selected = source.SelectedEntries;
         if (selected.Count == 0) return;
-        if (source.Location.Kind != LocationKind.Folder || selected.Any(e => e.IsDrive)) { ShowNotice("Copy as and Move as work on files and folders on disk."); return; }
-        var folder = Other(source).Location.Kind == LocationKind.Folder ? Other(source).Location.Path : source.Location.Path;
+        if (source.Location.Kind is not (LocationKind.Folder or LocationKind.Search) || selected.Any(e => e.IsDrive)) { ShowNotice("Copy as and Move as work on files and folders on disk."); return; }
+        // From search results with no folder opposite, the first one's own folder.
+        var folder = Other(source).Location.Kind == LocationKind.Folder ? Other(source).Location.Path
+            : source.Location.Kind == LocationKind.Search ? Path.GetDirectoryName(selected[0].Path)! : source.Location.Path;
         var verb = move ? "Move" : "Copy";
         var sources = selected.Select(e => e.Path).ToList();
         if (selected.Count > 1)
@@ -485,12 +487,15 @@ public partial class MainWindow
         var archives = panel.SelectedEntries.Where(e => !e.IsFolder && ArchiveFormats.IsArchive(e.Path)).ToList();
         if (archives.Count == 0) { ShowNotice("Pick one or more archives to extract."); return; }
         if (where == ExtractTo.OtherPanel && Other(panel).Location.Kind != LocationKind.Folder) { ShowNotice("Open a folder in the other panel first."); return; }
-        var folder = where == ExtractTo.OtherPanel ? Other(panel).Location.Path : panel.Location.Path;
-        await ExtractArchiveFiles(archives.Select(a => a.Path).ToList(), folder, ownFolder: where == ExtractTo.OwnFolder);
+        if (where == ExtractTo.OtherPanel) { await ExtractArchiveFiles(archives.Select(a => a.Path).ToList(), Other(panel).Location.Path, ownFolder: false); return; }
+        // Next to each archive: search results can come from several folders.
+        foreach (var beside in archives.GroupBy(a => Path.GetDirectoryName(a.Path)!, StringComparer.OrdinalIgnoreCase))
+            if (!await ExtractArchiveFiles(beside.Select(a => a.Path).ToList(), beside.Key, ownFolder: where == ExtractTo.OwnFolder)) return;
     }
 
     // Archives on disk into a folder, or each into a new folder there named after it. Also used by a drop.
-    internal async Task ExtractArchiveFiles(IReadOnlyList<string> archives, string folder, bool ownFolder)
+    // False when it was stopped part way.
+    internal async Task<bool> ExtractArchiveFiles(IReadOnlyList<string> archives, string folder, bool ownFolder)
     {
         foreach (var archive in archives)
         {
@@ -499,11 +504,12 @@ public partial class MainWindow
             var name = Path.GetFileName(archive);
             var destination = ownFolder ? PathRules.FreeName(folder, StripArchiveExtension(name)) : folder;
             var (ok, password) = await EnsurePassword(archive, index.Items);
-            if (!ok) return;
-            if (!await RunJob($"Extracting {name}", op => Archives.Extract(archive, password, index.Items, "", destination, op))) break;
+            if (!ok) return false;
+            if (!await RunJob($"Extracting {name}", op => Archives.Extract(archive, password, index.Items, "", destination, op))) return false;
             await RefreshShowing(Path.GetDirectoryName(destination.TrimEnd('\\')) ?? destination, Path.GetFileName(destination));
             await RefreshShowing(destination);
         }
+        return true;
     }
 
     // "photos.tar.gz" → "photos".
