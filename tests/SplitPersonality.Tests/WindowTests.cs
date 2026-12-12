@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Platform.Storage;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -504,6 +506,52 @@ public sealed class WindowTests : IDisposable
         delete.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await Settle(() => !Names(right).Contains("beach.jpg"));
         Assert.DoesNotContain("photos/beach.jpg", Archives.Read(pack).Items.Select(i => i.Key));
+    }
+
+    // A tab moves with its place; the last one is copied, so the panel keeps a tab.
+    [AvaloniaFact]
+    public async Task ATabMovesToTheOtherPanel()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var right = Panel(window, "RightPanel");
+        await left.NewTab(Location.Folder(Path.Combine(Left, "photos")));
+        var rightTabs = right.TabCount;
+        await left.MoveTabToOther();
+        Assert.Equal(1, left.TabCount);
+        Assert.Equal(PathRules.Normalize(Left), left.Location.Path);
+        Assert.Equal(rightTabs + 1, right.TabCount);
+        Assert.Equal(PathRules.Normalize(Path.Combine(Left, "photos")), right.Location.Path);
+
+        await left.MoveTabToOther();
+        Assert.Equal(1, left.TabCount);
+        Assert.Equal(rightTabs + 2, right.TabCount);
+        Assert.Equal(PathRules.Normalize(Left), right.Location.Path);
+    }
+
+    // Ctrl+C inside an archive takes the files out to a temporary folder and puts those on the clipboard.
+    [AvaloniaFact]
+    public async Task CopyingInsideAnArchivePutsTheFilesOnTheClipboard()
+    {
+        var pack = Path.Combine(Right, "pack.zip");
+        Archives.Create(pack, [Path.Combine(Left, "photos")], new ArchiveOptions(), new Operation());
+        var window = await Open();
+        var right = Panel(window, "RightPanel");
+        await right.Navigate(Location.InArchive(pack, "photos"));
+        right.Select("beach.jpg");
+        right.FocusList();
+        Key(window, Avalonia.Input.Key.C, RawInputModifiers.Control);
+        string[] paths = [];
+        await Settle(() =>
+        {
+            var files = window.Clipboard!.TryGetFilesAsync().GetAwaiter().GetResult() ?? [];
+            paths = files.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray();
+            return paths.Length > 0;
+        });
+        var copied = Assert.Single(paths);
+        Assert.Equal("beach.jpg", Path.GetFileName(copied));
+        Assert.Equal("sand", File.ReadAllText(copied));
+        Assert.DoesNotContain(Right, copied, StringComparison.OrdinalIgnoreCase);
     }
 
     // The toolbar is built from settings, in the order given; the folder box is always there.

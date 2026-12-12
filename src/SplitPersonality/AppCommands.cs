@@ -173,7 +173,7 @@ public partial class MainWindow
             (h, p) => h.CopyOrMoveAs(move: true))
             { Shortcut = "Shift+F6", Button = "Move as", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Move as…") },
         new("Copy", "Copy", "M 7,7 L 17,7 L 17,17 L 7,17 Z M 4,13 L 3,13 L 3,3 L 13,3 L 13,4", (h, p) => h.ClipboardCopy(cut: false))
-            { Shortcut = "Ctrl+C", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Copy") },
+            { Shortcut = "Ctrl+C", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search or LocationKind.Archive, "Copy") },
         new("Cut", "Cut", "M 3.5,14.5 A 2.5,2.5 0 1 0 8.5,14.5 A 2.5,2.5 0 1 0 3.5,14.5 M 11.5,14.5 A 2.5,2.5 0 1 0 16.5,14.5 A 2.5,2.5 0 1 0 11.5,14.5 M 7.5,12.5 L 15,2 M 12.5,12.5 L 5,2",
             (h, p) => h.ClipboardCopy(cut: true)) { Shortcut = "Ctrl+X", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Cut") },
         new("Paste", "Paste", "M 5,4 L 3,4 L 3,18 L 17,18 L 17,4 L 15,4 M 7,2 L 13,2 L 13,6 L 7,6 Z", (h, p) => h.ClipboardPaste())

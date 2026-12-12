@@ -142,7 +142,8 @@
     <Border x:Name="TabsBottom" Grid.Row="4" IsVisible="False" Padding="6,4,6,4" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="0,1,0,0" />
 
     <Border Grid.Row="5" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="0,1,0,0" Padding="10,5">
-      <Grid ColumnDefinitions="Auto,*">
+      <!-- A set height, so the filter's button doesn't make this bar taller than the other panel's. -->
+      <Grid ColumnDefinitions="Auto,*" Height="16">
         <!-- Shown while the list is filtered: * starts a filter, typing narrows it, Esc clears it. -->
         <StackPanel x:Name="FilterChip" Orientation="Horizontal" Spacing="8" Margin="0,0,14,0" IsVisible="False">
           <TextBlock x:Name="FilterLabel" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppAccentBrush}" VerticalAlignment="Center" />

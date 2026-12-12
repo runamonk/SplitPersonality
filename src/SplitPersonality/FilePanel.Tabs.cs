@@ -83,6 +83,31 @@ public partial class FilePanel
         else UpdateTabs();
     }
 
+    // The tab, with its history, goes after the other panel's tab and is shown there. The last tab is copied instead.
+    internal async Task MoveTabToOther(PanelTab? tab = null)
+    {
+        tab ??= _tab;
+        if (Host?.Other(this) is not { } other) return;
+        SaveTab();
+        if (_tabs.Count < 2)
+        {
+            await other.NewTab(tab.Location);
+            return;
+        }
+        var index = _tabs.IndexOf(tab);
+        _tabs.Remove(tab);
+        if (tab == _tab) await ShowTab(_tabs[Math.Min(index, _tabs.Count - 1)], save: false);
+        else UpdateTabs();
+        await other.TakeTab(tab);
+    }
+
+    private async Task TakeTab(PanelTab tab)
+    {
+        SaveTab();
+        _tabs.Insert(_tabs.IndexOf(_tab) + 1, tab);
+        await ShowTab(tab, save: false);
+    }
+
     private async Task CloseOtherTabs(PanelTab keep)
     {
         SaveTab();
@@ -365,6 +390,7 @@ public partial class FilePanel
             Items =
             {
                 Item("New tab", () => NewTab(showing ? null : tab.Location), "Ctrl+T"),
+                Item("Move to the other panel", () => MoveTabToOther(tab)),
                 Item("Close tab", () => CloseTab(tab), "Ctrl+W"),
                 Item("Close the other tabs", () => CloseOtherTabs(tab))
             }

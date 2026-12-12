@@ -29,6 +29,8 @@ public partial class MainWindow
     // Each archive read so far, with the password that opened it.
     private readonly Dictionary<string, (DateTime Modified, long Length, ArchiveIndex Index, string? Password)> _archives = new(PathRules.Comparer);
     private static readonly string OpenedFolder = Path.Combine(Path.GetTempPath(), "SplitPersonality", "opened", Environment.ProcessId.ToString());
+    // Files copied out of an archive with Ctrl+C. Kept after SP closes, so they can still be pasted; the next copy replaces them.
+    private static readonly string ClipboardFolder = Path.Combine(Path.GetTempPath(), "SplitPersonality", "clipboard");
     private static readonly DataFormat<byte[]> DropEffect = DataFormat.CreateBytesPlatformFormat("Preferred DropEffect");
 
     private OperationSettings Operations => _settings.Operations ?? new();
@@ -924,19 +926,44 @@ public partial class MainWindow
     private async Task ClipboardCopy(bool cut)
     {
         var panel = _active;
-        if (panel.Location.Kind is not (LocationKind.Folder or LocationKind.Search)) { ShowNotice("Copy and cut work on files on disk. To take files out of an archive, use Copy (F5)."); return; }
         var selected = panel.SelectedEntries;
         if (selected.Count == 0 || Clipboard == null) return;
-        var data = new DataTransfer();
-        foreach (var entry in selected)
+        var paths = selected.Select(e => e.Path).ToList();
+        if (panel.Location.Kind == LocationKind.Archive)
         {
-            IStorageItem? item = entry.IsFolder ? await StorageProvider.TryGetFolderFromPathAsync(entry.Path) : await StorageProvider.TryGetFileFromPathAsync(entry.Path);
+            if (cut) { ShowNotice("Cut doesn't work inside an archive. Copy (Ctrl+C), paste, then delete them here."); return; }
+            // Taken out to a temporary folder first, so anything that pastes files can have them.
+            var folder = Path.Combine(ClipboardFolder, Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(folder);
+            if (!await ExtractFromPanel(panel, selected, folder, confirm: false, verb: "Copy")) return;
+            paths = selected.Select(e => Path.Combine(folder, e.Name)).Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
+            if (paths.Count == 0) return;
+        }
+        else if (panel.Location.Kind is not (LocationKind.Folder or LocationKind.Search)) { ShowNotice("Copy and cut work on files on disk and in archives."); return; }
+        var data = new DataTransfer();
+        foreach (var path in paths)
+        {
+            IStorageItem? item = Directory.Exists(path) ? await StorageProvider.TryGetFolderFromPathAsync(path) : await StorageProvider.TryGetFileFromPathAsync(path);
             if (item != null) data.Add(DataTransferItem.CreateFile(item));
         }
         // Explorer reads this to tell a cut (2, move) from a copy (5, copy or link).
         data.Add(DataTransferItem.Create(DropEffect, cut ? new byte[] { 2, 0, 0, 0 } : new byte[] { 5, 0, 0, 0 }));
         await Clipboard.SetDataAsync(data);
+        if (panel.Location.Kind == LocationKind.Archive) ClearOldClipboardCopies();
         StatusText.Text = (cut ? "Cut " : "Copied ") + Describe(selected.Select(e => e.Path).ToList()) + ". Ctrl+V pastes.";
+    }
+
+    // Earlier copies out of archives, once the clipboard has moved on and any paste of them is long done.
+    private static void ClearOldClipboardCopies()
+    {
+        try
+        {
+            foreach (var old in Directory.EnumerateDirectories(ClipboardFolder))
+                if (DateTime.UtcNow - Directory.GetCreationTimeUtc(old) > TimeSpan.FromHours(1))
+                    try { Directory.Delete(old, true); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // Still in use.
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private async Task ClipboardPaste()
