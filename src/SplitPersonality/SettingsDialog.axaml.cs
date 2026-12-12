@@ -87,7 +87,6 @@ public partial class SettingsDialog : Window
         AutoRefresh.IsChecked = display.AutoRefresh;
         TabsWhere.SelectedIndex = (int)display.Tabs;
         ConfirmTabsOver.Value = display.ConfirmTabsOver;
-        MenuButtons.SelectedIndex = (int)display.MenuButtons;
 
         var operations = settings.Operations ?? new();
         ConfirmCopyMove.IsChecked = operations.ConfirmCopyMove;
@@ -146,7 +145,7 @@ public partial class SettingsDialog : Window
 
     private async void CustomizeMenu_Click(object? sender, RoutedEventArgs e)
     {
-        if (await new CustomizeDialog(true, MenuItems.Parse([.. _menu], _commands), _commands).ShowDialog<string[]?>(this) is { } keys) _menu = [.. keys];
+        if (await new CustomizeDialog(true, MenuItems.Parse([.. _menu], _commands), _commands, (_settings.Display ?? new()).MenuButtons).ShowDialog<string[]?>(this) is { } keys) _menu = [.. keys];
     }
 
     private CustomCommand? Chosen =>
@@ -404,7 +403,7 @@ public partial class SettingsDialog : Window
                 menu.SequenceEqual(MenuItems.DefaultKeys) ? null : menu, (TabPlacement)Math.Max(0, TabsWhere.SelectedIndex),
                 (int)(ConfirmTabsOver.Value ?? 10), (_settings.Display ?? new()).Density,
                 (_settings.Display ?? new()).HiddenColumns, (_settings.Display ?? new()).HiddenResultColumns,
-                (ButtonLook)Math.Max(0, MenuButtons.SelectedIndex)),
+                (_settings.Display ?? new()).MenuButtons),
             Operations = new OperationSettings(ConfirmDelete.IsChecked == true, UseRecycleBin.IsChecked == true, ConfirmCopyMove.IsChecked == true,
                 (ConflictMode)Math.Max(0, Conflicts.SelectedIndex)),
             Archives = new ArchiveSettings(OpenAsFolders.IsChecked == true, (Core.ArchiveFormat)Math.Max(0, ArchiveFormat.SelectedIndex), level,

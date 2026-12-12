@@ -719,6 +719,70 @@ public sealed class WindowTests : IDisposable
         }
     }
 
+    // Each line of buttons has its own look, kept in its saved entry; the Customize window edits it.
+    [AvaloniaFact]
+    public async Task EachGroupHasItsOwnLookAndCanBeEdited()
+    {
+        Assert.Equal("Group[Icons]:Command:bash|Cut", MenuItems.Group(["Command:bash", "Cut"], ButtonLook.Icons));
+        Assert.Equal(["Command:bash", "Cut"], MenuItems.Members("Group[Icons]:Command:bash|Cut"));
+        Assert.Equal(ButtonLook.Icons, MenuItems.LookOf("Group[Icons]:Command:bash|Cut"));
+        Assert.Null(MenuItems.LookOf("Group:Copy|Cut"));
+        Assert.Equal(["Group[Labels]:Copy|Cut"], MenuItems.Parse(["Group[Labels]:Copy|Cut"], null));
+        // A damaged header isn't a group; an unknown look is no look; numbers aren't looks.
+        Assert.False(MenuItems.IsGroup("Group[Icons"));
+        Assert.Empty(MenuItems.Parse(["Group[Icons"], null));
+        Assert.Null(MenuItems.LookOf("Group[Fancy]:Copy|Cut"));
+        Assert.Null(MenuItems.LookOf("Group[1]:Copy|Cut"));
+        // Merging takes the first group's look, even when that's none of its own.
+        Assert.Null(MenuItems.LookOf(MenuItems.Group(["Copy"], null)));
+
+        // Side by side in the menu: one group icons only, one with no look of its own (icons and labels).
+        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group[Icons]:Copy|Cut", "Group:Paste|CopyPath"])));
+        var left = Panel(window, "LeftPanel");
+        left.Select("photos");
+        var menu = window.ShowContextMenu(left, left.List);
+        var rows = menu.Items.OfType<MenuItem>().Where(i => i.Classes.Contains("buttons")).ToList();
+        Button First(MenuItem row) => row.GetLogicalDescendants().OfType<Button>().First();
+        Assert.Null(Label(First(rows[0])));
+        Assert.True(First(rows[0]).GetLogicalDescendants().OfType<Avalonia.Controls.Shapes.Path>().Any());
+        Assert.Equal("Paste", Label(First(rows[1])));
+        Assert.True(First(rows[1]).GetLogicalDescendants().OfType<Avalonia.Controls.Shapes.Path>().Any());
+        menu.Close();
+
+        // Edited in the Customize window: reordered, one taken out, icons only.
+        var customizing = window.Customize(menu: true);
+        var dialog = (CustomizeDialog)await DialogOf(window);
+        var shown = dialog.FindControl<ListBox>("Shown")!;
+        var available = dialog.FindControl<ListBox>("Hidden")!;
+        List<string> Tags(ListBox list) => list.Items.OfType<ListBoxItem>().Select(i => (string)i.Tag!).ToList();
+        var group = (ListBoxItem)shown.Items[1]!;
+        shown.SelectedItem = group;
+        Assert.True(dialog.FindControl<Button>("EditGroupButton")!.IsEnabled);
+        dialog.EditGroup(group, ["CopyPath"], ButtonLook.Icons);
+        // One button left is a plain item; the other goes back to Available.
+        Assert.Equal(["Group[Icons]:Copy|Cut", "CopyPath"], Tags(shown));
+        Assert.Contains("Paste", Tags(available));
+        // Merging a plain item into a group keeps the group's look.
+        shown.SelectedItems!.Clear();
+        shown.SelectedItems.Add(shown.Items[0]);
+        shown.SelectedItems.Add(shown.Items[1]);
+        dialog.FindControl<Button>("GroupButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(["Group[Icons]:Copy|Cut|CopyPath"], Tags(shown));
+        Assert.EndsWith("icons only", CustomizeDialog.TextOf((ListBoxItem)shown.Items[0]!));
+        dialog.EditGroup((ListBoxItem)shown.Items[0]!, ["CopyPath", "Copy"], ButtonLook.Both);
+        Assert.Equal(["Group[Both]:CopyPath|Copy"], Tags(shown));
+        dialog.Close();
+        await customizing;
+
+        // A group without a look merged with one that has one: the first group's (none) is kept.
+        var merging = new CustomizeDialog(true, ["Group:Copy|Cut", "Group[Icons]:Paste|CopyPath"], []);
+        var list = merging.FindControl<ListBox>("Shown")!;
+        list.SelectedItems!.Add(list.Items[0]);
+        list.SelectedItems.Add(list.Items[1]);
+        merging.FindControl<Button>("GroupButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(["Group:Copy|Cut|Paste|CopyPath"], Tags(list));
+    }
+
     // The folder box shows its path trimmed in the middle until it's typed in; the star lists favorites, then the drives.
     [AvaloniaFact]
     public async Task ThePathTrimsInTheMiddleAndTheStarListsDrives()

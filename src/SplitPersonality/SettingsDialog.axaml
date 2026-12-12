@@ -106,14 +106,6 @@
             <Button Classes="action" Content="Customize the right-click menu…" Click="CustomizeMenu_Click" />
           </StackPanel>
           <TextBlock Classes="hint" Margin="0,-6,0,0" Text="Also from right-clicking a panel's toolbar, or Customize this menu… at the bottom of the right-click menu." />
-          <StackPanel Orientation="Horizontal" Spacing="10">
-            <TextBlock Text="The menu's lines of buttons show" VerticalAlignment="Center" />
-            <ComboBox x:Name="MenuButtons" Width="200" AutomationProperties.Name="The menu's lines of buttons show">
-              <ComboBoxItem Content="Labels" />
-              <ComboBoxItem Content="Icons" />
-              <ComboBoxItem Content="Icons and labels" />
-            </ComboBox>
-          </StackPanel>
         </StackPanel>
       </TabItem>
 

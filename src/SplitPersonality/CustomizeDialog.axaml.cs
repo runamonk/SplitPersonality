@@ -12,6 +12,8 @@ public partial class CustomizeDialog : Window
 
     private readonly bool _menu;
     private readonly IReadOnlyList<CustomCommand> _commands = [];
+    // What a group without a look of its own shows.
+    private readonly ButtonLook _standardLook = ButtonLook.Both;
 
     public CustomizeDialog()
     {
@@ -26,10 +28,11 @@ public partial class CustomizeDialog : Window
         Hidden.DoubleTapped += (_, _) => Add();
     }
 
-    internal CustomizeDialog(bool menu, IReadOnlyList<string> keys, IReadOnlyList<CustomCommand> commands) : this()
+    internal CustomizeDialog(bool menu, IReadOnlyList<string> keys, IReadOnlyList<CustomCommand> commands, ButtonLook standardLook = ButtonLook.Both) : this()
     {
         _menu = menu;
         _commands = commands;
+        _standardLook = standardLook;
         Title = Heading.Text = menu ? "Right-click menu" : "Panel toolbar";
         About.Text = menu
             ? "Items only show when they make sense for what's picked. Ctrl-click a few and Group as buttons to put them on one line. Double-click a name to move it across."
@@ -39,7 +42,7 @@ public partial class CustomizeDialog : Window
             ? "Your own commands are made in Settings > Commands, and wait in Available until added."
             : "The folder box stretches to fill the space, so it can move but not go. Your own commands are made in Settings > Commands.";
         Shown.SelectionMode = menu ? SelectionMode.Multiple : SelectionMode.Single;
-        GroupButton.IsVisible = UngroupButton.IsVisible = menu;
+        GroupButton.IsVisible = UngroupButton.IsVisible = EditGroupButton.IsVisible = menu;
         Fill(keys);
     }
 
@@ -64,10 +67,15 @@ public partial class CustomizeDialog : Window
     // The words of a row, without its icon.
     internal static string TextOf(ListBoxItem item) => item.Content is StackPanel { Children: [.., TextBlock text] } ? text.Text ?? "" : "";
 
-    // A line of buttons reads as its buttons: [ Copy | Move | Rename ].
+    // A line of buttons reads as its buttons, and its look when it isn't both: [ Copy | Move | Rename ]  icons only.
     private string Label(string key) =>
         !_menu ? ToolbarItems.Label(key)
-        : MenuItems.IsGroup(key) ? "[ " + string.Join(" | ", MenuItems.Members(key).Select(ButtonText)) + " ]"
+        : MenuItems.IsGroup(key) ? "[ " + string.Join(" | ", MenuItems.Members(key).Select(ButtonText)) + " ]" + MenuItems.LookOf(key) switch
+        {
+            ButtonLook.Icons => "  icons only",
+            ButtonLook.Labels => "  labels only",
+            _ => ""
+        }
         : MenuItems.Label(key);
 
     private string ButtonText(string key) => CustomCommands.Find(key, _commands) is { } command
@@ -106,7 +114,7 @@ public partial class CustomizeDialog : Window
     private List<ListBoxItem> Picked() =>
         Shown.SelectedItems?.OfType<ListBoxItem>().OrderBy(i => Shown.Items.IndexOf(i)).ToList() ?? [];
 
-    // The keys a group would hold, or null when the picked rows can't make one.
+    // The keys a group would hold, or null when the picked rows can't make one. Merging keeps the first group's look.
     private static List<string>? GroupOf(List<ListBoxItem> picked)
     {
         if (picked.Count < 2 || picked.Any(i => TagOf(i) == Separator)) return null;
@@ -122,7 +130,7 @@ public partial class CustomizeDialog : Window
         UpButton.IsEnabled = picked.Count == 1 && Shown.SelectedIndex > 0;
         DownButton.IsEnabled = picked.Count == 1 && Shown.SelectedIndex < Shown.ItemCount - 1;
         GroupButton.IsEnabled = GroupOf(picked) != null;
-        UngroupButton.IsEnabled = picked.Count == 1 && MenuItems.IsGroup(TagOf(picked[0]));
+        UngroupButton.IsEnabled = EditGroupButton.IsEnabled = picked.Count == 1 && MenuItems.IsGroup(TagOf(picked[0]));
     }
 
     private void Add()
@@ -169,7 +177,8 @@ public partial class CustomizeDialog : Window
         if (GroupOf(picked) is not { } keys) return;
         var index = Shown.Items.IndexOf(picked[0]);
         foreach (var item in picked) Shown.Items.Remove(item);
-        var group = Entry(MenuItems.Group(keys));
+        var look = picked.Select(TagOf).FirstOrDefault(MenuItems.IsGroup) is { } first ? MenuItems.LookOf(first) : null;
+        var group = Entry(MenuItems.Group(keys, look));
         Shown.Items.Insert(index, group);
         Shown.SelectedItem = group;
         UpdateButtons();
@@ -185,6 +194,83 @@ public partial class CustomizeDialog : Window
         UpdateButtons();
     }
 
+    // A group's buttons in a new order, some taken out (back to Available), and its look. One left becomes a plain item.
+    internal void EditGroup(ListBoxItem group, IReadOnlyList<string> members, ButtonLook? look)
+    {
+        var index = Shown.Items.IndexOf(group);
+        if (index < 0) return;
+        foreach (var gone in MenuItems.Members(TagOf(group)).Except(members)) Hidden.Items.Add(Entry(gone));
+        Shown.Items.Remove(group);
+        if (members.Count > 0)
+        {
+            var edited = Entry(members.Count > 1 ? MenuItems.Group(members, look) : members[0]);
+            Shown.Items.Insert(index, edited);
+            Shown.SelectedItem = edited;
+        }
+        SortAvailable();
+        UpdateButtons();
+    }
+
+    // A small window over this one: the buttons left to right, with Move and Remove, and what they show.
+    private async Task OpenGroupEditor()
+    {
+        if (Picked() is not [var group] || !MenuItems.IsGroup(TagOf(group))) return;
+        var buttons = new ListBox { Height = 200, SelectionMode = SelectionMode.Single };
+        foreach (var key in MenuItems.Members(TagOf(group))) buttons.Items.Add(Entry(key));
+        buttons.SelectedIndex = 0;
+        var looks = new ComboBox { Width = 220, ItemsSource = new[] { "Icons and labels", "Icons only", "Labels only" } };
+        looks.SelectedIndex = (MenuItems.LookOf(TagOf(group)) ?? _standardLook) switch { ButtonLook.Icons => 1, ButtonLook.Labels => 2, _ => 0 };
+        Button Make(string text, Action act)
+        {
+            var button = new Button { Content = text, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center };
+            button.Click += (_, _) => act();
+            return button;
+        }
+        void Shift(int by)
+        {
+            if (buttons.SelectedItem is not ListBoxItem item || buttons.SelectedIndex + by is var to && (to < 0 || to >= buttons.ItemCount)) return;
+            buttons.Items.Remove(item);
+            buttons.Items.Insert(to, item);
+            buttons.SelectedItem = item;
+        }
+        var editor = new Window
+        {
+            Title = "Edit group", Width = 460, SizeToContent = SizeToContent.Height, CanResize = false, ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Background
+        };
+        var save = new Button { Content = "Save", Classes = { "action", "primary" } };
+        var cancel = new Button { Content = "Cancel", Classes = { "action", "quiet" }, IsCancel = true };
+        save.Click += (_, _) => editor.Close(true);
+        cancel.Click += (_, _) => editor.Close(false);
+        var side = new StackPanel { Spacing = 6, Width = 120 };
+        side.Children.Add(Make("Move up", () => Shift(-1)));
+        side.Children.Add(Make("Move down", () => Shift(1)));
+        side.Children.Add(Make("Remove", () => { if (buttons.SelectedItem is ListBoxItem item) buttons.Items.Remove(item); }));
+        var lists = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
+        lists.Children.Add(buttons);
+        Grid.SetColumn(side, 1);
+        lists.Children.Add(side);
+        editor.Content = new StackPanel
+        {
+            Margin = new Avalonia.Thickness(20), Spacing = 12, Children =
+            {
+                new TextBlock { Text = "BUTTONS, LEFT TO RIGHT", FontSize = 12, FontWeight = Avalonia.Media.FontWeight.SemiBold },
+                lists,
+                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10, Children =
+                    { new TextBlock { Text = "Show", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }, looks } },
+                new TextBlock { Text = "Removed buttons go back to Available. To add one, pick the group and the item, then Group as buttons.",
+                    TextWrapping = Avalonia.Media.TextWrapping.Wrap, Opacity = 0.65 },
+                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Children = { cancel, save } }
+            }
+        };
+        if (!await editor.ShowDialog<bool>(this)) return;
+        // Saved even when it's both, so it holds whatever the menu's standard look is.
+        var look = looks.SelectedIndex switch { 1 => ButtonLook.Icons, 2 => ButtonLook.Labels, _ => ButtonLook.Both };
+        EditGroup(group, buttons.Items.OfType<ListBoxItem>().Select(TagOf).ToList(), look);
+    }
+
+    private async void EditGroup_Click(object? sender, RoutedEventArgs e) => await OpenGroupEditor();
     private void Add_Click(object? sender, RoutedEventArgs e) => Add();
     private void Remove_Click(object? sender, RoutedEventArgs e) => Remove();
     private void Up_Click(object? sender, RoutedEventArgs e) => Shift(-1);

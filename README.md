@@ -110,7 +110,8 @@ had last time (or the fixed folders set in Settings), then your home folder.
   Any items, your commands included, can share a line of buttons: Ctrl-click up to five there
   and press Group as buttons. Buttons that don't fit what's picked are greyed, so the line keeps its shape.
   Menu items show their icons (the toolbar's, in the theme's Icons color), and so does the Customize window.
-  The lines of buttons show icons and labels, or just one of them (Settings > Panels).
+  Each line of buttons shows icons and labels, or just one of them: pick it and Edit group… in Customize, which also
+  reorders its buttons or takes some out.
 - Calculate sizes works out folder sizes and shows them in the Size column until the panel moves on.
   Ctrl+Shift+S, or right-clicking a folder, does the picked folders (just the one under the cursor if that's all);
   right-clicking blank space or the toolbar button does every folder. With only files picked it does them all.
