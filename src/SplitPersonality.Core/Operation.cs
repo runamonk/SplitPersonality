@@ -62,14 +62,23 @@ public sealed class Operation(ConflictMode mode = ConflictMode.Ask, Func<Conflic
         return answer.Choice;
     }
 
+    // Pause holds any job at the next thing it reports (a file starting, a piece of one, a file done); Cancel still gets through.
+    private readonly ManualResetEventSlim _running = new(true);
+    public bool IsPaused => !_running.IsSet;
+    public void Pause() => _running.Reset();
+    public void Resume() => _running.Set();
+    public void WaitWhilePaused() => _running.Wait(Token);
+
     public void Starting(string name)
     {
+        WaitWhilePaused();
         _current = name;
         Report(force: true);
     }
 
     public void Bytes(long count, bool copied = false)
     {
+        WaitWhilePaused();
         _bytesDone += count;
         if (copied) _copied += count;
         Report();
@@ -77,6 +86,7 @@ public sealed class Operation(ConflictMode mode = ConflictMode.Ask, Func<Conflic
 
     public void FileDone()
     {
+        WaitWhilePaused();
         _filesDone++;
         Report(force: true);
     }
@@ -98,6 +108,7 @@ public sealed class Operation(ConflictMode mode = ConflictMode.Ask, Func<Conflic
         int read;
         while ((read = from.Read(buffer, 0, buffer.Length)) > 0)
         {
+            WaitWhilePaused();
             Token.ThrowIfCancellationRequested();
             to.Write(buffer, 0, read);
             Bytes(read, copied: true);

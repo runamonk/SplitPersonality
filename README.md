@@ -69,7 +69,8 @@ had last time (or the fixed folders set in Settings), then your home folder.
 - Press `*` in a panel and type to filter it; the filter and its match count show in the panel's status bar.
   Arrow keys still move through what's left, Backspace takes back a letter and Esc clears it.
   Wildcards work once the filter has started (`*` then `*.jpg` shows only jpgs), spaces separate terms, and `!` hides matches.
-- Copy (F5) and move (F6) to the other panel, with a progress strip and Cancel.
+- Copy (F5) and move (F6) to the other panel, with a progress strip, Pause and Cancel. Every file job (delete, extract,
+  archive, paste) runs in that strip and can be paused: it holds at the next file or piece of one until Resume.
   Moves on the same drive are instant renames. They go straight there unless "Ask where to" is ticked in Settings.
 - Copy as (Shift+F5) and move as (Shift+F6) ask for the full target path, so one item can get a new name on the way.
 - When a name already exists: Replace, Skip, Keep both (`name (2).txt`) or Stop,
@@ -99,6 +100,8 @@ had last time (or the fixed folders set in Settings), then your home folder.
   which asks for them the way Explorer does. Not when links are involved, or when the selection couldn't all be
   looked through first, since that engine may not keep links as links.
 - Clipboard cut, copy and paste work with Explorer. Ctrl+Shift+C copies paths as text.
+  Files copied over Remote Desktop (or out of Outlook) arrive as contents rather than paths: pasting them into a
+  folder reads them straight off the clipboard, with SP's own progress, conflict questions, Pause and Cancel.
 - Panels refresh by themselves when files change on disk.
 - Open (Enter) with the Windows default program, F4 opens in Notepad (or your own command on F4), Alt+Enter shows Windows properties.
 - The right-click menu starts short: copy path, clipboard, a line of Copy / Move / Rename buttons, and Properties.

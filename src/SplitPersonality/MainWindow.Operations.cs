@@ -43,11 +43,14 @@ public partial class MainWindow
         bar.Bind(ProgressBar.ForegroundProperty, new DynamicResourceExtension("AppAccentBrush"));
         var stop = new Button { Content = "Cancel", Classes = { "quiet" }, FontSize = 12, Padding = new Thickness(10, 3) };
         stop.Click += (_, _) => cancel.Cancel();
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,200,Auto"), ColumnSpacing = 12 };
+        var pause = new Button { Content = "Pause", Classes = { "quiet" }, FontSize = 12, Padding = new Thickness(10, 3) };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,200,Auto,Auto"), ColumnSpacing = 12 };
         row.Children.Add(label);
         Grid.SetColumn(bar, 1);
         row.Children.Add(bar);
-        Grid.SetColumn(stop, 2);
+        Grid.SetColumn(pause, 2);
+        row.Children.Add(pause);
+        Grid.SetColumn(stop, 3);
         row.Children.Add(stop);
         var strip = new Border { Padding = new Thickness(14, 4), BorderThickness = new Thickness(0, 1, 0, 0), Child = row };
         strip.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("AppLineBrush"));
@@ -65,6 +68,22 @@ public partial class MainWindow
             if (fraction >= 0) bar.Value = fraction * 100;
         });
         var op = new Operation(Operations.Conflicts, AskConflict, progress, cancel.Token);
+        // Holds the job at its next piece; the strip says so, since no progress comes while it waits.
+        pause.Click += (_, _) =>
+        {
+            if (op.IsPaused)
+            {
+                op.Resume();
+                pause.Content = "Pause";
+                label.Text = title + "…";
+            }
+            else
+            {
+                op.Pause();
+                pause.Content = "Resume";
+                label.Text = title + "  ·  paused";
+            }
+        };
         try
         {
             await Task.Run(() => work(op), CancellationToken.None);
@@ -847,6 +866,14 @@ public partial class MainWindow
         if (panel.Location.Kind is LocationKind.Computer or LocationKind.Search) { ShowNotice("Paste into a folder or an archive."); return; }
         var files = await Clipboard.TryGetFilesAsync() ?? [];
         var paths = files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
+        // Files copied over Remote Desktop (or from Outlook) come as names and contents, not paths: SP reads them itself.
+        if (paths.Count == 0 && ShellPaste.HasVirtualFiles())
+        {
+            if (panel.Location.Kind != LocationKind.Folder) { ShowNotice("Those files come as contents, not paths. Paste them into a folder first."); return; }
+            var folder = panel.Location.Path;
+            await RunJob("Pasting from the clipboard", op => ShellPaste.PasteInto(folder, op).GetAwaiter().GetResult());
+            return;
+        }
         if (paths.Count == 0) { StatusText.Text = "Nothing to paste"; return; }
         var effect = await Clipboard.TryGetValueAsync(DropEffect);
         var move = effect is { Length: > 0 } && (effect[0] & 2) != 0 && (effect[0] & 1) == 0;

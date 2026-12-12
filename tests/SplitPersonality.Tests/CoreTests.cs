@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices.ComTypes;
 using SplitPersonality.Core;
 
 namespace SplitPersonality.Tests;
@@ -162,6 +163,146 @@ public sealed class CoreTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(moved, "jump")));
         Assert.Equal("not mine", File.ReadAllText(Path.Combine(target, "big.txt")));
     }
+
+    // What Remote Desktop puts on the clipboard: a list of names, and each file's contents asked for by its place in it.
+    private sealed class ClipboardFiles(params (string Name, bool Folder, byte[]? Contents, bool AsStream)[] files)
+        : System.Runtime.InteropServices.ComTypes.IDataObject
+    {
+        public DateTime Written = new(2021, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+        // A size the list claims for the first file, as when the connection drops before it all comes.
+        public int? ClaimFirst;
+
+        public void GetData(ref FORMATETC format, out STGMEDIUM medium)
+        {
+            medium = new STGMEDIUM { tymed = TYMED.TYMED_HGLOBAL };
+            if (format.cfFormat == unchecked((short)RegisterClipboardFormat("FileGroupDescriptorW")))
+            {
+                var list = new byte[4 + files.Length * 592];
+                BitConverter.TryWriteBytes(list.AsSpan(0), files.Length);
+                for (var i = 0; i < files.Length; i++)
+                {
+                    var at = 4 + i * 592;
+                    BitConverter.TryWriteBytes(list.AsSpan(at), 0x4 | 0x20 | 0x40); // attributes, written time, size
+                    BitConverter.TryWriteBytes(list.AsSpan(at + 36), files[i].Folder ? 0x10 : 0x80);
+                    BitConverter.TryWriteBytes(list.AsSpan(at + 56), Written.ToFileTimeUtc());
+                    BitConverter.TryWriteBytes(list.AsSpan(at + 68), i == 0 && ClaimFirst is { } claim ? claim : files[i].Contents?.Length ?? 0);
+                    System.Text.Encoding.Unicode.GetBytes(files[i].Name).CopyTo(list, at + 72);
+                }
+                medium.unionmember = Block(list);
+                return;
+            }
+            var file = files[format.lindex];
+            if (!file.AsStream)
+            {
+                medium.unionmember = Block(file.Contents!);
+                return;
+            }
+            Assert.Equal(0, CreateStreamOnHGlobal(Block(file.Contents!), true, out var stream));
+            medium.tymed = TYMED.TYMED_ISTREAM;
+            medium.unionmember = stream;
+        }
+
+        private static IntPtr Block(byte[] bytes)
+        {
+            var block = GlobalAlloc(0x2, (UIntPtr)Math.Max(1, bytes.Length));
+            var at = GlobalLock(block);
+            System.Runtime.InteropServices.Marshal.Copy(bytes, 0, at, bytes.Length);
+            GlobalUnlock(block);
+            return block;
+        }
+
+        public void GetDataHere(ref FORMATETC format, ref STGMEDIUM medium) => throw new NotImplementedException();
+        public int QueryGetData(ref FORMATETC format) => 0;
+        public int GetCanonicalFormatEtc(ref FORMATETC format, out FORMATETC result) { result = format; return 1; }
+        public void SetData(ref FORMATETC format, ref STGMEDIUM medium, bool release) => throw new NotImplementedException();
+        public IEnumFORMATETC EnumFormatEtc(DATADIR direction) => throw new NotImplementedException();
+        public int DAdvise(ref FORMATETC format, ADVF advf, IAdviseSink sink, out int connection) { connection = 0; return unchecked((int)0x80004001); }
+        public void DUnadvise(int connection) { }
+        public int EnumDAdvise(out IEnumSTATDATA? advises) { advises = null; return unchecked((int)0x80004001); }
+    }
+
+    [Fact]
+    public void FilesFromTheClipboardArePastedWithProgressAndConflicts()
+    {
+        var to = Folder("to");
+        File.WriteAllText(Path.Combine(to, "a.txt"), "old");
+        var data = new ClipboardFiles(
+            ("a.txt", false, "from memory"u8.ToArray(), false),
+            ("sub", true, null, false),
+            ("sub\\b.txt", false, "from a stream"u8.ToArray(), true));
+        var reports = new List<OperationProgress>();
+        var op = new Operation(ConflictMode.Overwrite, progress: new SyncProgress<OperationProgress>(reports.Add));
+
+        ShellPaste.Copy(data, to, op);
+
+        Assert.Equal("from memory", File.ReadAllText(Path.Combine(to, "a.txt")));
+        Assert.Equal("from a stream", File.ReadAllText(Path.Combine(to, "sub", "b.txt")));
+        Assert.Equal(data.Written, File.GetLastWriteTimeUtc(Path.Combine(to, "sub", "b.txt")));
+        Assert.Equal(2, op.FilesDone);
+        Assert.Equal(24, reports[^1].BytesDone);
+        Assert.Empty(Directory.GetFiles(to, "*.partial", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void AFileThatComesAcrossShortDoesNotReplaceOne()
+    {
+        var to = Folder("to");
+        File.WriteAllText(Path.Combine(to, "a.txt"), "keep me");
+        var data = new ClipboardFiles(("a.txt", false, "cut"u8.ToArray(), true)) { ClaimFirst = 100 };
+        var failed = Assert.Throws<IOException>(() => ShellPaste.Copy(data, to, new Operation(ConflictMode.Overwrite)));
+        Assert.Contains("incomplete", failed.Message);
+        Assert.Equal("keep me", File.ReadAllText(Path.Combine(to, "a.txt")));
+        Assert.Empty(Directory.GetFiles(to, "*.partial"));
+    }
+
+    [Fact]
+    public void AClipboardNameThatClimbsOutStopsThePaste()
+    {
+        var to = Folder("to");
+        var data = new ClipboardFiles(("fine.txt", false, "x"u8.ToArray(), false), ("..\\evil.txt", false, "x"u8.ToArray(), false));
+        Assert.Throws<IOException>(() => ShellPaste.Copy(data, to, new Operation()));
+        Assert.Empty(Directory.GetFiles(to));
+        Assert.False(File.Exists(Path.Combine(_root, "evil.txt")));
+    }
+
+    [Fact]
+    public async Task APausedCopyWaitsAndCancelStillGetsThrough()
+    {
+        var file = Write("from/big.bin", new string('x', 3 << 20));
+        var to = Folder("to");
+        var op = new Operation();
+        op.Pause();
+        var copying = Task.Run(() => FileOperations.Copy([file], to, op));
+        await Task.Delay(300);
+        Assert.False(copying.IsCompleted);
+        Assert.False(File.Exists(Path.Combine(to, "big.bin")));
+        op.Resume();
+        await copying.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(File.Exists(Path.Combine(to, "big.bin")));
+
+        using var cancel = new CancellationTokenSource();
+        var stopped = new Operation(ConflictMode.Overwrite, token: cancel.Token);
+        stopped.Pause();
+        var waiting = Task.Run(() => FileOperations.Copy([file], to, stopped));
+        await Task.Delay(200);
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern uint RegisterClipboardFormat(string format);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern IntPtr GlobalAlloc(uint flags, UIntPtr size);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern IntPtr GlobalLock(IntPtr memory);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool GlobalUnlock(IntPtr memory);
+
+    [System.Runtime.InteropServices.DllImport("ole32.dll")]
+    private static extern int CreateStreamOnHGlobal(IntPtr memory, bool release, out IntPtr stream);
 
     [Fact]
     public void CopyBringsFoldersAndTimesAndReportsProgress()
