@@ -18,7 +18,8 @@ public sealed record ArchiveOptions(ArchiveFormat Format = ArchiveFormat.Zip, st
     ZipEncryption Encryption = ZipEncryption.Aes256, int Level = 6);
 
 // Key is the entry's name with / between folders and no trailing /; Raw is the name exactly as stored, to find it again.
-public sealed record ArchiveItem(string Key, string Raw, bool IsFolder, long Size, DateTime? Modified, bool IsEncrypted);
+// An archive can store one name more than once: Occurrence tells those apart, 0 for the first.
+public sealed record ArchiveItem(string Key, string Raw, bool IsFolder, long Size, DateTime? Modified, bool IsEncrypted, int Occurrence = 0);
 
 // WrongPassword is false when no password was given yet.
 public sealed class ArchivePasswordException(bool wrongPassword, string message) : IOException(message)
@@ -95,6 +96,7 @@ public static partial class Archives
     public static ArchiveIndex Read(string path, string? password = null, CancellationToken token = default)
     {
         var items = new List<ArchiveItem>();
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         try
         {
             if (ArchiveFormats.IsZip(path))
@@ -103,8 +105,9 @@ public static partial class Archives
                 foreach (ZipEntry entry in zip)
                 {
                     token.ThrowIfCancellationRequested();
+                    var occurrence = Occurrence(seen, entry.Name);
                     if (Clean(entry.Name) is { Length: > 0 } key)
-                        items.Add(new ArchiveItem(key, entry.Name, entry.IsDirectory, entry.Size, entry.DateTime, entry.IsCrypted));
+                        items.Add(new ArchiveItem(key, entry.Name, entry.IsDirectory, entry.Size, entry.DateTime, entry.IsCrypted, occurrence));
                 }
             }
             else if (!IsEmptyTar(path))
@@ -112,7 +115,8 @@ public static partial class Archives
                 Each(path, password, (key, entry, _) =>
                 {
                     token.ThrowIfCancellationRequested();
-                    items.Add(new ArchiveItem(key, entry.Key ?? "", entry.IsDirectory, entry.Size, entry.LastModifiedTime, entry.IsEncrypted));
+                    var raw = entry.Key ?? "";
+                    items.Add(new ArchiveItem(key, raw, entry.IsDirectory, entry.Size, entry.LastModifiedTime, entry.IsEncrypted, Occurrence(seen, raw)));
                     return false;
                 });
             }
@@ -140,12 +144,17 @@ public static partial class Archives
     public static void CheckPassword(string path, string? password, IEnumerable<ArchiveItem> items)
     {
         if (items.Where(i => i.IsEncrypted && !i.IsFolder).MinBy(i => i.Size) is not { } first) return;
+        // Found by name and occurrence, as Extract does: a name stored twice can be plain the first time and encrypted the next.
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         try
         {
             if (ArchiveFormats.IsZip(path))
             {
                 using var zip = new ZipFile(path) { Password = password };
-                var entry = zip.GetEntry(first.Raw);
+                ZipEntry? entry = null;
+                foreach (ZipEntry candidate in zip)
+                    if (Occurrence(seen, candidate.Name) == first.Occurrence && candidate.Name == first.Raw) { entry = candidate; break; }
+                if (entry == null) throw new IOException($"{first.Key} is no longer in the archive.");
                 using var stream = zip.GetInputStream(entry);
                 // ZipCrypto checks only one byte of the password, so 1 in 256 wrong ones get past it.
                 // The file's checksum catches those. AES checks its own and leaves the checksum out.
@@ -166,7 +175,8 @@ public static partial class Archives
             {
                 Each(path, password, (_, entry, open) =>
                 {
-                    if (entry.Key != first.Raw) return false;
+                    var raw = entry.Key ?? "";
+                    if (Occurrence(seen, raw) != first.Occurrence || raw != first.Raw) return false;
                     using var stream = open();
                     stream.ReadByte();
                     return true;
@@ -188,26 +198,32 @@ public static partial class Archives
         op.FilesTotal = files.Count;
         op.BytesTotal = files.Sum(i => i.Size);
         foreach (var folder in items.Where(i => i.IsFolder)) Directory.CreateDirectory(Target(destination, innerBase, folder.Key));
-        var wanted = files.ToDictionary(i => i.Raw, StringComparer.Ordinal);
+        // Entries are matched by name and which time that name came up, so a name stored twice brings out both.
+        // The later one then meets the earlier on disk and goes through the conflict rules like any other file.
+        var wanted = files.ToDictionary(i => (i.Raw, i.Occurrence));
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         try
         {
             if (ArchiveFormats.IsZip(path))
             {
                 using var zip = new ZipFile(path) { Password = password };
-                foreach (var item in files)
+                foreach (ZipEntry entry in zip)
                 {
+                    if (wanted.Count == 0) break;
                     op.Token.ThrowIfCancellationRequested();
-                    var entry = zip.GetEntry(item.Raw) ?? throw new IOException($"{item.Key} is no longer in the archive.");
+                    if (!wanted.Remove((entry.Name, Occurrence(seen, entry.Name)), out var item)) continue;
                     WriteFile(item, Target(destination, innerBase, item.Key), () => zip.GetInputStream(entry), op);
                 }
+                if (wanted.Count > 0) throw new IOException($"{wanted.Values.First().Key} is no longer in the archive.");
             }
             else
             {
                 Each(path, password, (key, entry, open) =>
                 {
                     op.Token.ThrowIfCancellationRequested();
-                    if (entry.IsDirectory || entry.Key is not { } raw || !wanted.Remove(raw)) return wanted.Count == 0;
-                    WriteFile(files.First(f => f.Raw == raw), Target(destination, innerBase, key), open, op);
+                    var occurrence = Occurrence(seen, entry.Key ?? "");
+                    if (entry.IsDirectory || entry.Key is not { } raw || !wanted.Remove((raw, occurrence), out var item)) return wanted.Count == 0;
+                    WriteFile(item, Target(destination, innerBase, key), open, op);
                     return wanted.Count == 0;
                 }, solidSafe: true);
             }
@@ -237,10 +253,12 @@ public static partial class Archives
     private sealed record Source(string Name, FileInfo? File, DateTime Modified);
 
     // Names are relative to each source's own folder, so selected items sit at the top of the archive.
+    // A link to a folder stops it all before anything is written: following it would pack (and on a move,
+    // delete) another folder's files, and leaving it out would lose it when the originals are deleted.
     private static List<Source> Gather(IReadOnlyList<string> sources, Operation op)
     {
+        const string refused = "put in an archive";
         var all = new List<Source>();
-        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = true };
         foreach (var source in sources)
         {
             op.Token.ThrowIfCancellationRequested();
@@ -251,9 +269,11 @@ public static partial class Archives
                 continue;
             }
             var root = new DirectoryInfo(source);
+            if (FileOperations.IsLink(root)) throw FileOperations.LinkRefused(root, refused);
             all.Add(new Source(root.Name + "/", null, root.LastWriteTime));
-            foreach (var info in root.EnumerateFileSystemInfos("*", options))
+            foreach (var info in FileOperations.Walk(root, op.Token))
             {
+                if (FileOperations.IsLink(info)) throw FileOperations.LinkRefused(info, refused);
                 var name = root.Name + "/" + Path.GetRelativePath(root.FullName, info.FullName).Replace('\\', '/');
                 all.Add(info is FileInfo file ? new Source(name, file, file.LastWriteTime) : new Source(name + "/", null, info.LastWriteTime));
             }
@@ -364,6 +384,14 @@ public static partial class Archives
     private static string KeyOf(SharpCompress.Common.IEntry entry, string path) =>
         Clean(entry.Key ?? "") is { Length: > 0 } key ? key : Path.GetFileNameWithoutExtension(path);
 
+    // How many times this name has come up before, counting this one in for next time.
+    private static int Occurrence(Dictionary<string, int> seen, string raw)
+    {
+        seen.TryGetValue(raw, out var count);
+        seen[raw] = count + 1;
+        return count;
+    }
+
     private static string Clean(string name)
     {
         var parts = name.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries).Where(p => p is not ("." or ".."));
@@ -394,20 +422,26 @@ public static partial class Archives
                 return;
             }
             target = decided;
-            if (File.Exists(target)) File.SetAttributes(target, FileAttributes.Normal);
         }
         op.Starting(Path.GetFileName(target));
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        // Written beside the target and swapped in only once whole, so a failure, a wrong password or Cancel
+        // leaves the file that was there as it was.
+        var temp = TempBeside(target);
         try
         {
             using (var input = open())
-            using (var output = File.Create(target)) op.Pump(input, output);
-            if (item.Modified is { } modified) File.SetLastWriteTime(target, modified);
+            using (var output = new FileStream(temp, FileMode.CreateNew)) op.Pump(input, output);
+            if (item.Modified is { } modified) File.SetLastWriteTime(temp, modified);
+            // Pump checks only before each write, so Cancel after the last block (or on an empty entry) is caught here.
+            op.Token.ThrowIfCancellationRequested();
+            if (File.Exists(target)) File.SetAttributes(target, FileAttributes.Normal);
+            File.Move(temp, target, overwrite: true);
         }
-        catch
+        finally
         {
-            try { File.Delete(target); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            throw;
+            try { if (File.Exists(temp)) File.Delete(temp); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         op.FileDone();
     }

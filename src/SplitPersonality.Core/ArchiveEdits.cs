@@ -47,8 +47,18 @@ public static partial class Archives
         var existing = Read(path, password, op.Token).Items;
         var encrypted = existing.Any(i => i.IsEncrypted);
         if (encrypted && string.IsNullOrEmpty(password)) throw new ArchivePasswordException(false, $"{Path.GetFileName(path)} is protected by a password.");
-        var byKey = existing.GroupBy(i => i.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        var taken = byKey.Keys.ToHashSet(StringComparer.Ordinal);
+        // Every name the archive will have: its files, the files on their way in, and every folder,
+        // named or only there because of the names below it.
+        var files = existing.Where(i => !i.IsFolder).GroupBy(i => i.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var incoming = new Dictionary<string, Source>(StringComparer.Ordinal);
+        var folders = new HashSet<string>(StringComparer.Ordinal);
+        string ParentOf(string key) => key.LastIndexOf('/') is var slash and >= 0 ? key[..slash] : "";
+        void MarkFolder(string key)
+        {
+            while (key.Length > 0 && folders.Add(key)) key = ParentOf(key);
+        }
+        bool Taken(string key) => folders.Contains(key) || files.ContainsKey(key) || incoming.ContainsKey(key);
+        foreach (var item in existing) MarkFolder(item.IsFolder ? item.Key : ParentOf(item.Key));
         var prefix = inner.Length == 0 ? "" : inner + "/";
         var adds = new List<Source>();
         var replaced = new HashSet<string>(StringComparer.Ordinal);
@@ -57,22 +67,37 @@ public static partial class Archives
             var key = prefix + source.Name.TrimEnd('/');
             if (source.File == null)
             {
+                if (files.ContainsKey(key) || incoming.ContainsKey(key))
+                    throw new IOException($"There's already a file called {Path.GetFileName(key)} in {Path.GetFileName(path)}, so a folder can't have that name.");
                 // Folders merge with ones already there.
-                if (taken.Add(key)) adds.Add(source with { Name = key + "/" });
+                if (!folders.Contains(key)) adds.Add(source with { Name = key + "/" });
+                MarkFolder(key);
                 continue;
             }
-            if (byKey.TryGetValue(key, out var old))
+            if (folders.Contains(key)) throw new IOException($"There's already a folder called {source.File.Name} in {Path.GetFileName(path)}.");
+            // In the way: a file already in the archive, or one added earlier in this same batch, such as
+            // two search results with the same name.
+            files.TryGetValue(key, out var old);
+            incoming.TryGetValue(key, out var earlier);
+            if (old != null || earlier != null)
             {
-                if (old.IsFolder) throw new IOException($"There's already a folder called {source.File.Name} in {Path.GetFileName(path)}.");
                 var target = Path.Combine(path, key.Replace('/', '\\'));
-                var decided = op.Decide(new ConflictInfo(target, source.File.Name, source.File.Length, source.Modified, old.Size, old.Modified),
-                    candidate => taken.Contains(KeyFor(path, candidate)));
+                var decided = op.Decide(new ConflictInfo(target, source.File.Name, source.File.Length, source.Modified,
+                    earlier?.File!.Length ?? old!.Size, earlier?.Modified ?? old!.Modified), candidate => Taken(KeyFor(path, candidate)));
                 if (decided == null) continue;
-                key = KeyFor(path, decided);
-                if (key == old.Key) replaced.Add(old.Raw);
+                var chosen = KeyFor(path, decided);
+                if (chosen == key)
+                {
+                    // Overwrite: the earlier one from this batch drops out, as it would on disk.
+                    if (earlier != null) adds.Remove(earlier);
+                    if (old != null) replaced.Add(old.Raw);
+                }
+                key = chosen;
             }
-            taken.Add(key);
-            adds.Add(source with { Name = key });
+            var added = source with { Name = key };
+            incoming[key] = added;
+            MarkFolder(ParentOf(key));
+            adds.Add(added);
         }
         op.FilesTotal = adds.Count(a => a.File != null);
         op.BytesTotal = adds.Sum(a => a.File?.Length ?? 0);
@@ -226,7 +251,8 @@ public static partial class Archives
         }
     }
 
-    private static string TempBeside(string path) => path + "." + Guid.NewGuid().ToString("N")[..8] + ".partial";
+    // A short name of its own in the same folder, so a file whose name is already as long as Windows allows still has room.
+    internal static string TempBeside(string path) => Path.Combine(Path.GetDirectoryName(path)!, Guid.NewGuid().ToString("N") + ".partial");
 
     // A file for the zip library to read when it writes the update, with progress and Cancel.
     private sealed class FileSource(FileInfo file, Operation op) : IStaticDataSource
