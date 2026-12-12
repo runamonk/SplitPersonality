@@ -194,10 +194,20 @@ public static partial class Archives
     public static void Extract(string path, string? password, IReadOnlyList<ArchiveItem> items, string innerBase, string destination, Operation op)
     {
         Directory.CreateDirectory(destination);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
         var files = items.Where(i => !i.IsFolder).ToList();
         op.FilesTotal = files.Count;
         op.BytesTotal = files.Sum(i => i.Size);
-        foreach (var folder in items.Where(i => i.IsFolder)) Directory.CreateDirectory(Target(destination, innerBase, folder.Key));
+        // Every name is looked at before anything is written: one that climbs out, or that would go through a link
+        // or a mounted drive below the destination, stops it all here. Each is looked at again as it is written.
+        foreach (var item in items)
+        {
+            op.Token.ThrowIfCancellationRequested();
+            var target = Target(destination, innerBase, item.Key);
+            Below(root, item.IsFolder ? target : Path.GetDirectoryName(target)!, create: false);
+            if (!item.IsFolder) NotAFolder(target, item.Key);
+        }
+        foreach (var folder in items.Where(i => i.IsFolder)) Below(root, Target(destination, innerBase, folder.Key), create: true);
         // Entries are matched by name and which time that name came up, so a name stored twice brings out both.
         // The later one then meets the earlier on disk and goes through the conflict rules like any other file.
         var wanted = files.ToDictionary(i => (i.Raw, i.Occurrence));
@@ -212,7 +222,7 @@ public static partial class Archives
                     if (wanted.Count == 0) break;
                     op.Token.ThrowIfCancellationRequested();
                     if (!wanted.Remove((entry.Name, Occurrence(seen, entry.Name)), out var item)) continue;
-                    WriteFile(item, Target(destination, innerBase, item.Key), () => zip.GetInputStream(entry), op);
+                    WriteFile(item, root, Target(destination, innerBase, item.Key), () => zip.GetInputStream(entry), op);
                 }
                 if (wanted.Count > 0) throw new IOException($"{wanted.Values.First().Key} is no longer in the archive.");
             }
@@ -223,7 +233,7 @@ public static partial class Archives
                     op.Token.ThrowIfCancellationRequested();
                     var occurrence = Occurrence(seen, entry.Key ?? "");
                     if (entry.IsDirectory || entry.Key is not { } raw || !wanted.Remove((raw, occurrence), out var item)) return wanted.Count == 0;
-                    WriteFile(item, Target(destination, innerBase, key), open, op);
+                    WriteFile(item, root, Target(destination, innerBase, key), open, op);
                     return wanted.Count == 0;
                 }, solidSafe: true);
             }
@@ -253,11 +263,10 @@ public static partial class Archives
     private sealed record Source(string Name, FileInfo? File, DateTime Modified);
 
     // Names are relative to each source's own folder, so selected items sit at the top of the archive.
-    // A link to a folder stops it all before anything is written: following it would pack (and on a move,
-    // delete) another folder's files, and leaving it out would lose it when the originals are deleted.
+    // A link, to a file or a folder, stops it all before anything is written: following it would pack (and on
+    // a move, delete) what it leads to, and leaving it out would lose it when the originals are deleted.
     private static List<Source> Gather(IReadOnlyList<string> sources, Operation op)
     {
-        const string refused = "put in an archive";
         var all = new List<Source>();
         foreach (var source in sources)
         {
@@ -265,21 +274,27 @@ public static partial class Archives
             if (File.Exists(source))
             {
                 var file = new FileInfo(source);
+                if (FileOperations.IsLink(file)) throw LinkRefused(file);
                 all.Add(new Source(file.Name, file, file.LastWriteTime));
                 continue;
             }
             var root = new DirectoryInfo(source);
-            if (FileOperations.IsLink(root)) throw FileOperations.LinkRefused(root, refused);
+            if (FileOperations.IsLink(root)) throw LinkRefused(root);
             all.Add(new Source(root.Name + "/", null, root.LastWriteTime));
-            foreach (var info in FileOperations.Walk(root, op.Token))
+            foreach (var info in FileOperations.Walk(root, op.Token, folder =>
+                throw new IOException($"{folder.FullName} couldn't be read, so the archive was not changed.")))
             {
-                if (FileOperations.IsLink(info)) throw FileOperations.LinkRefused(info, refused);
+                if (FileOperations.IsLink(info)) throw LinkRefused(info);
                 var name = root.Name + "/" + Path.GetRelativePath(root.FullName, info.FullName).Replace('\\', '/');
                 all.Add(info is FileInfo file ? new Source(name, file, file.LastWriteTime) : new Source(name + "/", null, info.LastWriteTime));
             }
         }
         return all;
     }
+
+    private static IOException LinkRefused(FileSystemInfo link) =>
+        new($"{link.FullName} is a link ({link.LinkTarget}). Archives can't hold links yet, so nothing was changed. " +
+            "Copying and moving between folders on disk keeps links as links.");
 
     private static void WriteZip(string temp, List<Source> entries, ArchiveOptions options, Operation op)
     {
@@ -409,8 +424,36 @@ public static partial class Archives
         return full;
     }
 
-    private static void WriteFile(ArchiveItem item, string target, Func<Stream> open, Operation op)
+    // Each folder from just below root down to folder, made where missing when create is set. One that is a link or a
+    // mounted drive would send what's written below it somewhere else, so it stops the extraction before anything goes
+    // through it. Root itself may be one: that's the folder the person chose.
+    private static void Below(string root, string folder, bool create)
     {
+        var relative = Path.GetRelativePath(root, folder);
+        if (relative == ".") return;
+        var path = root;
+        foreach (var part in relative.Split(Path.DirectorySeparatorChar))
+        {
+            path = Path.Combine(path, part);
+            if (create && Links.AttributesOf(path) == null) Directory.CreateDirectory(path);
+            if (Links.AttributesOf(path) is { } there && there.HasFlag(FileAttributes.ReparsePoint) && Links.Read(path) != null)
+                throw new IOException($"{path} is a link or a mounted drive, and extracting through it would write somewhere else, " +
+                    $"so nothing {(create ? "more " : "")}was taken out.");
+        }
+    }
+
+    // A folder, or a link to one, where a file would go is never replaced or written into.
+    private static void NotAFolder(string target, string key)
+    {
+        if (Links.AttributesOf(target) is { } there && there.HasFlag(FileAttributes.Directory))
+            throw new IOException($"{target} is a folder{(there.HasFlag(FileAttributes.ReparsePoint) ? " or a link" : "")}, so {key} can't be taken out there.");
+    }
+
+    private static void WriteFile(ArchiveItem item, string root, string target, Func<Stream> open, Operation op)
+    {
+        Below(root, Path.GetDirectoryName(target)!, create: false);
+        NotAFolder(target, item.Key);
+        // A file, or a link to one (even a broken one), asks. Replacing it replaces that entry itself; where a link leads isn't touched.
         if (File.Exists(target))
         {
             var existing = new FileInfo(target);
@@ -424,7 +467,9 @@ public static partial class Archives
             target = decided;
         }
         op.Starting(Path.GetFileName(target));
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        // Looked at again as the folders are made, right before the write.
+        Below(root, Path.GetDirectoryName(target)!, create: true);
+        NotAFolder(target, item.Key);
         // Written beside the target and swapped in only once whole, so a failure, a wrong password or Cancel
         // leaves the file that was there as it was.
         var temp = TempBeside(target);
@@ -435,7 +480,8 @@ public static partial class Archives
             if (item.Modified is { } modified) File.SetLastWriteTime(temp, modified);
             // Pump checks only before each write, so Cancel after the last block (or on an empty entry) is caught here.
             op.Token.ThrowIfCancellationRequested();
-            if (File.Exists(target)) File.SetAttributes(target, FileAttributes.Normal);
+            // A link in the way is replaced as itself; its target's attributes aren't touched.
+            if (File.Exists(target)) Links.SetOwnAttributes(target, FileAttributes.Normal);
             File.Move(temp, target, overwrite: true);
         }
         finally

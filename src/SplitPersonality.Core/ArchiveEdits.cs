@@ -41,7 +41,7 @@ public static partial class Archives
     // archive the new files get the same password. A name that is already there goes through the conflict rules.
     public static void Add(string path, string? password, string inner, IReadOnlyList<string> sources, Operation op)
     {
-        var format = WritableFormat(path) ?? throw ReadOnly(path);
+        var format = Editable(path);
         if (sources.Any(s => PathRules.IsSameOrDescendant(path, s)))
             throw new IOException($"{Path.GetFileName(path)} can't go inside itself.");
         var existing = Read(path, password, op.Token).Items;
@@ -122,7 +122,7 @@ public static partial class Archives
     // Takes the chosen keys out. A folder takes everything below it.
     public static void Delete(string path, IReadOnlyCollection<string> keys, Operation op)
     {
-        var format = WritableFormat(path) ?? throw ReadOnly(path);
+        var format = Editable(path);
         bool Goes(string key) => keys.Any(k => key == k || key.StartsWith(k + "/", StringComparison.Ordinal));
         try
         {
@@ -137,13 +137,21 @@ public static partial class Archives
 
     public static void AddFolder(string path, string key, Operation op)
     {
-        var format = WritableFormat(path) ?? throw ReadOnly(path);
+        var format = Editable(path);
         try
         {
             if (format == ArchiveFormat.Zip) UpdateZip(path, null, zip => zip.AddDirectory(key));
             else RewriteTar(path, format, _ => true, [new Source(key + "/", null, DateTime.Now)], op);
         }
         catch (Exception e) when (Translate(e, null, path) is { } translated) { throw translated; }
+    }
+
+    // A change is written beside the archive and swapped in, which would put a plain file where a link was.
+    private static ArchiveFormat Editable(string path)
+    {
+        if (Links.Read(path) != null)
+            throw new IOException($"{Path.GetFileName(path)} is a link to an archive somewhere else. Open that archive itself to change it.");
+        return WritableFormat(path) ?? throw ReadOnly(path);
     }
 
     private static IOException ReadOnly(string path) =>

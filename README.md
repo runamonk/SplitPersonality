@@ -80,8 +80,24 @@ had last time (or the fixed folders set in Settings), then your home folder.
 - Drag and drop between panels and to or from Explorer. Ctrl copies, Shift moves; a plain drop asks which.
   When everything dropped on a folder is an archive, that menu can also extract it here or into its own folder.
   Copying one item into the folder it's already in asks what to call the copy.
+- Symbolic links (to files or folders) and junctions are copied and moved as links, never as what they lead to.
+  They keep their kind and their stored target exactly, broken ones and loops included; a relative link keeps its
+  relative target, so from its new folder it may lead somewhere else. A link is one item: one already in the way
+  asks like a file, and a real folder in the way is never replaced or written through (the link goes beside it
+  as `name (2)`). Replacing one item is staged: the new link is made and checked beside it first, and the one it
+  replaces is set aside and removed only once the new one is in. If that item fails, it is put back; if even that
+  fails, the message says where it was left. A move to another drive removes the original only once the new link
+  is in place. Junctions need no special rights; making a symbolic link needs Developer Mode or admin rights, and
+  without them the job stops at that link with its destination unchanged. In any job that stops part way, the
+  items already done stay done. A link's own dates and attributes aren't copied.
+  Folders where another drive is mounted, and links of kinds other than these, aren't copied or moved.
+  Deleting or renaming a link touches only the link.
+- A folder reached through a junction above it is the same folder: copying it there makes `name (2)`, and moving it
+  there leaves it as it is. Moving files onto another drive, including one mounted in a folder, copies each whole
+  beside its destination before the original is deleted.
 - Copying or moving somewhere that needs admin rights, like `C:\`, hands over to Windows' own copy engine,
-  which asks for them the way Explorer does.
+  which asks for them the way Explorer does. Not when links are involved, or when the selection couldn't all be
+  looked through first, since that engine may not keep links as links.
 - Clipboard cut, copy and paste work with Explorer. Ctrl+Shift+C copies paths as text.
 - Panels refresh by themselves when files change on disk.
 - Open (Enter) with the Windows default program, F4 opens in Notepad (or your own command on F4), Alt+Enter shows Windows properties.
@@ -154,6 +170,13 @@ Commands start in the panel's folder. A command that needs a code with nothing t
 7z, rar, tar.bz2 and tar.xz can be opened but not changed or created: nothing free and managed writes them.
 Files in an archive can't be renamed yet. Adding to an AES-encrypted zip rewrites the whole archive,
 because the zip library can't add AES files in place.
+Archives can't hold links yet: adding or archiving a selection with a symbolic link or junction anywhere in it
+stops before the archive is changed or anything is deleted. Links stored in an archive made elsewhere aren't
+made as links when extracting. Extracting never writes through a link or mounted drive below the folder chosen to
+extract to (that folder itself may be one): one in the way of anything selected, even a folder the archive only
+implies, stops the extraction before anything is written through it. A link in place of a file is replaced as a
+file, leaving what it leads to alone; a folder or link to one where a file would go stops the extraction.
+An archive reached through a link can be read but not changed; open the archive itself.
 
 ### Search
 

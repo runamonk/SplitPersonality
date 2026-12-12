@@ -27,6 +27,9 @@ public sealed class Operation(ConflictMode mode = ConflictMode.Ask, Func<Conflic
     public int FilesDone => _filesDone;
     // Files left alone because the person chose Skip.
     public int Skipped { get; private set; }
+    // A copy or move found links among its sources, which another copy engine might follow. Also true when it
+    // stopped, or found folders it couldn't look into, before it could tell: false only when it looked through everything.
+    public bool HasLinks { get; internal set; }
 
     // Null means leave this one alone; otherwise the path to write to, which may be a new free name.
     // Exists says what is taken when the target isn't on disk, such as a name inside an archive.

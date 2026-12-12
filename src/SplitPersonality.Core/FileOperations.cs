@@ -4,12 +4,18 @@ namespace SplitPersonality.Core;
 public static class FileOperations
 {
     private static readonly EnumerationOptions Shallow = new() { IgnoreInaccessible = true, AttributesToSkip = 0 };
+    // For Walk, which says which folders it couldn't look into rather than passing over them unnoticed.
+    private static readonly EnumerationOptions Listing = new() { IgnoreInaccessible = false, AttributesToSkip = 0 };
 
     // A new name is for a single source: it lands as that name instead of its own.
+    // Symbolic links and junctions are copied and moved as links, never followed: see CopyLink and MoveLink.
     public static void Copy(IReadOnlyList<string> sources, string destination, Operation op, string? newName = null)
     {
+        // Until Measure has looked through everything and found none, there may be links.
+        op.HasLinks = true;
         Check(sources, destination, "copy");
-        Measure(sources, op, _ => true, "copied");
+        Measure(sources, op, "copied");
+        var made = new HashSet<(uint, ulong)>();
         foreach (var source in sources)
         {
             op.Token.ThrowIfCancellationRequested();
@@ -17,22 +23,24 @@ public static class FileOperations
             var target = Path.Combine(destination, name);
             // Copying something into the folder it's already in makes a second copy beside it.
             if (PathRules.AreEqual(source, target)) target = PathRules.FreeName(destination, name);
-            if (Directory.Exists(source)) CopyFolder(source, target, op);
+            if (Links.Read(source) is { } link) CopyLink(source, link, target, op);
+            else if (Directory.Exists(source)) CopyFolder(source, target, op, made);
             else CopyFile(source, target, op);
         }
     }
 
     public static void Move(IReadOnlyList<string> sources, string destination, Operation op, string? newName = null)
     {
+        op.HasLinks = true;
         Check(sources, destination, "move");
-        // On the same drive a link to a folder is moved as itself. Elsewhere it would have to be copied through.
-        Measure(sources, op, source => !SameVolume(source, destination), "moved to another drive");
+        Measure(sources, op, "moved");
         foreach (var source in sources)
         {
             op.Token.ThrowIfCancellationRequested();
             var target = Path.Combine(destination, newName ?? Path.GetFileName(source));
             if (PathRules.AreEqual(source, target)) continue;
-            if (Directory.Exists(source)) MoveFolder(source, target, op);
+            if (Links.Read(source) is { } link) MoveLink(source, link, target, op);
+            else if (Directory.Exists(source)) MoveFolder(source, target, op);
             else MoveFile(source, target, op);
         }
     }
@@ -86,46 +94,57 @@ public static class FileOperations
     private static void Check(IReadOnlyList<string> sources, string destination, string verb)
     {
         if (!Directory.Exists(destination)) throw new IOException($"The folder {destination} isn't there any more.");
+        // Also compared where Windows says they really are, so a junction or another name for the drive
+        // can't lead a folder into itself. A link on its own is only a link, and can go anywhere.
+        var real = Links.FinalPath(destination);
         foreach (var source in sources.Where(Directory.Exists))
-            if (PathRules.IsSameOrDescendant(destination, source))
+            if (PathRules.IsSameOrDescendant(destination, source)
+                || real != null && Links.Read(source) == null && Links.FinalPath(source) is { } from && PathRules.IsSameOrDescendant(real, from))
                 throw new IOException($"Can't {verb} {Path.GetFileName(source)} into itself.");
     }
 
-    // Totals first, so the progress bar means something. Links to folders aren't followed; where refuseLinks
-    // says a source can't carry them, one anywhere in it stops everything before anything is written.
-    private static void Measure(IReadOnlyList<string> sources, Operation op, Func<string, bool> refuseLinks, string refused)
+    // Totals first, so the progress bar means something. A link counts as one item of no bytes and isn't followed.
+    // A folder where another drive is mounted, or a link of a kind not known here, stops everything before anything is written.
+    // HasLinks ends up false only when everything was looked through and no link was found.
+    private static void Measure(IReadOnlyList<string> sources, Operation op, string verb)
     {
         int files = 0;
         long bytes = 0;
+        bool links = false, complete = true;
+        void Link(LinkInfo link, string path)
+        {
+            if (link.Kind == LinkKind.Mount)
+                throw new IOException($"{path} is a folder where another drive is mounted. That can't be {verb}, so nothing was changed.");
+            if (link.Kind == LinkKind.Other)
+                throw new IOException($"{path} is a kind of link Split Personality can't keep as a link ({link.Print}). It can't be {verb}, so nothing was changed.");
+            files++;
+            links = true;
+        }
         foreach (var source in sources)
         {
             op.Token.ThrowIfCancellationRequested();
+            if (Links.Read(source) is { } link) { Link(link, source); continue; }
             if (File.Exists(source)) { files++; bytes += new FileInfo(source).Length; continue; }
             if (!Directory.Exists(source)) continue;
-            var root = new DirectoryInfo(source);
-            var refuse = refuseLinks(source);
-            if (IsLink(root))
+            foreach (var info in Walk(new DirectoryInfo(source), op.Token, _ => complete = false))
             {
-                if (refuse) throw LinkRefused(root, refused);
-                continue;
-            }
-            foreach (var info in Walk(root, op.Token))
-            {
-                if (info is FileInfo file)
+                if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) && Links.Read(info.FullName) is { } inner) Link(inner, info.FullName);
+                else if (info is FileInfo file)
                 {
                     files++;
                     bytes += file.Length;
                 }
-                else if (refuse && IsLink(info)) throw LinkRefused(info, refused);
             }
         }
         op.FilesTotal = files;
         op.BytesTotal = bytes;
+        op.HasLinks = links || !complete;
     }
 
-    // Everything below a folder. A link to a folder is listed but not gone into, so a tree is only ever its own
-    // contents: never a folder somewhere else, and never round in a loop.
-    internal static IEnumerable<FileSystemInfo> Walk(DirectoryInfo root, CancellationToken token)
+    // Everything below a folder. A link to a folder (of any kind, see Links.Read) is listed but not gone into, so a
+    // tree is only ever its own contents: never a folder somewhere else, and never round in a loop.
+    // A folder that can't be looked into is passed over, and told to unreadable when that is given.
+    internal static IEnumerable<FileSystemInfo> Walk(DirectoryInfo root, CancellationToken token, Action<DirectoryInfo>? unreadable = null)
     {
         var pending = new Queue<DirectoryInfo>();
         pending.Enqueue(root);
@@ -133,7 +152,15 @@ public static class FileOperations
         {
             // Here as well as per entry, so a tree of empty folders still stops.
             token.ThrowIfCancellationRequested();
-            foreach (var info in folder.EnumerateFileSystemInfos("*", Shallow))
+            List<FileSystemInfo> entries;
+            try { entries = folder.EnumerateFileSystemInfos("*", Listing).ToList(); }
+            // The errors IgnoreInaccessible would pass over: access denied and a sharing violation.
+            catch (Exception e) when (e is UnauthorizedAccessException || e is IOException && e.HResult == unchecked((int)0x80070020))
+            {
+                unreadable?.Invoke(folder);
+                continue;
+            }
+            foreach (var info in entries)
             {
                 token.ThrowIfCancellationRequested();
                 // Decided before handing it out, so a caller that removes a link it's given doesn't have the
@@ -144,26 +171,193 @@ public static class FileOperations
         }
     }
 
-    // Junctions and symbolic links to folders. Other reparse points, such as cloud placeholders, are ordinary folders.
+    // Junctions and symbolic links, to folders or files, and other reparse points that stand for another name.
+    // Ones that don't, such as cloud placeholders, are ordinary.
     internal static bool IsLink(FileSystemInfo info) =>
-        info is DirectoryInfo && info.Attributes.HasFlag(FileAttributes.ReparsePoint) && info.LinkTarget != null;
+        info.Attributes.HasFlag(FileAttributes.ReparsePoint) && Links.Read(info.FullName) != null;
 
-    internal static IOException LinkRefused(FileSystemInfo link, string refused) =>
-        new($"{link.FullName} is a link to another folder ({link.LinkTarget}). Links to folders can't be {refused}, so nothing was changed.");
+    // Only a real folder is merged into. A link, a mounted drive or a file in the way gets a free name instead.
+    private static bool IsRealFolder(string path) =>
+        Links.AttributesOf(path) is { } there && there.HasFlag(FileAttributes.Directory) && Links.Read(path) == null;
 
-    private static void CopyFolder(string source, string target, Operation op)
+    // Whether two paths are one folder on disk, reached through a junction or another name for its drive.
+    // Null when that can't be told.
+    private static bool? SameFolder(string a, string b)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        return Links.Id(a, own: false) is { } x && Links.Id(b, own: false) is { } y ? x == y : null;
+    }
+
+    private static void CopyFolder(string source, string target, Operation op, HashSet<(uint, ulong)> made)
     {
         op.Token.ThrowIfCancellationRequested();
-        // A folder already there is merged into; only files ask.
-        if (File.Exists(target)) target = PathRules.FreeName(Path.GetDirectoryName(target)!, Path.GetFileName(target));
+        // A folder this copy made, reached again through a junction or another name for the drive.
+        if (Links.Id(source, own: false) is { } id && made.Contains(id)) throw new IOException($"Can't copy {Path.GetFileName(source)} into itself.");
+        // A folder already there is merged into; only files ask. A link, a mounted drive or a file in the way gets a
+        // free name instead, and so does the source itself reached by another path: merging it into itself would only
+        // copy each file over itself, so it gets a second copy beside it as a copy into its own folder does.
+        if (Links.AttributesOf(target) != null && (!IsRealFolder(target) || SameFolder(source, target) != false))
+            target = PathRules.FreeName(Path.GetDirectoryName(target)!, Path.GetFileName(target));
         Directory.CreateDirectory(target);
-        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 };
-        foreach (var folder in Directory.EnumerateDirectories(source, "*", options))
-            CopyFolder(folder, Path.Combine(target, Path.GetFileName(folder)), op);
-        foreach (var file in Directory.EnumerateFiles(source, "*", options))
-            CopyFile(file, Path.Combine(target, Path.GetFileName(file)), op);
+        if (Links.Id(target, own: false) is { } created) made.Add(created);
+        // Folders first, as before. Listed whole before any of it is copied.
+        foreach (var info in new DirectoryInfo(source).EnumerateFileSystemInfos("*", Shallow).OrderBy(i => i is FileInfo).ToList())
+        {
+            var to = Path.Combine(target, info.Name);
+            if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) && Links.Read(info.FullName) is { } link) CopyLink(info.FullName, link, to, op);
+            else if (info is DirectoryInfo) CopyFolder(info.FullName, to, op, made);
+            else CopyFile(info.FullName, to, op);
+        }
         try { new DirectoryInfo(target).Attributes = new DirectoryInfo(source).Attributes; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    // A link is copied as itself: the same kind and the same stored target, even one that is missing or
+    // leads back up the tree. A relative one may lead somewhere else from its new folder, as with any copy of it.
+    private static void CopyLink(string source, LinkInfo link, string target, Operation op)
+    {
+        op.Token.ThrowIfCancellationRequested();
+        if (ResolveLink(source, target, op) is not { } destination)
+        {
+            op.FileDone();
+            return;
+        }
+        op.Starting(Path.GetFileName(source));
+        // Cancel while asking, or from whatever shows the progress, stops before anything is made.
+        op.Token.ThrowIfCancellationRequested();
+        PlaceLink(link, destination, op.Token);
+        op.FileDone();
+    }
+
+    // A link is moved as itself. Windows renames it when it can; on another volume a new one is made and
+    // checked first, and the original goes only after that. Skip, Cancel or a failure leave the original.
+    private static void MoveLink(string source, LinkInfo link, string target, Operation op)
+    {
+        op.Token.ThrowIfCancellationRequested();
+        // The same link under another path: moving it onto itself would only risk it.
+        if (Links.AttributesOf(target) != null && Links.Id(target, own: true) is { } there && there == Links.Id(source, own: true))
+        {
+            op.FileDone();
+            return;
+        }
+        if (ResolveLink(source, target, op) is not { } destination)
+        {
+            op.FileDone();
+            return;
+        }
+        op.Starting(Path.GetFileName(source));
+        op.Token.ThrowIfCancellationRequested();
+        if (SameVolume(source, Path.GetDirectoryName(destination)!))
+        {
+            if (Links.AttributesOf(destination) == null)
+            {
+                if (Links.TryRename(source, destination))
+                {
+                    op.FileDone();
+                    return;
+                }
+            }
+            else
+            {
+                // Taken out of the source folder under a temporary name beside the destination, then swapped in.
+                var temp = Archives.TempBeside(destination);
+                if (Links.TryRename(source, temp))
+                {
+                    try
+                    {
+                        op.Token.ThrowIfCancellationRequested();
+                        PutInPlace(temp, destination);
+                    }
+                    // In place already: the move happened, only the replaced one was left behind.
+                    catch (Committed) { throw; }
+                    catch (Exception e) when (Links.AttributesOf(temp) != null)
+                    {
+                        PutBack(temp, source, e);
+                        throw;
+                    }
+                    op.FileDone();
+                    return;
+                }
+            }
+        }
+        // Another volume: a new link is made and put in place, and the original goes only after that.
+        PlaceLink(link, destination, op.Token);
+        // Cancel here leaves both, rather than taking the original away after Cancel.
+        op.Token.ThrowIfCancellationRequested();
+        Links.Remove(source);
+        op.FileDone();
+    }
+
+    // Where a link goes, or null to skip. A real folder in the way is never replaced: the link goes beside it.
+    // Anything else there, another link or a broken one included, is a single item and asks like a file.
+    private static string? ResolveLink(string source, string target, Operation op)
+    {
+        if (Links.AttributesOf(target) is not { } there) return target;
+        if (IsRealFolder(target) || Links.Read(target) is { Kind: LinkKind.Mount or LinkKind.Other }
+            || Links.Id(target, own: true) is { } existing && existing == Links.Id(source, own: true))
+            return PathRules.FreeName(Path.GetDirectoryName(target)!, Path.GetFileName(target));
+        FileSystemInfo from = Directory.Exists(source) ? new DirectoryInfo(source) : new FileInfo(source);
+        FileSystemInfo to = there.HasFlag(FileAttributes.Directory) ? new DirectoryInfo(target) : new FileInfo(target);
+        long? size = to is FileInfo file && !there.HasFlag(FileAttributes.ReparsePoint) ? file.Length : null;
+        return op.Decide(new ConflictInfo(target, from.Name, null, from.LastWriteTime, size, to.LastWriteTime));
+    }
+
+    // Made under a temporary name beside the destination and checked there, then swapped in.
+    // Cancel before the swap takes the new one away again and leaves the destination as it was.
+    private static void PlaceLink(LinkInfo link, string destination, CancellationToken token)
+    {
+        var temp = Archives.TempBeside(destination);
+        Links.Make(link, temp, Path.GetFileName(destination));
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            PutInPlace(temp, destination);
+        }
+        catch (Exception e) when (e is not Committed)
+        {
+            try { if (Links.AttributesOf(temp) != null) Links.Remove(temp); }
+            catch (Exception inner) when (inner is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    // The new one is in place, but what it replaced couldn't be removed. Nothing is to be undone after this.
+    private sealed class Committed(string message, Exception inner) : IOException(message, inner);
+
+    // Puts ready, which sits beside destination, in its place. Whatever was there is moved aside first and
+    // removed only once the new one is in, or put back if it can't be. A real folder is never replaced.
+    private static void PutInPlace(string ready, string destination)
+    {
+        if (Links.AttributesOf(destination) is not { } there)
+        {
+            Links.Rename(ready, destination);
+            return;
+        }
+        if (there.HasFlag(FileAttributes.Directory) && Links.Read(destination) is not { Kind: LinkKind.Symlink or LinkKind.Junction })
+            throw new IOException($"{destination} is a folder, so it wasn't replaced.");
+        var aside = Archives.TempBeside(destination);
+        Links.Rename(destination, aside);
+        try { Links.Rename(ready, destination); }
+        catch (Exception e)
+        {
+            PutBack(aside, destination, e);
+            throw;
+        }
+        try { Links.Remove(aside); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new Committed($"{Path.GetFileName(destination)} was replaced, but the one it replaced couldn't be removed. It is at {aside}.", e);
+        }
+    }
+
+    // After cause, puts from back as to. When even that fails, the message says where it is now, as well as what went wrong first.
+    private static void PutBack(string from, string to, Exception cause)
+    {
+        try { Links.Rename(from, to); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"{cause.Message} Then {Path.GetFileName(to)} couldn't be put back where it was: it is at {from}.", e);
+        }
     }
 
     // False when it was skipped.
@@ -180,13 +374,20 @@ public static class FileOperations
             op.FileDone();
             return false;
         }
+        WriteCopy(info, destination, op);
+        return true;
+    }
+
+    // Written beside the destination and swapped in only once whole, so a failure or Cancel leaves
+    // whatever was there before as it was.
+    private static void WriteCopy(FileInfo info, string destination, Operation op)
+    {
         op.Starting(info.Name);
-        // Written beside the destination and swapped in only once whole, so a failure or Cancel leaves
-        // whatever was there before as it was.
+        op.Token.ThrowIfCancellationRequested();
         var temp = Archives.TempBeside(destination);
         try
         {
-            using (var from = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan))
+            using (var from = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan))
             {
                 using (var to = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
                 {
@@ -197,6 +398,7 @@ public static class FileOperations
                 op.Token.ThrowIfCancellationRequested();
                 ClearReadOnly(destination);
                 // The source stays open until here, so a destination that is the source after all can't be replaced.
+                // Temp is beside the destination, so this is only ever a rename.
                 File.Move(temp, destination, overwrite: true);
             }
         }
@@ -210,7 +412,6 @@ public static class FileOperations
         File.SetCreationTimeUtc(destination, info.CreationTimeUtc);
         File.SetAttributes(destination, info.Attributes);
         op.FileDone();
-        return true;
     }
 
     private static void MoveFile(string source, string target, Operation op)
@@ -218,18 +419,23 @@ public static class FileOperations
         op.Token.ThrowIfCancellationRequested();
         var info = new FileInfo(source);
         var existing = Identity(target);
-        var from = existing != null ? Identity(source) : null;
         // Already there under another path: moving it onto itself would only risk it.
-        if (from != null && from == existing)
+        if (existing != null && existing == Identity(source))
         {
             op.Bytes(info.Length);
             op.FileDone();
             return;
         }
-        // A link can put another drive behind the same letter, so a file already there has the last word.
-        if (!SameVolume(source, target) || from != null && existing != null && from.Value.Volume != existing.Value.Volume)
+        // Another volume, by where the destination folder really is: a drive mounted in a folder, or a junction to
+        // one, can sit under the same letter. Windows would copy there behind the scenes and replace what's in the
+        // way before the copy is whole, so it's copied the staged way instead and the original deleted after.
+        if (!SameVolume(source, Path.GetDirectoryName(target)!))
         {
-            if (CopyFile(source, target, op)) DeleteFile(source);
+            if (CopyFile(source, target, op))
+            {
+                op.Token.ThrowIfCancellationRequested();
+                DeleteFile(source);
+            }
             return;
         }
         if (Resolve(info, target, op) is not { } destination)
@@ -238,49 +444,88 @@ public static class FileOperations
             return;
         }
         op.Starting(info.Name);
+        op.Token.ThrowIfCancellationRequested();
         var size = info.Length;
         ClearReadOnly(destination);
-        File.Move(source, destination, overwrite: true);
-        op.Bytes(size);
-        op.FileDone();
+        // A rename only: never Windows' copy behind the scenes.
+        if (Links.TryRename(source, destination, replace: true))
+        {
+            op.Bytes(size);
+            op.FileDone();
+            return;
+        }
+        // On another volume after all.
+        WriteCopy(info, destination, op);
+        op.Token.ThrowIfCancellationRequested();
+        DeleteFile(source);
     }
 
     private static void MoveFolder(string source, string target, Operation op)
     {
         op.Token.ThrowIfCancellationRequested();
-        if (File.Exists(target)) target = PathRules.FreeName(Path.GetDirectoryName(target)!, Path.GetFileName(target));
-        var root = new DirectoryInfo(source);
-        var link = IsLink(root);
-        // The quick way: one rename, when it's on the same drive and nothing is in the way.
-        if (!Directory.Exists(target) && SameVolume(source, target))
+        if (Links.AttributesOf(target) != null)
         {
-            // Sizes first: once moved, the old paths are gone. A link moves as itself and holds nothing of its own.
-            var sizes = link ? new List<long>() : Walk(root, op.Token).OfType<FileInfo>().Select(f => f.Length).ToList();
-            op.Starting(Path.GetFileName(source));
-            Directory.Move(source, target);
-            foreach (var size in sizes)
+            // Never merged into a link, which would write through it into the folder it leads to.
+            if (!IsRealFolder(target)) target = PathRules.FreeName(Path.GetDirectoryName(target)!, Path.GetFileName(target));
+            // The source itself, reached by another path: it is already where it's going, and merging it into itself
+            // would only empty it and then delete it.
+            else if (SameFolder(source, target) ?? throw new IOException($"Couldn't tell whether {target} is {Path.GetFileName(source)} itself, so it wasn't moved."))
             {
-                op.Bytes(size);
-                op.FileDone();
+                Done(op, Tally(source, op.Token));
+                return;
             }
-            return;
         }
-        // Emptying a link would take the files out of the folder it points to.
-        if (link) throw new IOException($"{source} is a link to another folder, and there's already a folder called {Path.GetFileName(target)} where it's going. " +
-            "A link can only be moved where nothing has its name.");
+        // The quick way: one rename, when nothing is in the way. Under the same root Windows still has the last
+        // word, since a drive mounted in a folder is another volume.
+        if (Links.AttributesOf(target) == null && SameVolume(source, Path.GetDirectoryName(target)!))
+        {
+            op.Starting(Path.GetFileName(source));
+            // Counted before the rename, so Cancel while counting comes before anything moves and never after.
+            var tally = Tally(source, op.Token);
+            op.Token.ThrowIfCancellationRequested();
+            if (Links.TryRename(source, target))
+            {
+                Done(op, tally);
+                return;
+            }
+        }
         // Otherwise piece by piece, merging into what's there. The source goes only once it's empty,
         // so anything skipped stays where it was.
         Directory.CreateDirectory(target);
-        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 };
-        foreach (var folder in Directory.EnumerateDirectories(source, "*", options).ToList())
-            MoveFolder(folder, Path.Combine(target, Path.GetFileName(folder)), op);
-        foreach (var file in Directory.EnumerateFiles(source, "*", options).ToList())
-            MoveFile(file, Path.Combine(target, Path.GetFileName(file)), op);
+        foreach (var info in new DirectoryInfo(source).EnumerateFileSystemInfos("*", Shallow).OrderBy(i => i is FileInfo).ToList())
+        {
+            var to = Path.Combine(target, info.Name);
+            if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) && Links.Read(info.FullName) is { } link) MoveLink(info.FullName, link, to, op);
+            else if (info is DirectoryInfo) MoveFolder(info.FullName, to, op);
+            else MoveFile(info.FullName, to, op);
+        }
         if (!Directory.EnumerateFileSystemEntries(source).Any())
         {
             new DirectoryInfo(source).Attributes = FileAttributes.Directory;
             Directory.Delete(source);
         }
+    }
+
+    // What Measure counted in a folder: each file, and each link as one item of no bytes.
+    private static (int Items, long Bytes) Tally(string folder, CancellationToken token)
+    {
+        int items = 0;
+        long bytes = 0;
+        foreach (var info in Walk(new DirectoryInfo(folder), token))
+        {
+            var link = IsLink(info);
+            if (info is not FileInfo && !link) continue;
+            items++;
+            if (!link && info is FileInfo file) bytes += file.Length;
+        }
+        return (items, bytes);
+    }
+
+    // Reported as done without checking for Cancel: by now they are.
+    private static void Done(Operation op, (int Items, long Bytes) tally)
+    {
+        op.Bytes(tally.Bytes);
+        for (var i = 0; i < tally.Items; i++) op.FileDone();
     }
 
     // Where to write, or null to skip. Only asks when something is really in the way.
@@ -292,13 +537,21 @@ public static class FileOperations
         return op.Decide(new ConflictInfo(target, source.Name, source.Length, source.LastWriteTime, existing.Length, existing.LastWriteTime));
     }
 
-    private static bool SameVolume(string a, string b) =>
-        string.Equals(Path.GetPathRoot(Path.GetFullPath(a)), Path.GetPathRoot(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
+    // Whether the entry at source (itself, not where a link leads) is on the same volume as the folder, where that
+    // folder really is: a junction or a drive mounted in a folder can put another volume under the same letter.
+    // When that can't be told, it's taken as another volume, which only means the slower, staged way.
+    private static bool SameVolume(string source, string folder)
+    {
+        if (!OperatingSystem.IsWindows())
+            return string.Equals(Path.GetPathRoot(Path.GetFullPath(source)), Path.GetPathRoot(Path.GetFullPath(folder)), StringComparison.OrdinalIgnoreCase);
+        return Links.Id(source, own: true) is { } from && Links.Id(folder, own: false) is { } to && from.Volume == to.Volume;
+    }
 
+    // A link's own flag, not its target's.
     private static void ClearReadOnly(string path)
     {
-        if (File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly))
-            File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
+        if (File.Exists(path) && Links.AttributesOf(path) is { } attributes && attributes.HasFlag(FileAttributes.ReadOnly))
+            Links.SetOwnAttributes(path, attributes & ~FileAttributes.ReadOnly);
     }
 
     private static void DeleteFile(string path)
@@ -315,13 +568,13 @@ public static class FileOperations
         var root = new DirectoryInfo(path);
         if (IsLink(root))
         {
-            root.Delete();
+            Links.Remove(path);
             return;
         }
         foreach (var info in Walk(root, CancellationToken.None))
         {
             if (info is FileInfo) ClearReadOnly(info.FullName);
-            else if (IsLink(info)) ((DirectoryInfo)info).Delete();
+            else if (IsLink(info)) Links.Remove(info.FullName);
             else info.Attributes = FileAttributes.Directory;
         }
         root.Attributes = FileAttributes.Directory;
@@ -342,10 +595,10 @@ public static class FileOperations
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file, out FileInformation information);
+    internal static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file, out FileInformation information);
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    private struct FileInformation
+    internal struct FileInformation
     {
         public uint FileAttributes;
         public System.Runtime.InteropServices.ComTypes.FILETIME CreationTime, LastAccessTime, LastWriteTime;
