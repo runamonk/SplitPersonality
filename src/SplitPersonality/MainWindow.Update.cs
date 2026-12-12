@@ -12,18 +12,53 @@ public partial class MainWindow
         (typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0-dev").Split('+')[0];
     private const string Repo = "runamonk/SplitPersonality";
     private const string UpdaterName = "SplitPersonalityUpdater.exe";
-    private static readonly string UpdateFolder = Path.Combine(Path.GetTempPath(), "SplitPersonality-update");
+    // Each instance stages its download in a folder of its own in here, claimed by a lock file beside it
+    // that stays open for as long as that instance runs.
+    private static readonly string UpdatesFolder = Path.Combine(Path.GetTempPath(), "SplitPersonality-updates");
+    private FileStream? _updateLock;
     private string? _updateZip;
     private bool _checkingForUpdates;
 
     private void InitializeUpdates()
     {
         Title = "Split Personality " + AppVersion + (Elevation.IsAdministrator ? " (Administrator)" : "");
-        // Left over from the last update. The updater may still be exiting, so this is best effort.
-        try { if (Directory.Exists(UpdateFolder)) Directory.Delete(UpdateFolder, true); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        RemoveOldUpdates();
         Closed += (_, _) => StartUpdater();
         Opened += async (_, _) => await CheckForUpdatesOnStartup();
+    }
+
+    // Left over from earlier updates. A folder goes only when no instance holds its lock and its updater isn't
+    // running (a running exe can't be deleted), so another instance's staged update is never touched.
+    private static void RemoveOldUpdates()
+    {
+        try
+        {
+            foreach (var folder in Directory.Exists(UpdatesFolder) ? Directory.GetDirectories(UpdatesFolder) : Array.Empty<string>())
+                try
+                {
+                    using var claim = new FileStream(folder + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+                    File.Delete(Path.Combine(folder, UpdaterName));
+                    Directory.Delete(folder, true);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            // The single folder older versions shared is left alone: one of them may still be running with an
+            // update staged there, and nothing tells whether it is.
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    // This instance's own folder for a download, claimed before it exists so no other instance clears it.
+    private string UpdateStage()
+    {
+        if (_updateLock == null)
+        {
+            Directory.CreateDirectory(UpdatesFolder);
+            var lockFile = Path.Combine(UpdatesFolder, Guid.NewGuid().ToString("N") + ".lock");
+            _updateLock = new FileStream(lockFile, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+        }
+        var stage = _updateLock.Name[..^".lock".Length];
+        Directory.CreateDirectory(stage);
+        return stage;
     }
 
     private async void CheckForUpdates_Click(object? sender, RoutedEventArgs e) => await Run(() => CheckForUpdates());
@@ -72,11 +107,11 @@ public partial class MainWindow
             var updater = Path.Combine(AppContext.BaseDirectory, UpdaterName);
             if (!File.Exists(updater))
                 throw new IOException($"{UpdaterName} is missing, so this copy can't update itself. Download version {latest} from GitHub instead.");
-            Directory.CreateDirectory(UpdateFolder);
-            var zip = Path.Combine(UpdateFolder, $"SplitPersonality-{latest}.zip");
+            var stage = UpdateStage();
+            var zip = Path.Combine(stage, $"SplitPersonality-{latest}.zip");
             await Download(http, release.Zip, zip, release.Sha256, latest);
             // The updater runs from temp so nothing in the app folder is in use while it installs.
-            File.Copy(updater, Path.Combine(UpdateFolder, UpdaterName), true);
+            File.Copy(updater, Path.Combine(stage, UpdaterName), true);
             _updateZip = zip;
             ShowNotice($"Split Personality {latest} is ready. It installs the next time Split Personality closes.");
             await RestartToUpdate();
@@ -188,7 +223,7 @@ public partial class MainWindow
         if (_updateZip == null) return;
         try
         {
-            Process.Start(new ProcessStartInfo(Path.Combine(UpdateFolder, UpdaterName))
+            Process.Start(new ProcessStartInfo(Path.Combine(Path.GetDirectoryName(_updateZip)!, UpdaterName))
             {
                 ArgumentList = { "--pid", Environment.ProcessId.ToString(), "--zip", _updateZip,
                     "--app", Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), "--from", AppVersion }
