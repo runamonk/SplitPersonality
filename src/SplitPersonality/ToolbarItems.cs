@@ -18,7 +18,7 @@ internal static class ToolbarItems
     {
         var keys = (names ?? DefaultKeys)
             // The toolbar's sizes button always did every folder.
-            .Select(n => n == "CalculateSizes" ? "CalculateAllSizes" : n == "Favorites" ? "Drives" : n)
+            .Select(n => n == "CalculateSizes" ? "CalculateAllSizes" : n == "Favorites" ? "Drives" : MainWindow.Renamed(n))
             .Where(n => n == Path || MainWindow.FindCommand(n) != null || CustomCommands.Find(n, commands) != null)
             .Distinct().ToList();
         if (!keys.Contains(Path)) keys.Add(Path);

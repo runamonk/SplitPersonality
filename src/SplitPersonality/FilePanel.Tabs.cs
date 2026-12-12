@@ -17,6 +17,8 @@ internal sealed class PanelTab
     public List<Location> Back = [], Forward = [];
     public SortColumn Sort;
     public bool Descending;
+    // What Ctrl+F last looked for from here, until the app closes.
+    public SearchQuery? LastSearch;
 }
 
 public partial class FilePanel
@@ -26,6 +28,12 @@ public partial class FilePanel
 
     internal int TabCount => _tabs.Count;
     internal int ShowingTab => _tabs.IndexOf(_tab);
+
+    internal SearchQuery? LastSearch
+    {
+        get => _tab.LastSearch;
+        set => _tab.LastSearch = value;
+    }
 
     internal IReadOnlyList<Location> TabLocations
     {

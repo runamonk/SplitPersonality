@@ -38,14 +38,28 @@ public partial class MainWindow
     {
         var cancel = new CancellationTokenSource();
         var job = new Job(cancel);
-        var label = new TextBlock { Text = title + "…", FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        // Each part has its own slot, so a number changing width doesn't shove the rest of the line about.
+        TextBlock Part(string text = "") => new() { Text = text, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var label = Part(title + "…");
+        label.MaxWidth = 360;
+        var count = Part();
+        count.TextAlignment = TextAlignment.Right;
+        var speed = Part();
+        var current = Part();
+        current.Opacity = 0.6;
+        var line = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*"), ColumnSpacing = 14, Children = { label, count, speed, current } };
+        Grid.SetColumn(count, 1);
+        Grid.SetColumn(speed, 2);
+        Grid.SetColumn(current, 3);
+        // Even-width digits, so the numbers don't wiggle as they tick over.
+        Avalonia.Controls.Documents.TextElement.SetFontFeatures(line, new FontFeatureCollection { FontFeature.Parse("tnum") });
         var bar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 4, MinHeight = 4, IsIndeterminate = true, VerticalAlignment = VerticalAlignment.Center };
         bar.Bind(ProgressBar.ForegroundProperty, new DynamicResourceExtension("AppAccentBrush"));
         var stop = new Button { Content = "Cancel", Classes = { "quiet" }, FontSize = 12, Padding = new Thickness(10, 3) };
         stop.Click += (_, _) => cancel.Cancel();
         var pause = new Button { Content = "Pause", Classes = { "quiet" }, FontSize = 12, Padding = new Thickness(10, 3) };
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,200,Auto,Auto"), ColumnSpacing = 12 };
-        row.Children.Add(label);
+        row.Children.Add(line);
         Grid.SetColumn(bar, 1);
         row.Children.Add(bar);
         Grid.SetColumn(pause, 2);
@@ -58,15 +72,44 @@ public partial class MainWindow
         _jobs.Add(job);
 
         var rate = new TransferRate();
+        long rateShown = 0;
+        double? speedNow = null;
+        OperationProgress? latest = null;
+        var paused = false;
+        // A slot only grows during a job, so what's after it stays put.
+        void Show(TextBlock part, string text)
+        {
+            part.Text = text;
+            part.Measure(Size.Infinity);
+            part.MinWidth = Math.Max(part.MinWidth, part.DesiredSize.Width);
+        }
         var progress = new Progress<OperationProgress>(p =>
         {
-            var count = p.FilesTotal > 0 ? $"{Math.Min(p.FilesDone + 1, p.FilesTotal)} of {p.FilesTotal}" : "";
-            var speed = rate.Add(Environment.TickCount64, p.Copied) is { } r ? TransferRate.Text(r, p.BytesDone, p.BytesTotal) : "";
-            label.Text = string.Join("  ·  ", new[] { title, count, speed, p.Current }.Where(s => s.Length > 0));
+            speedNow = rate.Add(Environment.TickCount64, p.Copied);
+            latest = p;
+        });
+        // Small files come by the hundred a second; the newest is shown a few times a second, which is all anyone can read.
+        var refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        refresh.Tick += (_, _) =>
+        {
+            if (latest is not { } p || paused) return;
+            latest = null;
+            var now = Environment.TickCount64;
+            label.Text = title;
+            if (count.MinWidth == 0 && p.FilesTotal > 0) Show(count, $"{p.FilesTotal} of {p.FilesTotal}"); // room for the widest it gets
+            if (speed.MinWidth == 0 && p.BytesTotal > 0) { Show(speed, "888 MB/s  ·  88 s left"); speed.Text = ""; } // and for the speed to come
+            Show(count, p.FilesTotal > 0 ? $"{Math.Min(p.FilesDone + 1, p.FilesTotal)} of {p.FilesTotal}" : "");
+            if (now - rateShown >= 1000)
+            {
+                rateShown = now;
+                Show(speed, speedNow is { } r ? TransferRate.Text(r, p.BytesDone, p.BytesTotal) : "");
+            }
+            current.Text = p.Current;
             var fraction = p.BytesTotal > 0 ? (double)p.BytesDone / p.BytesTotal : p.FilesTotal > 0 ? (double)p.FilesDone / p.FilesTotal : -1;
             bar.IsIndeterminate = fraction < 0;
             if (fraction >= 0) bar.Value = fraction * 100;
-        });
+        };
+        refresh.Start();
         var op = new Operation(Operations.Conflicts, AskConflict, progress, cancel.Token);
         // Holds the job at its next piece; the strip says so, since no progress comes while it waits.
         pause.Click += (_, _) =>
@@ -74,14 +117,16 @@ public partial class MainWindow
             if (op.IsPaused)
             {
                 op.Resume();
+                paused = false;
                 pause.Content = "Pause";
-                label.Text = title + "…";
+                speed.Text = "";
             }
             else
             {
                 op.Pause();
+                paused = true;
                 pause.Content = "Resume";
-                label.Text = title + "  ·  paused";
+                speed.Text = "paused";
             }
         };
         try
@@ -102,6 +147,7 @@ public partial class MainWindow
         }
         finally
         {
+            refresh.Stop();
             Jobs.Children.Remove(strip);
             _jobs.Remove(job);
         }
@@ -258,12 +304,12 @@ public partial class MainWindow
         {
             if (!move)
             {
-                await ExtractFromPanel(source, selected, target.Location.Path, confirm: true);
+                await ExtractFromPanel(source, selected, target.Location.Path, confirm: true, verb: "Copy");
                 return;
             }
             // A move out takes the files out, then deletes them from the archive, unless some were skipped.
             if (source.Archive is not { } index || !await PrepareEdit(index.ArchivePath)) return;
-            if (!await ExtractFromPanel(source, selected, target.Location.Path, confirm: true)) return;
+            if (!await ExtractFromPanel(source, selected, target.Location.Path, confirm: true, verb: "Move")) return;
             await RunJob($"Removing from {Path.GetFileName(index.ArchivePath)}", op => Archives.Delete(index.ArchivePath, selected.Select(e => e.Key!).ToList(), op));
             await RefreshArchive(index.ArchivePath);
             return;
@@ -395,13 +441,14 @@ public partial class MainWindow
 
     // From an archive panel: the chosen rows (folders bring everything in them) into a folder on disk.
     // True when everything came out, with nothing skipped.
-    private async Task<bool> ExtractFromPanel(FilePanel panel, IReadOnlyList<FileEntry> entries, string destination, bool confirm)
+    // Copying and moving out read as just that: the files, not the archive they're in.
+    private async Task<bool> ExtractFromPanel(FilePanel panel, IReadOnlyList<FileEntry> entries, string destination, bool confirm, string verb = "Extract")
     {
         if (panel.Archive is not { } index) return false;
         var name = Path.GetFileName(index.ArchivePath);
         if (confirm && Operations.ConfirmCopyMove)
         {
-            var chosen = await Prompt($"Extract {Describe(entries.Select(e => e.Name).ToList())}", $"From {name} to this folder:", destination, "Extract",
+            var chosen = await Prompt($"{verb} {Describe(entries.Select(e => e.Name).ToList())}", verb == "Extract" ? $"From {name} to this folder:" : "To this folder:", destination, verb,
                 text => string.IsNullOrWhiteSpace(text) ? "Type a folder." : null);
             if (chosen == null) return false;
             destination = PathRules.Normalize(chosen);
@@ -410,7 +457,8 @@ public partial class MainWindow
         var (ok, password) = await EnsurePassword(index.ArchivePath, items);
         if (!ok) return false;
         var skipped = 0;
-        var done = await RunJob($"Extracting from {name}", op =>
+        var doing = verb switch { "Copy" => "Copying", "Move" => "Moving", _ => "Extracting" };
+        var done = await RunJob(verb == "Extract" ? $"Extracting from {name}" : $"{doing} {Describe(entries.Select(e => e.Name).ToList())}", op =>
         {
             Archives.Extract(index.ArchivePath, password, items, panel.Location.Inner, destination, op);
             skipped = op.Skipped;
@@ -468,8 +516,8 @@ public partial class MainWindow
         if (move) foreach (var folder in sources.Select(Path.GetDirectoryName).OfType<string>().Distinct(PathRules.Comparer)) await RefreshShowing(folder);
     }
 
-    // Whole archives chosen in a folder panel. Where: the other panel, beside the archive, or a folder named after it.
-    private enum ExtractTo { OtherPanel, Here, OwnFolder }
+    // Whole archives chosen in a folder panel, each into a folder named after it: in the other panel or beside it.
+    private enum ExtractTo { OtherPanel, Here }
 
     private async Task ExtractSelected(bool toOther) => await ExtractArchives(toOther ? ExtractTo.OtherPanel : ExtractTo.Here);
 
@@ -486,11 +534,15 @@ public partial class MainWindow
         }
         var archives = panel.SelectedEntries.Where(e => !e.IsFolder && ArchiveFormats.IsArchive(e.Path)).ToList();
         if (archives.Count == 0) { ShowNotice("Pick one or more archives to extract."); return; }
-        if (where == ExtractTo.OtherPanel && Other(panel).Location.Kind != LocationKind.Folder) { ShowNotice("Open a folder in the other panel first."); return; }
-        if (where == ExtractTo.OtherPanel) { await ExtractArchiveFiles(archives.Select(a => a.Path).ToList(), Other(panel).Location.Path, ownFolder: false); return; }
+        if (where == ExtractTo.OtherPanel)
+        {
+            if (Other(panel).Location.Kind != LocationKind.Folder) { ShowNotice("Open a folder in the other panel first."); return; }
+            await ExtractArchiveFiles(archives.Select(a => a.Path).ToList(), Other(panel).Location.Path, ownFolder: true);
+            return;
+        }
         // Next to each archive: search results can come from several folders.
         foreach (var beside in archives.GroupBy(a => Path.GetDirectoryName(a.Path)!, StringComparer.OrdinalIgnoreCase))
-            if (!await ExtractArchiveFiles(beside.Select(a => a.Path).ToList(), beside.Key, ownFolder: where == ExtractTo.OwnFolder)) return;
+            if (!await ExtractArchiveFiles(beside.Select(a => a.Path).ToList(), beside.Key, ownFolder: true)) return;
     }
 
     // Archives on disk into a folder, or each into a new folder there named after it. Also used by a drop.
@@ -1024,11 +1076,15 @@ public partial class MainWindow
 
         var spot = new MenuSpot(this, panel, blank);
 
+        // In search results, where the file lives comes first, whatever the menu says.
+        var resultFirst = kind == LocationKind.Search && FindCommand("Open") is { } open && Emit(open) != null;
+        if (resultFirst) Line();
         // The user's order. Each item only shows where it makes sense.
         foreach (var key in MenuItems.Parse(_settings.Display?.Menu, _settings.Commands))
         {
             if (MenuItems.IsGroup(key)) AddButtons(MenuItems.Members(key), MenuItems.LookOf(key) ?? standardLook);
             else if (key == MenuItems.Separator) Line();
+            else if (resultFirst && key == "Open") continue;
             else if (FindCommand(key) is { } builtIn) Emit(builtIn);
             else if (CustomCommands.Find(key, _settings.Commands) is { } command) AddCommand(command);
         }

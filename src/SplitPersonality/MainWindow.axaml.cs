@@ -69,7 +69,8 @@ public partial class MainWindow : Window
             _driveCheck.Start();
             _started = true;
             OpenSentFolders();
-            RepairExplorerIntegration();
+            // Tests bring their own settings file, and must leave Windows' folder handling alone.
+            if (settingsPath == null) RepairExplorerIntegration();
         };
         _driveCheck.Tick += async (_, _) => await DrivesChanged();
         PositionChanged += (_, _) =>
@@ -613,15 +614,17 @@ public partial class MainWindow : Window
 
     private async void QuickOpen_Click(object? sender, RoutedEventArgs e) => await Run(QuickOpen);
 
-    // Ctrl+F: the results open in a new tab beside this one. From a results tab it starts from that search.
+    // Ctrl+F: the results open in a new tab beside this one, once something's found. From a results tab it starts
+    // from that search; from any other tab, from what was last looked for there, in the folder it's on now.
     internal async Task Search(FilePanel panel)
     {
-        var last = panel.Location.Search?.Query;
-        var root = last?.Root ?? panel.Location.DiskFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (await ShowOwnedDialogAsync<SearchQuery?>(new SearchDialog(_settings, root, last)) is not { } query) return;
-        Remember(s => s.RememberSearch(query.Name, query.Text));
-        var run = new SearchRun(query);
-        run.Start();
+        var results = panel.Location.Search?.Query;
+        var root = results?.Root ?? panel.Location.DiskFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var dialog = new SearchDialog(_settings, root, results ?? panel.LastSearch);
+        var run = await ShowOwnedDialogAsync<SearchRun?>(dialog);
+        if (results == null && dialog.Criteria is { } criteria) panel.LastSearch = criteria;
+        if (run == null) return;
+        Remember(s => s.RememberSearch(run.Query.Name, run.Query.Text));
         SetActive(panel);
         await panel.NewTab(Location.Searching(run));
         panel.FocusList();

@@ -2023,9 +2023,11 @@ public sealed class WindowTests : IDisposable
         var dialog = (SearchDialog)await DialogOf(window);
         Assert.Equal(Left, dialog.FindControl<TextBox>("RootBox")!.Text);
         fill(dialog);
+        var tabs = panel.TabCount;
         dialog.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == "Search")
             .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        await Settle(() => panel.Location.Search is { Done: true });
+        // The results get a tab once something's found.
+        await Settle(() => panel.TabCount > tabs && panel.Location.Search is { Done: true });
         Dispatcher.UIThread.RunJobs();
         return panel;
     }
@@ -2034,30 +2036,48 @@ public sealed class WindowTests : IDisposable
     public async Task ArchivesInSearchResultsCanBeExtracted()
     {
         var sub = Directory.CreateDirectory(Path.Combine(Left, "deeper")).FullName;
-        Archives.Create(Path.Combine(Left, "one.zip"), [Path.Combine(Left, "notes.md")], new ArchiveOptions(), new Operation());
-        Archives.Create(Path.Combine(sub, "two.zip"), [Path.Combine(Left, "report 2.txt")], new ArchiveOptions(), new Operation());
+        string[] two = [Path.Combine(Left, "notes.md"), Path.Combine(Left, "report 2.txt")];
+        Archives.Create(Path.Combine(Left, "one.zip"), two, new ArchiveOptions(), new Operation());
+        Archives.Create(Path.Combine(sub, "two.zip"), two, new ArchiveOptions(), new Operation());
+        // Already one folder, and one file: these still get a folder named after the archive.
+        Archives.Create(Path.Combine(sub, "pack.zip"), [Path.Combine(Left, "photos")], new ArchiveOptions(), new Operation());
+        Archives.Create(Path.Combine(sub, "single.zip"), [Path.Combine(Left, "report 10.txt")], new ArchiveOptions(), new Operation());
+        // Menus saved with the commands that were folded in get the two that are left.
         var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false),
-            Display: new DisplaySettings(Menu: ["ExtractHere", "ExtractToFolder", "ExtractToOther"])));
+            Display: new DisplaySettings(Menu: ["ExtractHere", "ExtractToFolder", "ExtractToOther", "ExtractToOtherFolders", "ExtractAll"])));
         var panel = await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "*.zip");
-        Assert.Equal(["one.zip", "two.zip"], Names(panel).Order());
+        Assert.Equal(["one.zip", "pack.zip", "single.zip", "two.zip"], Names(panel).Order());
         panel.SelectAll();
         var menu = window.ShowContextMenu(panel, panel.List);
         var items = menu.Items.OfType<MenuItem>().ToList();
         menu.Close();
-        Assert.Equal(["Extract here", "Extract each to its own folder", "Extract to the other panel"], items.Select(i => i.Header as string));
+        // Where a result lives always comes first, with a line under it.
+        Assert.Equal(["Show in its folder", "Extract here", "Extract to the other panel"], items.Select(i => i.Header as string));
+        Assert.IsType<Separator>(menu.Items[1]);
 
-        // Each goes beside its own archive, not into the folder the search started from.
+        // Each goes into a folder named after it beside the archive, not in the folder the search started from.
         items[1].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
-        await Settle(() => File.Exists(Path.Combine(Left, "one", "notes.md")) && File.Exists(Path.Combine(sub, "two", "report 2.txt")), tries: 200);
+        await Settle(() => File.Exists(Path.Combine(Left, "one", "notes.md")) && File.Exists(Path.Combine(sub, "two", "report 2.txt"))
+            && File.Exists(Path.Combine(sub, "pack", "photos", "beach.jpg")) && File.Exists(Path.Combine(sub, "single", "report 10.txt")), tries: 200);
         Assert.False(Directory.Exists(Path.Combine(Left, "two")));
+
+        // Or the same in the other panel.
+        items[2].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        await Settle(() => File.Exists(Path.Combine(Right, "one", "notes.md")) && File.Exists(Path.Combine(Right, "two", "report 2.txt"))
+            && File.Exists(Path.Combine(Right, "pack", "photos", "beach.jpg")) && File.Exists(Path.Combine(Right, "single", "report 10.txt")), tries: 200);
+
+        // A second time, the folders get free names rather than mixing in.
+        await window.ExtractArchiveFiles([Path.Combine(sub, "pack.zip")], Right, ownFolder: true);
+        Assert.True(File.Exists(Path.Combine(Right, "pack (2)", "photos", "beach.jpg")));
 
         // Other things that work on files anywhere on disk show here too.
         window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false),
-            Display: new DisplaySettings(Menu: ["CopyAs", "MoveAs", "Explorer", "Terminal", "AddToArchive"])));
+            Display: new DisplaySettings(Menu: ["CopyAs", "MoveAs", "Open", "Explorer", "Terminal", "AddToArchive"])));
         panel = await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "two.zip");
         panel.SelectAll();
         menu = window.ShowContextMenu(panel, panel.List);
-        Assert.Equal(["Copy as…", "Move as…", "Show in Explorer", "Open terminal here"], menu.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        // Listed in the menu as well, it still shows once, at the top.
+        Assert.Equal(["Show in its folder", "Copy as…", "Move as…", "Show in Explorer", "Open terminal here"], menu.Items.OfType<MenuItem>().Select(i => i.Header as string));
         menu.Close();
     }
 
@@ -2073,9 +2093,9 @@ public sealed class WindowTests : IDisposable
         Assert.Equal("Search: *.jpg *.md", FilePanel.TabTitle(panel.Location));
         Assert.Equal(["*.jpg *.md"], window.Settings.RecentNames!);
 
-        // Enter on a result opens its folder in another new tab, with it picked; the results stay.
+        // Show in its folder opens the result's folder in another new tab, with it picked; the results stay.
         panel.Select("beach.jpg");
-        await panel.OpenCurrent();
+        await panel.ShowInItsFolder();
         Assert.Equal(3, panel.TabCount);
         Assert.Equal(Path.Combine(Left, "photos"), panel.Location.Path);
         Assert.Equal("beach.jpg", panel.Current!.Name);
@@ -2083,6 +2103,16 @@ public sealed class WindowTests : IDisposable
         await panel.SwitchTab(1);
         Assert.Equal(LocationKind.Search, panel.Location.Kind);
         Assert.Equal(2, Names(panel).Count);
+
+        // Enter on an archive opens it in a new tab of its own, as it would in its folder.
+        Archives.Create(Path.Combine(Left, "photos", "pack.zip"), [Path.Combine(Left, "notes.md")], new ArchiveOptions(), new Operation());
+        panel = await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "pack.zip");
+        var tabs = panel.TabCount;
+        panel.Select("pack.zip");
+        await panel.OpenCurrent();
+        Assert.Equal(tabs + 1, panel.TabCount);
+        Assert.Equal(LocationKind.Archive, panel.Location.Kind);
+        Assert.Equal(["notes.md"], Names(panel));
     }
 
     [AvaloniaFact]
@@ -2296,6 +2326,52 @@ public sealed class WindowTests : IDisposable
         var search = Panel(window, "LeftPanel").Location.Search!;
         Assert.Equal("sand", search.Query.Text);
         Assert.Equal(["beach.jpg"], search.Snapshot().Select(e => e.Name));
+    }
+
+    [AvaloniaFact]
+    public async Task NothingFoundStaysInTheDialogAndTheTabRemembers()
+    {
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));
+        var panel = Panel(window, "LeftPanel");
+        panel.FocusList();
+        Key(window, Avalonia.Input.Key.F, RawInputModifiers.Control);
+        var dialog = (SearchDialog)await DialogOf(window);
+        var name = dialog.FindControl<ComboBox>("NameBox")!;
+        var search = dialog.FindControl<Button>("SearchButton")!;
+        var status = dialog.FindControl<TextBlock>("Status")!;
+
+        // Nothing found: no empty tab, and the dialog stays with the search in it to fix.
+        name.Text = "*.nope";
+        search.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => status.Text == "Nothing found.");
+        Assert.True(dialog.IsVisible);
+        Assert.True(search.IsEnabled);
+        Assert.Equal(1, panel.TabCount);
+        Assert.Equal("*.nope", name.Text);
+
+        // Fixed, it finds something and the results open.
+        name.Text = "*.md";
+        search.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => panel.TabCount == 2 && panel.Location.Search is { Done: true });
+        Assert.False(dialog.IsVisible);
+        Assert.Equal(["notes.md"], Names(panel));
+
+        // Back on the folder's tab, Ctrl+F starts from what was looked for there.
+        await panel.SwitchTab(0);
+        panel.FocusList();
+        Key(window, Avalonia.Input.Key.F, RawInputModifiers.Control);
+        var again = (SearchDialog)await DialogOf(window);
+        Assert.Equal("*.md", again.FindControl<ComboBox>("NameBox")!.Text);
+        Assert.Equal(Left, again.FindControl<TextBox>("RootBox")!.Text);
+        again.Close();
+
+        // Another tab has its own, and starts empty.
+        var other = Panel(window, "RightPanel");
+        other.FocusList();
+        Key(window, Avalonia.Input.Key.F, RawInputModifiers.Control);
+        var fresh = (SearchDialog)await DialogOf(window);
+        Assert.True(string.IsNullOrEmpty(fresh.FindControl<ComboBox>("NameBox")!.Text));
+        fresh.Close();
     }
 
     [AvaloniaFact]
