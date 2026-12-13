@@ -33,5 +33,25 @@ public class ThemeCatalogTests : IDisposable
         Assert.Equal(written, File.GetLastWriteTimeUtc(catalog.FilePath));
     }
 
+    // A restyled built-in: an unchanged old copy takes the new look in its place, even in use; an edited one is left alone.
+    [Fact]
+    public void AnUnchangedOldTokyoNightGetsTheNewLook()
+    {
+        var catalog = new ThemeCatalog(Path.Combine(_folder, "settings.json"));
+        var old = new AppColorTheme("Tokyo Night", true, "#1A1B26", "#C0CAF5", "#7AA2F7", "#283457", "#7DCFFF", "#3B4261", "#BB9AF7", Code: "#24283B");
+        var now = AppThemes.All.Single(t => t.Name == "Tokyo Night");
+        Assert.NotEqual(old, now);
+        File.WriteAllText(catalog.FilePath, ThemeCatalog.Serialize([AppThemes.All[0], old, AppThemes.All[1]]));
+        catalog.Reload("Tokyo Night");
+        Assert.Equal(now, catalog.Themes[1]);
+        Assert.Single(catalog.Themes, t => t.Name == "Tokyo Night");
+
+        var edited = old with { Accent = "#123456" };
+        File.WriteAllText(catalog.FilePath, ThemeCatalog.Serialize([AppThemes.All[0], edited]));
+        catalog.Reload();
+        Assert.Contains(edited, catalog.Themes);
+        Assert.DoesNotContain(now, catalog.Themes);
+    }
+
     public void Dispose() => Directory.Delete(_folder, true);
 }
