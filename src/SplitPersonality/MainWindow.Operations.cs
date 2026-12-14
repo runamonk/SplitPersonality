@@ -846,6 +846,11 @@ public partial class MainWindow
         var context = new CommandContext(FolderOf(panel), FolderOf(other),
             OnDisk(panel) ? panel.Current?.Path : null, OnDisk(panel) ? panel.SelectedEntries.Select(e => e.Path).ToList() : [],
             OnDisk(other) ? other.Current?.Path : null);
+        if (CustomCommands.RunsForEach(command.Command))
+        {
+            _ = RunForEach(command, panel.Location.Kind == LocationKind.Search, context);
+            return;
+        }
         var (line, missing) = CustomCommands.Expand(command.Command, context);
         if (line == null) { ShowNotice($"{command.Name} needs {missing}."); return; }
         var (file, arguments) = SplitCommand(line);
@@ -858,6 +863,39 @@ public partial class MainWindow
             if (started != null) _ = WatchStart(started, command.Name);
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice($"Can't start {command.Name}: {e.Message}"); }
+    }
+
+    // Runs the command once per picked item, one after another so they don't trip over each other.
+    // In each run the item is the file under the cursor too, so {name}, {ext} and the rest follow it.
+    private async Task RunForEach(CustomCommand command, bool inResults, CommandContext context)
+    {
+        if (context.Files.Count == 0) { ShowNotice($"{command.Name} needs something picked."); return; }
+        var failed = new List<string>();
+        for (var i = 0; i < context.Files.Count; i++)
+        {
+            var item = context.Files[i];
+            var one = context with { File = item, Files = [item], Folder = inResults ? Path.GetDirectoryName(item) : context.Folder };
+            var (line, missing) = CustomCommands.Expand(command.Command, one);
+            if (line == null) { ShowNotice($"{command.Name} needs {missing}."); return; }
+            var (file, arguments) = SplitCommand(line);
+            if (file.Length == 0) { ShowNotice($"{command.Name} has no command to run."); return; }
+            StatusText.Text = $"{command.Name}: {Path.GetFileName(item)} ({i + 1} of {context.Files.Count})";
+            try
+            {
+                using var started = Process.Start(new ProcessStartInfo(file, arguments)
+                    { UseShellExecute = true, WorkingDirectory = one.Folder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) });
+                if (started == null) continue;
+                await started.WaitForExitAsync();
+                if (started.ExitCode != 0) failed.Add($"{Path.GetFileName(item)} (exit code {started.ExitCode})");
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                ShowNotice($"Can't start {command.Name}: {e.Message}");
+                return;
+            }
+        }
+        if (failed.Count == 0) StatusText.Text = $"{command.Name} ran for {context.Files.Count} item{(context.Files.Count == 1 ? "" : "s")}";
+        else ShowNotice($"{command.Name} failed for {string.Join(", ", failed.Take(5))}{(failed.Count > 5 ? $" and {failed.Count - 5} more" : "")}.");
     }
 
     // A program that quits at once with an error usually means a wrong command line. Say so, rather than nothing.

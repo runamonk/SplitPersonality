@@ -601,6 +601,20 @@ public sealed class WindowTests : IDisposable
         Assert.Contains("needs a folder on disk", window.FindControl<TextBlock>("NoticeText")!.Text);
     }
 
+    [AvaloniaFact]
+    public async Task EachRunsTheCommandOncePerPickedItem()
+    {
+        // Copies each picked file to the other panel under a new name made from its own.
+        var command = new CustomCommand("abc", "Copy each", "cmd.exe /c copy {eachfile} {other}\\{basename}.copy");
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false), Commands: [command]));
+        var left = Panel(window, "LeftPanel");
+        left.Select("report 2.txt");
+        left.List.SelectedItems!.Add(left.List.ItemsSource!.Cast<FileRow>().Single(r => r.Name == "notes.md"));
+        window.RunCommand(command, left);
+        await Settle(() => File.Exists(Path.Combine(Right, "report 2.copy")) && File.Exists(Path.Combine(Right, "notes.copy")), tries: 200);
+        await Settle(() => window.FindControl<TextBlock>("StatusText")!.Text == "Copy each ran for 2 items", tries: 200);
+    }
+
     // Moving rows around used to leave two drawn on top of each other.
     [AvaloniaFact]
     public async Task ReorderingTheMenuKeepsEveryRowInItsOwnPlace()
