@@ -34,6 +34,7 @@ internal static partial class CustomCommands
         ("Under the cursor", [("{file}", "Its full path"), ("{name}", "Its name"), ("{basename}", "Its name without the extension"),
             ("{ext}", "Its extension, without the dot")]),
         ("Everything picked", [("{files}", "Their full paths"), ("{names}", "Their names")]),
+        ("Once per picked item", [("{eachfile}", "Runs the command for each one in turn, with its full path; {name} and the rest follow it")]),
         ("The other panel", [("{other}", "Its folder"), ("{otherfile}", "The full path under its cursor")]),
         ("Windows folders", [("%USERPROFILE%", "Your home folder"), ("%APPDATA%", "Roaming app data"),
             ("%LOCALAPPDATA%", "Local app data"), ("%PROGRAMFILES%", "Program Files"), ("%TEMP%", "Temp")])
@@ -61,6 +62,7 @@ internal static partial class CustomCommands
                 "folder" or "sourcepath" => Value(context.Folder, "a folder on disk"),
                 "other" or "destpath" => Value(context.OtherFolder, "a folder on disk in the other panel"),
                 "file" or "filepath" => Value(context.File, "a file under the cursor"),
+                "eachfile" => Value(context.File, "something picked"),
                 "foldername" => Value(context.Folder == null ? null : NameOf(context.Folder), "a folder on disk"),
                 "name" => Value(context.File == null ? null : NameOf(context.File), "a file under the cursor"),
                 "basename" => Value(context.File == null ? null : Path.GetFileNameWithoutExtension(NameOf(context.File)), "a file under the cursor"),
@@ -113,6 +115,12 @@ internal static partial class CustomCommands
         catch (ArgumentException) { return null; }
     }
 
+    // {eachfile} makes the command run once per picked item.
+    public static bool RunsForEach(string command) => EachCode().IsMatch(Environment.ExpandEnvironmentVariables(command));
+
     [GeneratedRegex(@"\{(\w+)\}")]
     private static partial Regex Code();
+
+    [GeneratedRegex(@"\{eachfile\}", RegexOptions.IgnoreCase)]
+    private static partial Regex EachCode();
 }

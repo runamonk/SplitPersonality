@@ -18,6 +18,7 @@ public sealed class CustomCommandTests
     [InlineData("ffmpeg -i {file} {basename}.mp3", "ffmpeg -i \"C:\\Work\\My Repo\\read me.txt\" \"read me\".mp3")]
     [InlineData("tool {ext}", "tool txt")]
     [InlineData("tool {names}", "tool \"read me.txt\" a.txt")]
+    [InlineData("docker cp {eachfile} box:/app/{name}", "docker cp \"C:\\Work\\My Repo\\read me.txt\" box:/app/\"read me.txt\"")]
     [InlineData("diff {file} {otherfile}", "diff \"C:\\Work\\My Repo\\read me.txt\" D:\\Out\\old.txt")]
     public void CodesAreFilledIn(string command, string expected) => Assert.Equal(expected, CustomCommands.Expand(command, Here).Line);
 

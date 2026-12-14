@@ -146,6 +146,7 @@ Directory Opus's `{sourcepath}`, `{destpath}` and `{filepath}` work too, so its 
 | `{file}` / `{name}` | The item under the cursor, as a path / just its name |
 | `{basename}` / `{ext}` | Its name without the extension / the extension without the dot |
 | `{files}` / `{names}` | Everything picked, as paths / just names |
+| `{eachfile}` | Runs the command once per picked item, one after another, with that item's path. `{name}`, `{basename}`, `{ext}` and `{file}` follow the same item, so `docker cp {eachfile} box:/app/{name}` copies each one |
 | `{other}` / `{otherfile}` | The other panel's folder / the item under its cursor (for diff tools) |
 
 Paths with spaces get quotes, unless the code is already in quotes. `%VARIABLES%` are expanded.
