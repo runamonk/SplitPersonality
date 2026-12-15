@@ -109,6 +109,10 @@ had last time (or the fixed folders set in Settings), then your home folder.
   Files copied over Remote Desktop (or out of Outlook) arrive as contents rather than paths: pasting them into a
   folder reads them straight off the clipboard, with SP's own progress, conflict questions, Pause and Cancel.
 - Panels refresh by themselves when files change on disk.
+- Only a row's name picks it, as in Directory Opus. Clicking beside the name (in Size, Type, Modified or past
+  them) clears the selection and outlines that file, and right-clicking there gives the folder's menu, the same
+  as blank space, so even a full list has room for it. Only the name is highlighted when picked.
+  Settings > Panels > Select the whole row turns this off.
 - Open (Enter) with the Windows default program, or **Open with…** to pick one. F4 opens in Notepad (or your own command on F4).
 - **Properties** (Alt+Enter) is SP's own window: location, size (folders are counted while it's open), created,
   modified and accessed dates you can type over or set to Now, and the Read-only, Hidden, System and Archive

@@ -80,7 +80,11 @@ public partial class FilePanel : UserControl
         List.AddHandler(PointerPressedEvent, NameHeader_Pressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         List.AddHandler(PointerReleasedEvent, (_, _) => Dispatcher.UIThread.Post(NameFillsAgain, DispatcherPriority.Background), RoutingStrategies.Bubble, handledEventsToo: true);
         List.SizeChanged += (_, _) => NameFillsAgain();
-        List.SelectionChanged += (_, _) => UpdateStatus();
+        List.SelectionChanged += (_, _) =>
+        {
+            if (List.SelectedItems.Count > 0) SetCaret(null);
+            UpdateStatus();
+        };
         List.ContextRequested += List_ContextRequested;
         DragDrop.SetAllowDrop(List, true);
         List.AddHandler(DragDrop.DragOverEvent, List_DragOver);
@@ -1056,6 +1060,7 @@ public partial class FilePanel : UserControl
             _placeWidths = null;
         }
         var display = Host?.Settings.Display ?? new();
+        Classes.Set("byname", display.PickByName);
         var hidden = search != null ? display.HiddenResultColumns ?? HiddenInResultsAtFirst : display.HiddenColumns ?? [];
         foreach (var column in List.Columns)
         {
@@ -1133,7 +1138,7 @@ public partial class FilePanel : UserControl
 
     private async void List_DoubleTapped(object? sender, TappedEventArgs e)
     {
-        if ((e.Source as Visual)?.FindAncestorOfType<DataGridRow>(includeSelf: true) == null) return;
+        if (!OnRow(e.Source, v => e.GetPosition(v))) return;
         await OpenCurrent();
     }
 
@@ -1232,12 +1237,52 @@ public partial class FilePanel : UserControl
 
     private FileRow? RowAt(object? source) => ((source as Visual)?.FindAncestorOfType<DataGridRow>(includeSelf: true))?.DataContext as FileRow;
 
+    // Whether a click on a row counts as on it. With PickByName only the Name cell does; beside it is the folder,
+    // as on blank space. The cell itself is checked, so a list scrolled sideways still gets it right.
+    private bool OnRow(object? source, Func<Visual, Point> at)
+    {
+        if ((source as Visual)?.FindAncestorOfType<DataGridRow>(includeSelf: true) is not { } row) return false;
+        if (Host?.Settings.Display?.PickByName == false) return true;
+        // Name is always the first column, and the columns can't be reordered.
+        if (row.GetVisualDescendants().OfType<DataGridCell>().FirstOrDefault() is not { } name) return true;
+        var x = at(name).X;
+        return x >= 0 && x < name.Bounds.Width;
+    }
+
+    private FileRow? _caret;
+
+    private void SetCaret(FileRow? row)
+    {
+        if (_caret != null) _caret.Caret = false;
+        _caret = row;
+        if (row != null) row.Caret = true;
+    }
+
+    // The last right-click was beside a name, so its menu is the folder's.
+    private bool _besideName;
+
     private void List_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
         var point = e.GetCurrentPoint(List);
         var row = RowAt(e.Source);
         _collapseTo = null;
         _dragPress = null;
+        _besideName = false;
+        if (row != null && !OnRow(e.Source, v => e.GetPosition(v)))
+        {
+            // Beside a name: the selection goes and the row is just outlined; a right-click is about the folder.
+            e.Handled = true;
+            List.Focus();
+            if (point.Properties.IsRightButtonPressed) _besideName = true;
+            if (point.Properties.IsRightButtonPressed || point.Properties.IsLeftButtonPressed && e.KeyModifiers == KeyModifiers.None)
+            {
+                // Picking it first moves the keyboard cursor there; clearing keeps the cursor.
+                List.SelectedItem = row;
+                List.SelectedItems.Clear();
+                SetCaret(row);
+            }
+            return;
+        }
         if (point.Properties.IsRightButtonPressed)
         {
             // Right-clicking a row outside the selection picks it, as Explorer does.
@@ -1294,7 +1339,10 @@ public partial class FilePanel : UserControl
         }
         // A click that lands on no row is about the folder itself; the keyboard's menu key is about the selection.
         var mouse = e.TryGetPosition(List, out _);
-        var blank = RowAt(e.Source) == null && mouse;
+        var blank = (RowAt(e.Source) == null || _besideName) && mouse;
+        _besideName = false;
+        // A folder's menu has nothing picked, or file items would creep back in.
+        if (blank) List.SelectedItems.Clear();
         // Shift+right-click is Windows' own menu, as in Explorer.
         if (mouse && MainWindow.ShiftHeld() && Host != null && Host.ShowWindowsMenu(this, blank, extended: true)) return;
         Host?.ShowContextMenu(this, List, blank);

@@ -17,6 +17,19 @@ public sealed class FileRow : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
     private long? _folderSize;
+    private bool _caret;
+
+    // Outlined: the file a click beside its name landed on, while nothing is picked.
+    public bool Caret
+    {
+        get => _caret;
+        internal set
+        {
+            if (_caret == value) return;
+            _caret = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Caret)));
+        }
+    }
     private string? _working;
 
     // Shown in the Size column while the folder is being measured.
