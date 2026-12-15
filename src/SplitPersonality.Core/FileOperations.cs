@@ -54,9 +54,12 @@ public static class FileOperations
         {
             op.Token.ThrowIfCancellationRequested();
             op.Starting(Path.GetFileName(path));
-            if (recycle && OperatingSystem.IsWindows() && CanRecycle(path)) Recycle(path);
-            else if (Directory.Exists(path)) DeleteFolder(path);
-            else if (File.Exists(path)) DeleteFile(path);
+            op.Try(Path.GetFileName(path), () =>
+            {
+                if (recycle && OperatingSystem.IsWindows() && CanRecycle(path)) Recycle(path);
+                else if (Directory.Exists(path)) DeleteFolder(path);
+                else if (File.Exists(path)) DeleteFile(path);
+            });
             op.FileDone();
         }
     }
@@ -381,8 +384,10 @@ public static class FileOperations
             op.FileDone();
             return false;
         }
-        WriteCopy(info, destination, op);
-        return true;
+        if (op.Try(info.Name, () => WriteCopy(info, destination, op))) return true;
+        op.Bytes(info.Length);
+        op.FileDone();
+        return false;
     }
 
     // Written beside the destination and swapped in only once whole, so a failure or Cancel leaves
@@ -441,7 +446,8 @@ public static class FileOperations
             if (CopyFile(source, target, op))
             {
                 op.Token.ThrowIfCancellationRequested();
-                DeleteFile(source);
+                // Skipped, the original stays: the copy is already there.
+                op.Try(info.Name, () => DeleteFile(source));
             }
             return;
         }
@@ -455,16 +461,22 @@ public static class FileOperations
         var size = info.Length;
         ClearReadOnly(destination);
         // A rename only: never Windows' copy behind the scenes.
-        if (Links.TryRename(source, destination, replace: true))
+        var renamed = false;
+        if (!op.Try(info.Name, () => renamed = Links.TryRename(source, destination, replace: true)) || renamed)
         {
             op.Bytes(size);
             op.FileDone();
             return;
         }
         // On another volume after all.
-        WriteCopy(info, destination, op);
+        if (!op.Try(info.Name, () => WriteCopy(info, destination, op)))
+        {
+            op.Bytes(size);
+            op.FileDone();
+            return;
+        }
         op.Token.ThrowIfCancellationRequested();
-        DeleteFile(source);
+        op.Try(info.Name, () => DeleteFile(source));
     }
 
     private static void MoveFolder(string source, string target, Operation op)
@@ -490,11 +502,16 @@ public static class FileOperations
             // Counted before the rename, so Cancel while counting comes before anything moves and never after.
             var tally = Tally(source, op.Token);
             op.Token.ThrowIfCancellationRequested();
-            if (Links.TryRename(source, target))
+            // Something inside in use stops the one rename; then it goes piece by piece, so only that file is asked about.
+            try
             {
-                Done(op, tally);
-                return;
+                if (Links.TryRename(source, target))
+                {
+                    Done(op, tally);
+                    return;
+                }
             }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && op.AskTrouble != null) { }
         }
         // Otherwise piece by piece, merging into what's there. The source goes only once it's empty,
         // so anything skipped stays where it was.
@@ -620,14 +637,37 @@ public static class FileOperations
         catch (Exception e) when (e is ArgumentException or IOException) { return false; }
     }
 
+    // Windows' own Recycle Bin move, without its error boxes: a file in use comes back as an IOException,
+    // so the job can ask about it (and skip the rest like it) itself. Something too big for the bin still
+    // gets Windows' warning before it would go for good.
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static void Recycle(string path)
     {
-        if (Directory.Exists(path))
-            Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin, Microsoft.VisualBasic.FileIO.UICancelOption.ThrowException);
-        else if (File.Exists(path))
-            Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin, Microsoft.VisualBasic.FileIO.UICancelOption.ThrowException);
+        if (!Directory.Exists(path) && !File.Exists(path)) return;
+        const ushort silent = 0x4, noConfirmation = 0x10, allowUndo = 0x40, noErrorUi = 0x400, wantNukeWarning = 0x4000;
+        var request = new ShFileOp { Func = 3, From = Path.GetFullPath(path) + "\0", Flags = silent | noConfirmation | allowUndo | noErrorUi | wantNukeWarning };
+        var code = SHFileOperation(ref request);
+        // Aborted with no error: the warning that it would go for good was turned down, so it stays.
+        if (code == 0 && request.AnyAborted) throw new IOException("Too big for the Recycle Bin, and not deleted for good.");
+        if (code == 0) return;
+        throw code == 5 ? new UnauthorizedAccessException(new System.ComponentModel.Win32Exception(code).Message)
+            : new IOException(code < 0x71 ? new System.ComponentModel.Win32Exception(code).Message
+                : $"Windows couldn't move it to the Recycle Bin (error 0x{code:X}).");
     }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private struct ShFileOp
+    {
+        public IntPtr Owner;
+        public uint Func;
+        public string From;
+        public string? To;
+        public ushort Flags;
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] public bool AnyAborted;
+        public IntPtr Mappings;
+        public string? Title;
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int SHFileOperation(ref ShFileOp request);
 }

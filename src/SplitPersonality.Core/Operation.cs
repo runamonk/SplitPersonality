@@ -7,6 +7,10 @@ public enum ConflictChoice { Overwrite, Skip, KeepBoth, Cancel }
 public sealed record ConflictInfo(string Target, string SourceName, long? SourceSize, DateTime? SourceModified, long? TargetSize, DateTime? TargetModified);
 public sealed record ConflictAnswer(ConflictChoice Choice, bool ForAll = false);
 
+// What to do about an item that can't be done right now, such as a file another program has open.
+public enum TroubleChoice { Retry, Skip, Cancel }
+public sealed record TroubleAnswer(TroubleChoice Choice, bool ForAll = false);
+
 // Files and bytes so far. Total is 0 while it is still unknown.
 // Copied counts only bytes that were really read and written, not skips or same-drive moves, so a speed can come from it.
 public sealed record OperationProgress(string Current, int FilesDone, int FilesTotal, long BytesDone, long BytesTotal, long Copied = 0);
@@ -27,6 +31,36 @@ public sealed class Operation(ConflictMode mode = ConflictMode.Ask, Func<Conflic
     public int FilesDone => _filesDone;
     // Files left alone because the person chose Skip.
     public int Skipped { get; private set; }
+    // Asked about an item that fails (its name, why), on the worker thread. Without it a failure stops the job.
+    public Func<string, string, TroubleAnswer>? AskTrouble { get; init; }
+    private bool _skipTrouble;
+
+    // Does one item; when it fails, asks whether to try again, skip it (or every one that fails from now on) or stop.
+    // False when it was skipped.
+    public bool Try(string name, Action action)
+    {
+        while (true)
+        {
+            // What a failed attempt had counted is taken back, so a retry or skip doesn't count it twice.
+            var (bytes, copied) = (_bytesDone, _copied);
+            try
+            {
+                action();
+                return true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && AskTrouble != null)
+            {
+                (_bytesDone, _copied) = (bytes, copied);
+                var answer = _skipTrouble ? new TroubleAnswer(TroubleChoice.Skip) : AskTrouble!(name, e.Message);
+                if (answer.Choice == TroubleChoice.Cancel) throw new OperationCanceledException(Token);
+                if (answer.Choice == TroubleChoice.Retry) continue;
+                if (answer.ForAll) _skipTrouble = true;
+                Skipped++;
+                return false;
+            }
+        }
+    }
+
     // A copy or move found links among its sources, which another copy engine might follow. Also true when it
     // stopped, or found folders it couldn't look into, before it could tell: false only when it looked through everything.
     public bool HasLinks { get; internal set; }
