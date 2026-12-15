@@ -678,11 +678,13 @@ public sealed class WindowTests : IDisposable
         // Out of the Recycle Bin and back where it was: that entry, not just anything deleted from there.
         left.Select("report 10.txt");
         left.FocusList();
+        var before = window.NextUndo;
         Key(window, Avalonia.Input.Key.Delete);
         var confirm = await DialogOf(window);
         confirm.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Delete").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         var ten = Path.Combine(Left, "report 10.txt");
-        await Settle(() => !File.Exists(ten), tries: 200);
+        // The file goes before the job ends, and Undo waits for running jobs; so wait for the delete to be undoable.
+        await Settle(() => !File.Exists(ten) && window.NextUndo != before, tries: 200);
         left.FocusList();
         Key(window, Avalonia.Input.Key.Z, RawInputModifiers.Control);
         await Settle(() => File.Exists(ten), tries: 200);
