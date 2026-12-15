@@ -257,7 +257,11 @@ public partial class MainWindow : Window
         PanelSplitter.IsVisible = !_single;
         PanelsGrid.ColumnDefinitions[0].Width = !LeftPanel.IsVisible ? new GridLength(0) : new GridLength(_single ? 1 : _share, GridUnitType.Star);
         PanelsGrid.ColumnDefinitions[2].Width = !RightPanel.IsVisible ? new GridLength(0) : new GridLength(_single ? 1 : 1 - _share, GridUnitType.Star);
-        foreach (var panel in new[] { LeftPanel, RightPanel }) panel.UpdateTabs();
+        foreach (var panel in new[] { LeftPanel, RightPanel })
+        {
+            panel.UpdateTabs();
+            panel.BuildToolbar();
+        }
         UpdateSharedTabs();
     }
 
@@ -826,6 +830,7 @@ public partial class MainWindow : Window
 
     internal async Task SwapPanels()
     {
+        if (_single) return;
         var left = LeftPanel.TakeTabs();
         var right = RightPanel.TakeTabs();
         await LeftPanel.GiveTabs(right);
@@ -837,6 +842,7 @@ public partial class MainWindow : Window
     // Ctrl+= shows the active panel's folder in the other one too.
     internal async Task MirrorPanel()
     {
+        if (_single) return;
         await Other(_active).Navigate(_active.Location);
     }
 

@@ -1558,10 +1558,14 @@ public sealed class WindowTests : IDisposable
         left.List.SelectedItem = ((IList<FileRow>)left.List.ItemsSource!).First(r => r.Name == "notes.md");
         Assert.Equal("Copy to the other panel", MainWindow.FindCommand("CopyToOther")!.InMenu!(new MenuSpot(window, left, blank: false)) is { Enabled: true } shown ? shown.Label : null);
 
+        bool HasSwap() => left.Toolbar.Children.Any(c => Avalonia.Automation.AutomationProperties.GetName(c) == ToolbarItems.Label("Swap"));
+        Assert.True(HasSwap());
         Key(window, Avalonia.Input.Key.F9);
         Assert.True(window.SinglePane);
         Assert.True(left.IsVisible);
         Assert.False(right.IsVisible);
+        // Buttons aimed at the other panel go too.
+        Assert.False(HasSwap());
         // Nothing aims at the hidden panel.
         Assert.False(MainWindow.FindCommand("CopyToOther")!.InMenu!(new MenuSpot(window, left, blank: false))!.Enabled);
         Assert.Null(MainWindow.FindCommand("OpenInOtherPanel")!.InMenu!(new MenuSpot(window, left, blank: false)));
