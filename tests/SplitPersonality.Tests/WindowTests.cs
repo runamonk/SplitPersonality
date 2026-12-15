@@ -1547,6 +1547,77 @@ public sealed class WindowTests : IDisposable
         Assert.False(menu.IsOpen);
     }
 
+    // Only the name picks a row; beside it is the folder: a click clears the selection, a right-click doesn't pick
+    // the row and its menu is the folder's, and a double-click does nothing. Turned off, the whole row counts.
+    [AvaloniaFact]
+    public async Task OnlyTheNamePicksARow()
+    {
+        var window = await Open();
+        window.Width = 900;
+        var left = Panel(window, "LeftPanel");
+        Dispatcher.UIThread.RunJobs();
+        DataGridRow Row(string name) => left.List.GetVisualDescendants().OfType<DataGridRow>().Single(r => (r.DataContext as FileRow)?.Name == name);
+        Point Spot(string name, bool onName)
+        {
+            var row = Row(name);
+            var x = onName ? 20 : left.List.Columns[0].ActualWidth + 30;
+            return row.TranslatePoint(new Point(x, row.Bounds.Height / 2), window)!.Value;
+        }
+        void Click(Point at, MouseButton button = MouseButton.Left)
+        {
+            window.MouseDown(at, button);
+            window.MouseUp(at, button);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        Avalonia.Media.IBrush? NameFill(string name) => Row(name).GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("name")).Background;
+        Click(Spot("notes.md", onName: true));
+        Assert.Equal("notes.md", left.Current?.Name);
+        // Only the name is highlighted, not the whole row.
+        Assert.NotNull(NameFill("notes.md"));
+        Assert.False(Row("notes.md").GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Rectangle>().Single(r => r.Name == "BackgroundRectangle").IsVisible);
+        Click(Spot("report 2.txt", onName: false));
+        Assert.Empty(left.SelectedEntries);
+        Assert.True(((FileRow)Row("report 2.txt").DataContext!).Caret);
+        // The keyboard carries on from the outlined file.
+        Key(window, Avalonia.Input.Key.Down);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("report 10.txt", left.Current?.Name);
+        Click(Spot("report 2.txt", onName: false));
+        Click(Spot("notes.md", onName: true));
+        Assert.False(((FileRow)Row("report 2.txt").DataContext!).Caret);
+        // A right-click beside a name drops the selection and outlines that file; its menu is the folder's.
+        // The menu opens over the window, so this comes last.
+        Click(Spot("report 2.txt", onName: false), MouseButton.Right);
+        Assert.Empty(left.SelectedEntries);
+        Assert.True(((FileRow)Row("report 2.txt").DataContext!).Caret);
+
+        window.Close();
+        var whole = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false), Display: new DisplaySettings(PickByName: false)));
+        whole.Width = 900;
+        left = Panel(whole, "LeftPanel");
+        Dispatcher.UIThread.RunJobs();
+        var row = Row("report 2.txt");
+        var beside = row.TranslatePoint(new Point(left.List.Columns[0].ActualWidth + 30, row.Bounds.Height / 2), whole)!.Value;
+        whole.MouseDown(beside, MouseButton.Left);
+        whole.MouseUp(beside, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("report 2.txt", left.Current?.Name);
+    }
+
+    // Saving Settings keeps what the dialog doesn't show: the menu's dropdown upgrade stays done.
+    [AvaloniaFact]
+    public void SavingSettingsKeepsTheMenuUpgraded()
+    {
+        AppSettings? saved = null;
+        var dialog = new SettingsDialog(new AppSettings(Display: new DisplaySettings(Menu: ["Rename"], MenuDropdowns: true, PickByName: false)), apply: s => saved = s);
+        dialog.Show();
+        dialog.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == "Apply").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.True(saved!.Display!.MenuDropdowns);
+        Assert.False(saved.Display.PickByName);
+        dialog.Close();
+    }
+
     [AvaloniaFact]
     public async Task DropdownsWorkOnTheToolbarAndKeepTheirChoicesTidy()
     {

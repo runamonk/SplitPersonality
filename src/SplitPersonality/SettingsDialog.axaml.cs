@@ -70,6 +70,7 @@ public partial class SettingsDialog : Window
         ShowHidden.IsChecked = display.ShowHidden;
         ShowSystem.IsChecked = display.ShowSystem;
         ExactSizes.IsChecked = display.ExactSizes;
+        WholeRow.IsChecked = !display.PickByName;
         _commands.AddRange(settings.Commands ?? []);
         _toolbar = ToolbarItems.Parse(display.Toolbar, _commands);
         _menu = MenuItems.Parse(display.Menu, _commands);
@@ -474,7 +475,7 @@ public partial class SettingsDialog : Window
                 menu.SequenceEqual(MenuItems.DefaultKeys) ? null : menu, (TabPlacement)Math.Max(0, TabsWhere.SelectedIndex),
                 (int)(ConfirmTabsOver.Value ?? 10), (_settings.Display ?? new()).Density,
                 (_settings.Display ?? new()).HiddenColumns, (_settings.Display ?? new()).HiddenResultColumns,
-                (_settings.Display ?? new()).MenuButtons),
+                (_settings.Display ?? new()).MenuButtons, (_settings.Display ?? new()).MenuDropdowns, WholeRow.IsChecked != true),
             Operations = new OperationSettings(ConfirmDelete.IsChecked == true, UseRecycleBin.IsChecked == true, ConfirmCopyMove.IsChecked == true,
                 (ConflictMode)Math.Max(0, Conflicts.SelectedIndex)),
             Archives = new ArchiveSettings(OpenAsFolders.IsChecked == true, (Core.ArchiveFormat)Math.Max(0, ArchiveFormat.SelectedIndex), level,

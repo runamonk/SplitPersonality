@@ -159,7 +159,9 @@ internal sealed record DisplaySettings(bool ShowHidden = false, bool ShowSystem 
     // Columns turned off from the header's right-click menu: in folders, and in search results (null: Type).
     // MenuButtons is the look of a menu group that hasn't one of its own; it was once set for all of them in Settings.
     // MenuDropdowns: the menu has had Copy, Move and Delete turned into dropdowns once (AddMenuDropdowns).
-    string[]? HiddenColumns = null, string[]? HiddenResultColumns = null, ButtonLook MenuButtons = ButtonLook.Both, bool MenuDropdowns = false);
+    // PickByName: only the name picks a row; clicks beside it are about the folder, as on blank space (like Directory Opus).
+    string[]? HiddenColumns = null, string[]? HiddenResultColumns = null, ButtonLook MenuButtons = ButtonLook.Both, bool MenuDropdowns = false,
+    bool PickByName = true);
 
 internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecycleBin = true, bool ConfirmCopyMove = false,
     ConflictMode Conflicts = ConflictMode.Ask);
