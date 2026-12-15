@@ -114,6 +114,62 @@ internal static class ShellMenu
         public Point At;
     }
 
+    // Drags these items (all in one folder) out the way Explorer does, so any program that takes files from
+    // Explorer takes them. A plain drop copies unless Shift or the target says otherwise; a right-button
+    // drag gets Windows' own Copy here / Move here menu. Returns null when Windows couldn't make the drag.
+    public static DragEffect? Drag(IntPtr window, IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return null;
+        var absolute = new List<IntPtr>();
+        IShellFolder? parent = null;
+        object? data = null;
+        try
+        {
+            var children = new IntPtr[paths.Count];
+            for (var i = 0; i < paths.Count; i++)
+            {
+                if (SHParseDisplayName(paths[i], IntPtr.Zero, out var pidl, 0, out _) != 0 || pidl == IntPtr.Zero) return null;
+                absolute.Add(pidl);
+                var shellFolder = typeof(IShellFolder).GUID;
+                if (SHBindToParent(pidl, ref shellFolder, out var folder, out children[i]) != 0) return null;
+                if (parent == null) parent = (IShellFolder)folder;
+                else Marshal.ReleaseComObject(folder);
+            }
+            var dataObject = typeof(System.Runtime.InteropServices.ComTypes.IDataObject).GUID;
+            if (parent!.GetUIObjectOf(window, (uint)children.Length, children, ref dataObject, IntPtr.Zero, out data) != 0) return null;
+            var files = (System.Runtime.InteropServices.ComTypes.IDataObject)data;
+            PreferCopy(files);
+            const int copy = 1, move = 2, link = 4;
+            if (SHDoDragDrop(window, files, IntPtr.Zero, copy | move | link, out var done) < 0) return null;
+            return done switch { move => DragEffect.Moved, copy => DragEffect.Copied, link => DragEffect.Linked, _ => DragEffect.None };
+        }
+        catch (COMException) { return null; }
+        finally
+        {
+            if (data != null) Marshal.ReleaseComObject(data);
+            if (parent != null) Marshal.ReleaseComObject(parent);
+            foreach (var pidl in absolute) Marshal.FreeCoTaskMem(pidl);
+        }
+    }
+
+    // Explorer and most programs read this to pick the effect when no key is held.
+    private static void PreferCopy(System.Runtime.InteropServices.ComTypes.IDataObject data)
+    {
+        // Data objects want movable memory.
+        var memory = GlobalAlloc(0x0002, 4);
+        if (memory == IntPtr.Zero) return;
+        Marshal.WriteInt32(GlobalLock(memory), 1);
+        GlobalUnlock(memory);
+        var format = new System.Runtime.InteropServices.ComTypes.FORMATETC
+        {
+            cfFormat = (short)RegisterClipboardFormat("Preferred DropEffect"), dwAspect = System.Runtime.InteropServices.ComTypes.DVASPECT.DVASPECT_CONTENT,
+            lindex = -1, tymed = System.Runtime.InteropServices.ComTypes.TYMED.TYMED_HGLOBAL
+        };
+        var medium = new System.Runtime.InteropServices.ComTypes.STGMEDIUM { tymed = System.Runtime.InteropServices.ComTypes.TYMED.TYMED_HGLOBAL, unionmember = memory };
+        try { data.SetData(ref format, ref medium, true); }
+        catch (COMException) { GlobalFree(memory); }
+    }
+
     [ComImport, Guid("000214E6-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IShellFolder
     {
@@ -163,6 +219,15 @@ internal static class ShellMenu
     [DllImport("shell32.dll")]
     private static extern int SHBindToParent(IntPtr pidl, ref Guid id, [MarshalAs(UnmanagedType.Interface)] out object folder, out IntPtr last);
 
+    [DllImport("shell32.dll")]
+    private static extern int SHDoDragDrop(IntPtr window, System.Runtime.InteropServices.ComTypes.IDataObject data, IntPtr source, int allowed, out int done);
+
+    [DllImport("kernel32.dll")] private static extern IntPtr GlobalAlloc(uint flags, nuint size);
+    [DllImport("kernel32.dll")] private static extern IntPtr GlobalLock(IntPtr memory);
+    [DllImport("kernel32.dll")] private static extern bool GlobalUnlock(IntPtr memory);
+    [DllImport("kernel32.dll")] private static extern IntPtr GlobalFree(IntPtr memory);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterClipboardFormat(string name);
     [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();
     [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr menu);
     [DllImport("user32.dll")] private static extern int TrackPopupMenuEx(IntPtr menu, uint flags, int x, int y, IntPtr window, IntPtr parameters);
@@ -170,3 +235,5 @@ internal static class ShellMenu
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
     [DllImport("user32.dll", EntryPoint = "CallWindowProcW")] private static extern IntPtr CallWindowProc(IntPtr previous, IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 }
+
+internal enum DragEffect { None, Copied, Moved, Linked }

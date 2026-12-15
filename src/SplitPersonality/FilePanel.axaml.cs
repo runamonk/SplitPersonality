@@ -1287,6 +1287,12 @@ public partial class FilePanel : UserControl
         {
             // Right-clicking a row outside the selection picks it, as Explorer does.
             if (row != null && !List.SelectedItems.Contains(row)) List.SelectedItem = row;
+            // A right-button drag out gets Windows' own Copy here / Move here menu.
+            if (row != null && OperatingSystem.IsWindows())
+            {
+                _dragPress = e;
+                _dragFrom = point.Position;
+            }
             return;
         }
         if (!point.Properties.IsLeftButtonPressed || row == null || e.ClickCount > 1) return;
@@ -1303,13 +1309,24 @@ public partial class FilePanel : UserControl
 
     private async void List_PointerMoved(object? sender, PointerEventArgs e)
     {
-        if (_dragPress == null || _dragging || !e.GetCurrentPoint(List).Properties.IsLeftButtonPressed) return;
+        var buttons = e.GetCurrentPoint(List).Properties;
+        if (_dragPress == null || _dragging || !buttons.IsLeftButtonPressed && !buttons.IsRightButtonPressed) return;
         var position = e.GetPosition(List);
         if (Math.Abs(position.X - _dragFrom.X) < 6 && Math.Abs(position.Y - _dragFrom.Y) < 6) return;
         var press = _dragPress;
         _dragPress = null;
         _collapseTo = null;
-        if (Location.Kind != LocationKind.Folder || TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+        if (Location.Kind != LocationKind.Folder || TopLevel.GetTopLevel(this) is not { StorageProvider: { } storage } top) return;
+        // Windows: Explorer's own drag, so every program that takes files from Explorer takes these.
+        if (OperatingSystem.IsWindows() && top.TryGetPlatformHandle()?.Handle is { } window && window != IntPtr.Zero)
+        {
+            var paths = SelectedEntries.Select(entry => entry.Path).ToList();
+            press.Pointer.Capture(null);
+            _dragging = true;
+            try { if (ShellMenu.Drag(window, paths) != null) return; }
+            finally { _dragging = false; }
+            if (!buttons.IsLeftButtonPressed) return;
+        }
         var data = new DataTransfer();
         foreach (var entry in SelectedEntries)
         {
