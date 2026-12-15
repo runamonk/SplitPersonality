@@ -845,7 +845,7 @@ public sealed class WindowTests : IDisposable
     public async Task AddingAMenuItemPutsItBelowThePickedOne()
     {
         var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
-            Display: new DisplaySettings(Menu: ["Open", "Edit", "Paste"])));
+            Display: new DisplaySettings(Menu: ["Open", "Edit", "Paste"], MenuPinTab: true)));
         var customizing = window.Customize(menu: true);
         var dialog = await DialogOf(window);
         var shown = dialog.FindControl<ListBox>("Shown")!;
@@ -1101,7 +1101,7 @@ public sealed class WindowTests : IDisposable
         Assert.Null(MenuItems.LookOf(MenuItems.Group(["Copy"], null)));
 
         // Side by side in the menu: one group icons only, one with no look of its own (icons and labels).
-        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group[Icons]:Copy|Cut", "Group:Paste|CopyPath"])));
+        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group[Icons]:Copy|Cut", "Group:Paste|CopyPath"], MenuPinTab: true)));
         var left = Panel(window, "LeftPanel");
         left.Select("photos");
         var menu = window.ShowContextMenu(left, left.List);
@@ -1228,6 +1228,67 @@ public sealed class WindowTests : IDisposable
         await left.CloseTab();
         await right.CloseTab();
         await Settle(() => !bar.IsVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task APinnedTabStaysOnItsFolderAndKeepsToTheFront()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var photos = Path.Combine(Left, "photos");
+        await left.NewTab(Location.Folder(Right));
+        await Settle(() => left.TabCount == 2 && left.ShowingTab == 1);
+
+        // Pinning the second tab moves it to the front, and the strip shows even with one tab.
+        left.TogglePin();
+        await Settle(() => left.ShowingTab == 0 && left.Pinned);
+        Assert.Equal([Right, Left], left.TabLocations.Select(l => l.Path));
+
+        // Ctrl+W leaves it alone.
+        Key(window, Avalonia.Input.Key.W, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(2, left.TabCount);
+
+        // Going into a folder from it opens a new tab after the pinned ones; the pinned tab stays put.
+        await left.NextTab(1);
+        await Settle(() => left.ShowingTab == 1 && left.Location.Path == Left);
+        left.TogglePin();
+        await Settle(() => left.ShowingTab == 1 && left.Pinned);
+        left.Select("photos");
+        await left.OpenCurrent();
+        await Settle(() => left.TabCount == 3 && left.Location.Path == photos);
+        Assert.Equal([Right, Left, photos], left.TabLocations.Select(l => l.Path));
+        Assert.Equal(2, left.ShowingTab);
+
+        // A dragged unpinned tab can't go before the pinned ones.
+        var faces = TabFaces(left);
+        var from = faces[2].TranslatePoint(new Point(8, 8), window)!.Value;
+        var to = faces[0].TranslatePoint(new Point(4, 8), window)!.Value;
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(new Point(from.X - 20, from.Y));
+        window.MouseMove(to);
+        window.MouseUp(to, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal([Right, Left, photos], left.TabLocations.Select(l => l.Path));
+
+        // Pins are remembered, even with a single pinned tab.
+        Key(window, Avalonia.Input.Key.W, RawInputModifiers.Control);
+        await Settle(() => left.TabCount == 2);
+        await left.NextTab(1);
+        left.TogglePin();
+        await left.NextTab(1);
+        await Settle(() => left.TabCount == 2 && left.Pinned);
+        window.SavePanels();
+        var saved = AppSettings.Read(SettingsFile).Left!;
+        Assert.Equal([true, false], saved.Tabs!.Select(t => t.Pinned));
+
+        var again = new MainWindow(null, null, SettingsFile);
+        _windows.Add(again);
+        again.Show();
+        var restored = Panel(again, "LeftPanel");
+        await Settle(() => restored.TabCount == 2);
+        await restored.NextTab(0);
+        Assert.Equal(saved.Tabs!.Select(t => t.Path), restored.TabLocations.Select(l => l.Path));
     }
 
     [AvaloniaFact]
@@ -1757,7 +1818,7 @@ public sealed class WindowTests : IDisposable
     public async Task MenuItemsGroupAndUngroupInTheirWindow()
     {
         var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
-            Commands: [new CustomCommand("abc", "Echo", "cmd")], Display: new DisplaySettings(Menu: ["Open", "Command:abc", "Edit", "Paste"])));
+            Commands: [new CustomCommand("abc", "Echo", "cmd")], Display: new DisplaySettings(Menu: ["Open", "Command:abc", "Edit", "Paste"], MenuPinTab: true)));
         var customizing = window.Customize(menu: true);
         var dialog = await DialogOf(window);
         var shown = dialog.FindControl<ListBox>("Shown")!;

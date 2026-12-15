@@ -19,6 +19,8 @@ internal sealed class PanelTab
     public bool Descending;
     // What Ctrl+F last looked for from here, until the app closes.
     public SearchQuery? LastSearch;
+    // Stays on its folder: going anywhere else opens a new tab (or window). Pinned tabs come first.
+    public bool Pinned;
 }
 
 public partial class FilePanel
@@ -28,6 +30,10 @@ public partial class FilePanel
 
     internal int TabCount => _tabs.Count;
     internal int ShowingTab => _tabs.IndexOf(_tab);
+    internal bool Pinned => _tab.Pinned;
+    private int PinnedCount => _tabs.Count(t => t.Pinned);
+    // New tabs go after this one, but never among the pinned ones.
+    private int NextSpot => Math.Max(_tabs.IndexOf(_tab) + 1, PinnedCount);
 
     internal SearchQuery? LastSearch
     {
@@ -56,7 +62,7 @@ public partial class FilePanel
         var tab = new PanelTab { Location = at ?? Location, Sort = Sort, Descending = Descending };
         // Results sort by folder; that column isn't in an ordinary folder.
         if (tab.Sort == SortColumn.Folder && tab.Location.Kind != LocationKind.Search) tab.Sort = SortColumn.Name;
-        _tabs.Insert(_tabs.IndexOf(_tab) + 1, tab);
+        _tabs.Insert(NextSpot, tab);
         await ShowTab(tab, save: false, select);
     }
 
@@ -64,7 +70,7 @@ public partial class FilePanel
     internal void AddTabs(IEnumerable<Location> places)
     {
         SaveTab();
-        var at = _tabs.IndexOf(_tab) + 1;
+        var at = NextSpot;
         foreach (var place in places) _tabs.Insert(at++, new PanelTab { Location = place, Sort = Sort, Descending = Descending });
         UpdateTabs();
     }
@@ -73,7 +79,8 @@ public partial class FilePanel
     internal async Task CloseTab(PanelTab? tab = null)
     {
         tab ??= _tab;
-        if (_tabs.Count < 2) return;
+        // A pinned tab is unpinned first.
+        if (_tabs.Count < 2 || tab.Pinned) return;
         var index = _tabs.IndexOf(tab);
         _tabs.Remove(tab);
         // A search still running in a closed tab has nobody to show its results to.
@@ -104,14 +111,32 @@ public partial class FilePanel
     private async Task TakeTab(PanelTab tab)
     {
         SaveTab();
-        _tabs.Insert(_tabs.IndexOf(_tab) + 1, tab);
+        _tabs.Insert(tab.Pinned ? PinnedCount : NextSpot, tab);
         await ShowTab(tab, save: false);
+    }
+
+    // Pinned, a tab moves to the end of the pinned ones and forgets its history, so Back can't take it away.
+    // Unpinned, it goes just after them.
+    internal void TogglePin(PanelTab? tab = null)
+    {
+        tab ??= _tab;
+        SaveTab();
+        _tabs.Remove(tab);
+        tab.Pinned = !tab.Pinned;
+        if (tab.Pinned)
+        {
+            tab.Back.Clear();
+            tab.Forward.Clear();
+        }
+        _tabs.Insert(PinnedCount, tab);
+        UpdateNavigationButtons();
+        UpdateTabs();
     }
 
     private async Task CloseOtherTabs(PanelTab keep)
     {
         SaveTab();
-        _tabs.RemoveAll(t => t != keep);
+        _tabs.RemoveAll(t => t != keep && !t.Pinned);
         if (keep != _tab) await ShowTab(keep, save: false);
         else UpdateTabs();
     }
@@ -159,8 +184,11 @@ public partial class FilePanel
         {
             Location = s.Path is { } path && Location.Parse(path) is { } at ? at : home,
             Sort = s.Sort,
-            Descending = s.Descending
+            Descending = s.Descending,
+            Pinned = s.Pinned
         }).ToList();
+        // Pinned first, however the file came.
+        _tabs = [.. _tabs.Where(t => t.Pinned), .. _tabs.Where(t => !t.Pinned)];
         _tab = _tabs[Math.Clamp(showing, 0, _tabs.Count - 1)];
         _back = _tab.Back;
         _forward = _tab.Forward;
@@ -173,7 +201,7 @@ public partial class FilePanel
         // A nested archive's copy is gone after a restart, so the tab comes back where it was opened.
         static string? PathOf(Location at) => at.Kind is LocationKind.Computer or LocationKind.Device ? null
             : at is { Kind: LocationKind.Archive, Parent: { } outer } ? PathOf(outer) : at.Path;
-        var tabs = _tabs.Count > 1 ? _tabs.Select(t => new PanelState(PathOf(t.Location), t.Sort, t.Descending)).ToArray() : null;
+        var tabs = _tabs.Count > 1 || PinnedCount > 0 ? _tabs.Select(t => new PanelState(PathOf(t.Location), t.Sort, t.Descending, Pinned: t.Pinned)).ToArray() : null;
         return new PanelState(PathOf(Location), Sort, Descending, tabs, tabs == null ? 0 : ShowingTab);
     }
 
@@ -277,7 +305,8 @@ public partial class FilePanel
     // This panel's tabs and a + to add one; null while there's only one tab.
     internal StackPanel? TabStrip(bool upright)
     {
-        if (_tabs.Count < 2) return null;
+        // A lone pinned tab still shows, pin and all.
+        if (_tabs.Count < 2 && PinnedCount == 0) return null;
         var strip = new StackPanel { Orientation = upright ? Orientation.Vertical : Orientation.Horizontal, Spacing = 2 };
         foreach (var tab in _tabs) strip.Children.Add(TabFace(tab, upright, strip));
         var add = new Button
@@ -310,6 +339,19 @@ public partial class FilePanel
         ToolTip.SetTip(close, "Close tab (Ctrl+W)");
         AutomationProperties.SetName(close, "Close tab");
         close.Click += async (_, e) => { e.Handled = true; await Run(() => CloseTab(tab)); };
+        // A pinned tab shows a pin where its close button would be.
+        Control end = close;
+        if (tab.Pinned)
+        {
+            var pin = new Avalonia.Controls.Shapes.Path
+            {
+                Data = Geometry.Parse("M 5,1 L 11,1 L 10,6 L 13,9 L 3,9 L 6,6 Z M 8,9 L 8,15"), Width = 9, Height = 12, Stretch = Stretch.Uniform,
+                StrokeThickness = 1.3, Margin = new Thickness(2, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center
+            };
+            pin.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, new Dynamic("AppTextBrush"));
+            ToolTip.SetTip(pin, "Pinned: other folders open in a new " + (Host?.Settings.Display?.PinnedOpenWindows == true ? "window" : "tab"));
+            end = pin;
+        }
         var face = new Border
         {
             Padding = new Thickness(10, 3, 3, 3),
@@ -318,7 +360,7 @@ public partial class FilePanel
             // edge on its right, so the right panel's tabs mark their top.
             BorderThickness = upright && Grid.GetColumn(this) == 2 ? new Thickness(0, 2, 0, 0) : new Thickness(0, 0, 0, 2),
             Opacity = showing ? 1 : 0.7,
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { title, close } }
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { title, end } }
         };
         face.Bind(Border.CornerRadiusProperty, new Dynamic("ControlCornerRadius"));
         if (showing)
@@ -335,7 +377,7 @@ public partial class FilePanel
         face.PointerPressed += async (_, e) =>
         {
             var button = e.GetCurrentPoint(face).Properties;
-            if (button.IsMiddleButtonPressed) { e.Handled = true; await Run(() => CloseTab(tab)); }
+            if (button.IsMiddleButtonPressed) { e.Handled = true; if (!tab.Pinned) await Run(() => CloseTab(tab)); }
             else if (button.IsLeftButtonPressed)
             {
                 e.Handled = true;
@@ -390,16 +432,19 @@ public partial class FilePanel
             Items =
             {
                 Item("New tab", () => NewTab(showing ? null : tab.Location), "Ctrl+T"),
+                Item("Open in new window", () => { Host?.OpenWindow(folder); return Task.CompletedTask; }, visible: folder != null),
+                Item(tab.Pinned ? "Unpin tab" : "Pin tab", () => { TogglePin(tab); return Task.CompletedTask; }),
                 Item("Move to the other panel", () => MoveTabToOther(tab), visible: Host?.SinglePane != true),
-                Item("Close tab", () => CloseTab(tab), "Ctrl+W"),
+                Item("Close tab", () => CloseTab(tab), "Ctrl+W", visible: !tab.Pinned),
                 Item("Close the other tabs", () => CloseOtherTabs(tab))
             }
         };
+        var fixedItems = face.ContextMenu.Items.Count;
         // Your commands, run on the tab's folder. Built when it opens, so new or changed commands show.
         face.ContextMenu.Opened += (_, _) =>
         {
             var items = face.ContextMenu.Items;
-            while (items.Count > 4) items.RemoveAt(4);
+            while (items.Count > fixedItems) items.RemoveAt(fixedItems);
             if (Host is not { } host || host.Settings.Commands?.ToList() is not { Count: > 0 } commands) return;
             items.Add(new Separator());
             foreach (var command in commands)
@@ -426,6 +471,9 @@ public partial class FilePanel
             var middle = upright ? bounds.Y + bounds.Height / 2 : bounds.X + bounds.Width / 2;
             if (at > middle) index++;
         }
+        // Pinned tabs move among themselves; the rest stay after them.
+        var pinned = others.Count(t => t.Pinned);
+        index = tab.Pinned ? Math.Min(index, pinned) : Math.Max(index, pinned);
         others.Insert(index, tab);
         _tabs.Clear();
         _tabs.AddRange(others);

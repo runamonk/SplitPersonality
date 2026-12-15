@@ -44,6 +44,7 @@ public partial class MainWindow : Window
         if (_settings.Programs != null) Remember(s => s.MovePrograms());
         if (!_settings.DefaultFavoritesAdded) Remember(s => s.AddDefaultFavorites());
         if (_settings.Display?.MenuDropdowns != true) Remember(s => s.AddMenuDropdowns());
+        if (_settings.Display?.MenuPinTab != true) Remember(s => s.AddMenuPinTab());
         if (settingsPath != null) CommandIcons.Folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!, "icons");
         // A settings file that failed to read has no commands; its icons stay until it reads again.
         if (_settings.Commands != null) CommandIcons.Clean(_settings.Commands);
@@ -214,8 +215,8 @@ public partial class MainWindow : Window
             await panel.Navigate(Location.Computer, record: false);
         }
         // A new window starts on its folder alone, not with the first window's tabs.
-        if (!_newWindow && startup.RememberFolders && _settings.Left is { Tabs.Length: > 1 } left) LeftPanel.RestoreTabs(left.Tabs!, left.ActiveTab);
-        if (!_newWindow && startup.RememberFolders && _settings.Right is { Tabs.Length: > 1 } right) RightPanel.RestoreTabs(right.Tabs!, right.ActiveTab);
+        if (!_newWindow && startup.RememberFolders && _settings.Left is { Tabs.Length: > 0 } left) LeftPanel.RestoreTabs(left.Tabs!, left.ActiveTab);
+        if (!_newWindow && startup.RememberFolders && _settings.Right is { Tabs.Length: > 0 } right) RightPanel.RestoreTabs(right.Tabs!, right.ActiveTab);
         await Open(LeftPanel, _startPaths.Left, startup.LeftFolder, _settings.Left);
         await Open(RightPanel, _startPaths.Right, startup.RightFolder, _settings.Right);
         _active.FocusList();
@@ -266,9 +267,29 @@ public partial class MainWindow : Window
     }
 
     // Another copy, in single pane, on this panel's folder.
-    internal void NewWindow(FilePanel panel)
+    internal void NewWindow(FilePanel panel) =>
+        OpenWindow(panel.Location.Kind == LocationKind.Search ? panel.Location.Search?.Query.Root : panel.Location.DiskFolder);
+
+    // Where a pinned tab would have gone: a new tab beside the pinned ones, or a window for a folder on disk.
+    internal async Task OpenFromPinned(FilePanel panel, Location target, string? select)
     {
-        var folder = panel.Location.Kind == LocationKind.Search ? panel.Location.Search?.Query.Root : panel.Location.DiskFolder;
+        if ((_settings.Display ?? new()).PinnedOpenWindows && target.Kind == LocationKind.Folder) OpenWindow(target.Path);
+        else await panel.NewTab(target, select);
+    }
+
+    // The picked folders, each in a window of its own; past the tabs limit it asks first.
+    internal async Task OpenInNewWindows(FilePanel panel)
+    {
+        var folders = panel.SelectedEntries.Where(e => e.IsFolder && !Devices.IsDevicePath(e.Path)).Select(e => e.Path).ToList();
+        if (folders.Count == 0) return;
+        var limit = (_settings.Display ?? new()).ConfirmTabsOver;
+        if (limit > 0 && folders.Count > limit
+            && !await Confirm("Open them all?", $"That opens {folders.Count} new windows.", $"Open {folders.Count} windows")) return;
+        foreach (var folder in folders) OpenWindow(folder);
+    }
+
+    internal void OpenWindow(string? folder)
+    {
         // Run from VS Code the process is dotnet.exe, so it's the app's own exe beside it.
         var app = Path.Combine(AppContext.BaseDirectory, "SplitPersonality.exe");
         if (!File.Exists(app)) app = Environment.ProcessPath ?? "";

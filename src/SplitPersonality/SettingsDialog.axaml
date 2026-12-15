@@ -100,6 +100,8 @@
             <NumericUpDown x:Name="ConfirmTabsOver" Width="120" Minimum="0" Maximum="999" Increment="1" FormatString="0" AutomationProperties.Name="Ask before opening more tabs than" />
             <TextBlock Text="tabs at once (0 never asks)" VerticalAlignment="Center" Opacity="0.65" />
           </StackPanel>
+          <CheckBox x:Name="PinnedOpenWindows" Content="Pinned tabs open other folders in a new window, not a new tab" />
+          <TextBlock Classes="hint" TextWrapping="Wrap" Text="Right-click a tab to pin it. A pinned tab stays on its folder; opening anything else from it goes to a new tab or window." />
 
           <TextBlock Classes="heading" Text="TOOLBAR AND MENU" Margin="0,10,0,0" />
           <StackPanel Orientation="Horizontal" Spacing="8">

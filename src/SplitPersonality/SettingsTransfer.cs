@@ -68,7 +68,7 @@ internal static class SettingsTransfer
         };
         // An export from before commands had shortcuts may still have an editor and terminal, and one from before
         // dropdowns a menu without them.
-        return (merged.MovePrograms().AddMenuDropdowns(), themes, parts, parts.Commands ? file.Icons : null);
+        return (merged.MovePrograms().AddMenuDropdowns().AddMenuPinTab(), themes, parts, parts.Commands ? file.Icons : null);
     }
 
     // Settings with the PC-only state taken from another set of settings. New state fields go here.

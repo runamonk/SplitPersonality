@@ -89,6 +89,7 @@ public partial class SettingsDialog : Window
         AutoRefresh.IsChecked = display.AutoRefresh;
         TabsWhere.SelectedIndex = (int)display.Tabs;
         ConfirmTabsOver.Value = display.ConfirmTabsOver;
+        PinnedOpenWindows.IsChecked = display.PinnedOpenWindows;
 
         var operations = settings.Operations ?? new();
         ConfirmCopyMove.IsChecked = operations.ConfirmCopyMove;
@@ -477,7 +478,8 @@ public partial class SettingsDialog : Window
                 menu.SequenceEqual(MenuItems.DefaultKeys) ? null : menu, (TabPlacement)Math.Max(0, TabsWhere.SelectedIndex),
                 (int)(ConfirmTabsOver.Value ?? 10), (_settings.Display ?? new()).Density,
                 (_settings.Display ?? new()).HiddenColumns, (_settings.Display ?? new()).HiddenResultColumns,
-                (_settings.Display ?? new()).MenuButtons, (_settings.Display ?? new()).MenuDropdowns, WholeRow.IsChecked != true),
+                (_settings.Display ?? new()).MenuButtons, (_settings.Display ?? new()).MenuDropdowns, WholeRow.IsChecked != true,
+                PinnedOpenWindows.IsChecked == true, (_settings.Display ?? new()).MenuPinTab),
             Operations = new OperationSettings(ConfirmDelete.IsChecked == true, UseRecycleBin.IsChecked == true, ConfirmCopyMove.IsChecked == true,
                 (ConflictMode)Math.Max(0, Conflicts.SelectedIndex)),
             Archives = new ArchiveSettings(OpenAsFolders.IsChecked == true, (Core.ArchiveFormat)Math.Max(0, ArchiveFormat.SelectedIndex), level,

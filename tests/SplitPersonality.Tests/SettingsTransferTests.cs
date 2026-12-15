@@ -51,6 +51,22 @@ public class SettingsTransferTests
         Assert.Equal(new DateTime(2026, 6, 1), settings.Updates.LastCheckUtc);
     }
 
+    // A customized menu gets Pin tab once, after New folder or at the end, unless it's there already.
+    [Fact]
+    public void ACustomizedMenuGetsPinTabOnce()
+    {
+        var upgraded = new AppSettings(Display: new DisplaySettings(Menu: ["Rename", "NewFolder", "Properties"])).AddMenuPinTab();
+        Assert.Equal(["Rename", "NewFolder", "PinTab", "Properties"], upgraded.Display!.Menu!);
+        Assert.True(upgraded.Display.MenuPinTab);
+        Assert.Equal(["Rename", "PinTab"], new AppSettings(Display: new DisplaySettings(Menu: ["Rename"])).AddMenuPinTab().Display!.Menu!);
+        Assert.Equal(["PinTab", "Rename"], new AppSettings(Display: new DisplaySettings(Menu: ["PinTab", "Rename"])).AddMenuPinTab().Display!.Menu!);
+        // Taken out later, it stays out.
+        var removed = upgraded with { Display = upgraded.Display with { Menu = ["Rename"] } };
+        Assert.Equal(["Rename"], removed.AddMenuPinTab().Display!.Menu!);
+        // The standard menu already has it; it's only marked.
+        Assert.Null(new AppSettings().AddMenuPinTab().Display!.Menu);
+    }
+
     // A menu customized before dropdowns gets Copy, Move and Delete as dropdowns once, in lines and out of them.
     // One whose partner is already in the menu stays as it is, and a dropdown taken apart later stays apart.
     [Fact]
@@ -73,7 +89,7 @@ public class SettingsTransferTests
         // An export from before dropdowns gets them when it comes in.
         var json = SettingsTransfer.Export(old, new SettingsParts(), Themes);
         var (imported, _, _, _) = SettingsTransfer.Import(json, Here());
-        Assert.Equal(upgraded.Display.Menu, imported.Display!.Menu!);
+        Assert.Equal(upgraded.AddMenuPinTab().Display!.Menu, imported.Display!.Menu!);
     }
 
     [Fact]

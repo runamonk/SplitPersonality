@@ -1352,6 +1352,7 @@ public partial class MainWindow
                     var chevron = Glyph("M 0,0 L 4,4 L 8,0");
                     chevron.Width = 8;
                     chevron.Height = 5;
+                    chevron.Margin = default;
                     // The theme's least button width would make the arrow as wide as a button.
                     var arrow = new Button { Content = chevron, Padding = new Thickness(6, 0), MinWidth = 0, Width = 22, CornerRadius = new CornerRadius(0, 4, 4, 0),
                         HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
@@ -1413,6 +1414,19 @@ public partial class MainWindow
     }
 
     // A built-in command's line icon, drawn like the toolbar's in the theme's icon color; faded when it can't be used.
+    // Uniform stretch draws a wide or tall icon at its box's top left; shrink the box to the icon's shape and pad it
+    // back to size so it sits in the middle.
+    internal static void CenterIcon(Avalonia.Controls.Shapes.Path icon, double size)
+    {
+        var bounds = icon.Data?.Bounds ?? default;
+        if (bounds.Width <= 0 || bounds.Height <= 0 || Math.Abs(bounds.Width - bounds.Height) < 0.5) return;
+        var scale = size / Math.Max(bounds.Width, bounds.Height);
+        double w = bounds.Width * scale, h = bounds.Height * scale;
+        icon.Width = w;
+        icon.Height = h;
+        icon.Margin = new Avalonia.Thickness((size - w) / 2, (size - h) / 2);
+    }
+
     internal static Avalonia.Controls.Shapes.Path Glyph(string data, bool enabled = true)
     {
         var glyph = new Avalonia.Controls.Shapes.Path
@@ -1420,6 +1434,7 @@ public partial class MainWindow
             Width = 16, Height = 16, Stretch = Avalonia.Media.Stretch.Uniform, StrokeThickness = 1.5,
             StrokeJoin = Avalonia.Media.PenLineJoin.Round, Data = Avalonia.Media.Geometry.Parse(data), Opacity = enabled ? 1 : 0.4
         };
+        CenterIcon(glyph, 16);
         glyph.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppIconBrush"));
         return glyph;
     }
