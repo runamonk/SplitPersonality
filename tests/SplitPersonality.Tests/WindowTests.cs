@@ -968,7 +968,12 @@ public sealed class WindowTests : IDisposable
         window.MouseDown(from, MouseButton.Left);
         window.MouseMove(new Point(from.X + 20, from.Y));
         window.MouseMove(to);
+        // While dragging, a marker shows where it will land; letting go takes it away.
+        var strip = (Panel)faces[0].GetVisualParent()!;
+        Assert.NotNull(Avalonia.Controls.Primitives.AdornerLayer.GetAdorner(strip));
+        if (Environment.GetEnvironmentVariable("SP_SHOTS") is { } shots) window.CaptureRenderedFrame()?.Save(Path.Combine(shots, "tab-drag.png"));
         window.MouseUp(to, MouseButton.Left);
+        Assert.Null(Avalonia.Controls.Primitives.AdornerLayer.GetAdorner(strip));
         await Settle(() => left.TabLocations[2].Path == Left);
         Assert.Equal([Path.Combine(Left, "photos"), Right, Left], left.TabLocations.Select(l => l.Path));
         Assert.Equal(Right, left.Location.Path);
