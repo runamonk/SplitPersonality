@@ -756,7 +756,7 @@ public partial class MainWindow
     }
 
     // The kinds Windows offers Run as administrator for; a shortcut goes by what it points at, so it's offered too.
-    private static readonly HashSet<string> Runnable = new(StringComparer.OrdinalIgnoreCase) { ".exe", ".com", ".bat", ".cmd", ".msi", ".msc", ".lnk" };
+    private static readonly HashSet<string> Runnable = new(StringComparer.OrdinalIgnoreCase) { ".exe", ".com", ".bat", ".cmd", ".msi", ".msc", ".lnk", ".ps1" };
 
     internal static bool CanRunAsAdmin(string path) => Runnable.Contains(Path.GetExtension(path));
 
@@ -764,9 +764,51 @@ public partial class MainWindow
     {
         if (_active.Current is not { IsFolder: false, IsDrive: false } entry || !CanRunAsAdmin(entry.Path)) return;
         if (_active.Location.Kind is not (LocationKind.Folder or LocationKind.Search)) return;
+        // A script's "program" is PowerShell; opening it as administrator would only edit it elevated.
+        if (IsPowerShellScript(entry.Path))
+        {
+            RunPowerShell(entry, elevate: true);
+            return;
+        }
         try { Process.Start(new ProcessStartInfo(entry.Path) { UseShellExecute = true, Verb = "runas", WorkingDirectory = Path.GetDirectoryName(entry.Path) ?? "" })?.Dispose(); }
         catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == Cancelled) { StatusText.Text = $"{entry.Name} wasn't run"; }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice($"Can't run {entry.Name}: {e.Message}"); }
+    }
+
+    internal static bool IsPowerShellScript(string path) => path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
+
+    // Shift held runs it as administrator, as for the user's own commands.
+    private void RunWithPowerShell()
+    {
+        if (_active.Current is not { IsFolder: false, IsDrive: false } entry || !IsPowerShellScript(entry.Path)) return;
+        if (_active.Location.Kind is not (LocationKind.Folder or LocationKind.Search)) return;
+        RunPowerShell(entry, ShiftHeld());
+    }
+
+    // In its own folder, with the window left open to read what it said. The execution policy is set aside for this
+    // run only, as Explorer's Run with PowerShell does; a policy set by Group Policy still wins.
+    private void RunPowerShell(FileEntry script, bool elevate)
+    {
+        var start = new ProcessStartInfo(PowerShellExe())
+        {
+            UseShellExecute = true, Verb = elevate ? "runas" : "",
+            WorkingDirectory = Path.GetDirectoryName(script.Path) ?? "",
+            ArgumentList = { "-NoExit", "-NoLogo", "-ExecutionPolicy", "Bypass", "-File", script.Path }
+        };
+        try { Process.Start(start)?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == Cancelled) { StatusText.Text = $"{script.Name} wasn't run"; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice($"Can't run {script.Name}: {e.Message}"); }
+    }
+
+    // PowerShell 7 when it's installed, else the Windows PowerShell every Windows has.
+    private static string PowerShellExe()
+    {
+        foreach (var folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try { if (File.Exists(Path.Combine(folder.Trim('"'), "pwsh.exe"))) return Path.Combine(folder.Trim('"'), "pwsh.exe"); }
+            catch (ArgumentException) { }
+        }
+        return "powershell.exe";
     }
 
     // Windows' own Open with, to pick the program.
@@ -1055,6 +1097,22 @@ public partial class MainWindow
             WorkingDirectory = folder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
         });
 
+    // Between a button's icon and its text: the same as a menu item's, so a line of buttons reads like the items around it.
+    private const double MenuIconGap = 12;
+
+    // Where the mouse really is: while a dropdown's list is open it has the mouse, so the menu can't tell it's over it.
+    private static bool CursorOver(Control control)
+    {
+        // A menu already taken down is asked again on the way out; it's nowhere on screen by then.
+        if (!OperatingSystem.IsWindows() || !Avalonia.VisualTree.VisualExtensions.IsAttachedToVisualTree(control) || !GetCursorPos(out var at)) return false;
+        var from = control.PointToScreen(new Point(0, 0));
+        var to = control.PointToScreen(new Point(control.Bounds.Width, control.Bounds.Height));
+        return at.X >= from.X && at.X < to.X && at.Y >= from.Y && at.Y < to.Y;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out PixelPoint at);
+
     // Shift held while clicking a command runs it as administrator.
     internal static bool ShiftHeld() => (GetKeyState(0x10) & 0x8000) != 0;
 
@@ -1233,6 +1291,8 @@ public partial class MainWindow
     private async Task CopyNames()
     {
         var names = _active.SelectedEntries.Select(e => e.Name).ToList();
+        // Nothing picked: the folder's own name, as Copy path gives the folder's path.
+        if (names.Count == 0 && _active.Location.Kind is LocationKind.Folder or LocationKind.Archive) names.Add(FilePanel.TabTitle(_active.Location));
         if (names.Count == 0 || Clipboard == null) return;
         await Clipboard.SetTextAsync(string.Join(Environment.NewLine, names));
         StatusText.Text = names.Count == 1 ? "Copied the name" : $"Copied {names.Count} names";
@@ -1254,6 +1314,19 @@ public partial class MainWindow
     {
         SetActive(panel);
         var menu = new ContextMenu();
+        // A click back on the menu that only dismisses a dropdown's list shouldn't take the menu with it.
+        var dropdownsOpen = 0;
+        var dropdownShut = DateTime.MinValue;
+        var chosen = false;
+        menu.AddHandler(MenuItem.ClickEvent, (_, _) => chosen = true, RoutingStrategies.Tunnel, handledEventsToo: true);
+        menu.Closing += (_, e) =>
+        {
+            if (chosen || dropdownsOpen == 0 && DateTime.UtcNow - dropdownShut >= TimeSpan.FromMilliseconds(500) || !CursorOver(menu)) return;
+            e.Cancel = true;
+            // Avalonia has already marked its popup closed; without this the menu stays up and nothing closes it.
+            if (menu.Parent is Avalonia.Controls.Primitives.Popup popup)
+                Dispatcher.UIThread.Post(() => popup.SetCurrentValue(Avalonia.Controls.Primitives.Popup.IsOpenProperty, true));
+        };
         var selected = panel.SelectedEntries;
         var current = panel.Current;
         var kind = panel.Location.Kind;
@@ -1275,7 +1348,7 @@ public partial class MainWindow
             var item = new MenuItem { Header = header, IsEnabled = enabled };
             if (adding is { Icon.Length: > 0 } command) item.Icon = Glyph(command.Icon, enabled);
             // Some shortcuts, like \ and *, aren't gestures Avalonia can show.
-            try { if (gesture != null) item.InputGesture = KeyGesture.Parse(gesture); } catch (ArgumentException) { }
+            item.InputGesture = CustomCommands.ParseKeys(gesture);
             item.Click += async (_, _) => await Run(action);
             menu.Items.Add(item);
         }
@@ -1288,6 +1361,7 @@ public partial class MainWindow
         {
             if (!e.GetCurrentPoint(control).Properties.IsRightButtonPressed) return;
             e.Handled = true;
+            chosen = true;
             menu.Close();
             await Run(() => OpenSettings(SettingsDialog.CommandsTab, command.Id));
         }, RoutingStrategies.Tunnel);
@@ -1313,6 +1387,7 @@ public partial class MainWindow
                 ToolTip.SetTip(button, tip);
                 button.Click += async (_, _) =>
                 {
+                    chosen = true;
                     menu.Close();
                     await Run(action);
                 };
@@ -1324,7 +1399,7 @@ public partial class MainWindow
             {
                 if (CustomCommands.Find(key, _settings.Commands) is { } command)
                 {
-                    var content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
+                    var content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = MenuIconGap };
                     if (look != ButtonLook.Labels && CommandIcons.View(command) is { } icon) content.Children.Add(icon);
                     if (look != ButtonLook.Icons || content.Children.Count == 0)
                         content.Children.Add(new TextBlock { Text = command.Label is { Length: > 0 } label ? label : command.Name, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
@@ -1341,7 +1416,7 @@ public partial class MainWindow
                 var tip = found.Header + (found.Gesture != null ? $" ({found.Gesture})" : "");
                 object face = look == ButtonLook.Labels || builtIn.Icon.Length == 0 ? text
                     : look == ButtonLook.Icons ? Glyph(builtIn.Icon)
-                    : new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6, Children =
+                    : new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = MenuIconGap, Children =
                         { Glyph(builtIn.Icon), new TextBlock { Text = text, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center } } };
                 return (face, found.Header, tip, found.Action ?? (() => Task.CompletedTask), builtIn.Icon.Length > 0 ? Glyph(builtIn.Icon) : null, null);
             }
@@ -1368,7 +1443,7 @@ public partial class MainWindow
                     chevron.Height = 5;
                     chevron.Margin = default;
                     // The theme's least button width would make the arrow as wide as a button.
-                    var arrow = new Button { Content = chevron, Padding = new Thickness(6, 0), MinWidth = 0, Width = 22, CornerRadius = new CornerRadius(0, 4, 4, 0),
+                    var arrow = new Button { Content = chevron, Classes = { "arrow" }, Padding = new Thickness(6, 0), MinWidth = 0, Width = 22, CornerRadius = new CornerRadius(0, 4, 4, 0),
                         HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
                         VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch, VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center };
                     ToolTip.SetTip(arrow, "More: " + string.Join(", ", choices.Skip(1).Select(c => c.Name)));
@@ -1380,11 +1455,18 @@ public partial class MainWindow
                         var action = choice.Action;
                         item.Click += async (_, _) =>
                         {
+                            chosen = true;
                             menu.Close();
                             await Run(action);
                         };
                         list.Items.Add(item);
                     }
+                    list.Opened += (_, _) => dropdownsOpen++;
+                    list.Closed += (_, _) =>
+                    {
+                        dropdownsOpen--;
+                        dropdownShut = DateTime.UtcNow;
+                    };
                     Avalonia.Controls.Primitives.FlyoutBase.SetAttachedFlyout(arrow, list);
                     arrow.Click += (_, _) => list.ShowAt(arrow);
                     pair.Children.Add(arrow);
@@ -1419,7 +1501,7 @@ public partial class MainWindow
 
         MenuShow? Emit(AppCommand command)
         {
-            var show = command.InMenu != null ? command.InMenu(spot) : new MenuShow(command.Name);
+            var show = command.FolderOnly && !spot.OnFolder ? null : command.InMenu != null ? command.InMenu(spot) : new MenuShow(command.Name);
             adding = command;
             if (show != null) Add(show.Label, show.Run ?? (() => command.Run(this, panel)), show.ShowShortcut ? ShortcutOf(command) : null, show.Enabled);
             adding = null;

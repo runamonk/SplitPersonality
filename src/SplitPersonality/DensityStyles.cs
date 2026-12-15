@@ -27,6 +27,9 @@ internal static class DensityStyles
         app.Resources["AppHeaderHeight"] = header;
         app.Resources["AppToolSize"] = tool;
         app.Resources["AppMenuButtonWidth"] = menuButton;
+        // A line of buttons in the menu is pulled out by its buttons' own padding, so its icons line up with the
+        // items' icons and its height matches theirs.
+        app.Resources["AppMenuButtonsMargin"] = new Thickness(-item.Left, -item.Top, 0, -item.Top);
         // Fluent's own controls (text boxes, combo boxes, menus) have a compact size too.
         if (app.Styles.OfType<FluentTheme>().FirstOrDefault() is { } fluent)
             fluent.DensityStyle = density == Density.Compact ? DensityStyle.Compact : DensityStyle.Normal;

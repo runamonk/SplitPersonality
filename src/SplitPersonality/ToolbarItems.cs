@@ -24,7 +24,7 @@ internal static class ToolbarItems
         foreach (var name in names ?? DefaultKeys)
         {
             // The folder box can't go in a dropdown.
-            if (MenuItems.IsSplit(name)) { if (MenuItems.CleanSplit(name, k => Known(k) is { } known && known != Path ? known : null, used) is { } split) keys.Add(split); }
+            if (MenuItems.IsSplit(name)) { if (MenuItems.CleanSplit(name, k => Known(k) is { } known && known != Path ? known : null, null) is { } split) keys.Add(split); }
             else if (Known(name) is { } key && used.Add(key)) keys.Add(key);
         }
         if (!keys.Contains(Path)) keys.Add(Path);
@@ -37,7 +37,7 @@ internal static class ToolbarItems
     public static string Name(string key, IReadOnlyList<CustomCommand>? commands) => CustomCommands.Find(key, commands)?.Name ?? Label(key);
 
     public static string Tip(string key) => MainWindow.FindCommand(key) is not { } command ? Label(key)
-        : command.Tip ?? command.Name.TrimEnd('…') + (command.Shortcut != null ? $" ({command.Shortcut})" : "");
+        : command.Tip ?? command.Name.TrimEnd('…') + (command.Shortcut != null ? $" ({CustomCommands.KeyText(command.Shortcut)})" : "");
 
     public static string Icon(string key) => MainWindow.FindCommand(key)?.Icon ?? "";
 }

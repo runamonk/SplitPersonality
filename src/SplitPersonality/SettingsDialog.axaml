@@ -80,6 +80,7 @@
           <TextBlock Classes="heading" Text="BEHAVIOR" Margin="0,10,0,0" />
           <CheckBox x:Name="FoldersFirst" Content="Keep folders above files, however the list is sorted" />
           <CheckBox x:Name="WholeRow" Content="Select the whole row" />
+          <CheckBox x:Name="HoverPreview" Content="Show a preview when the mouse rests on a file" />
           <CheckBox x:Name="ClearFilter" Content="Clear a panel's filter when it opens another folder" />
           <TextBlock Classes="hint" Text="Press * in a panel and type to filter it. The filter shows in the panel's status bar; Esc clears it." />
           <CheckBox x:Name="AutoRefresh" Content="Refresh a panel when its folder changes" />

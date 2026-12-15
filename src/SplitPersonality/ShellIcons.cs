@@ -48,16 +48,24 @@ internal static class ShellIcons
     public static int CountResources(string file) =>
         OperatingSystem.IsWindows() ? Math.Max(0, (int)ExtractIconEx(file, -1, null, null, 0)) : 0;
 
+    // Windows' thumbnail of a file (a picture, a video's frame, a PDF's page), or null when it has none. Not cached.
+    public static Bitmap? Thumbnail(string path, int size)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        const int BiggerSizeOk = 0x1, ThumbnailOnly = 0x8;
+        try { return Load(path, size, BiggerSizeOk | ThumbnailOnly); }
+        catch (Exception e) when (e is COMException or InvalidCastException or ArgumentException) { return null; }
+    }
+
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static Bitmap? Load(string parsingName, int size)
+    private static Bitmap? Load(string parsingName, int size, int flags = 0x4)
     {
         var id = typeof(IShellItemImageFactory).GUID;
         if (SHCreateItemFromParsingName(parsingName, IntPtr.Zero, ref id, out var factory) != 0 || factory == null) return null;
         try
         {
-            // The icon only: without it a picture comes back as its own thumbnail, which then stood for every file of its type.
-            const int IconOnly = 0x4;
-            if (factory.GetImage(new NativeSize { Width = size, Height = size }, IconOnly, out var handle) != 0 || handle == IntPtr.Zero) return null;
+            // Icons ask for the icon only (0x4): without it a picture comes back as its own thumbnail, which then stood for every file of its type.
+            if (factory.GetImage(new NativeSize { Width = size, Height = size }, flags, out var handle) != 0 || handle == IntPtr.Zero) return null;
             try { return ToBitmap(handle); }
             finally { DeleteObject(handle); }
         }

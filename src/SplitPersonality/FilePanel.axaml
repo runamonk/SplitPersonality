@@ -96,6 +96,12 @@
     <Border x:Name="TabsTop" Grid.Row="2" IsVisible="False" Padding="6,0,6,4" />
 
     <Grid Grid.Row="3">
+      <!-- A file's thumbnail, by the mouse after it rests on the row a moment. -->
+      <Popup x:Name="Preview" Placement="Pointer" HorizontalOffset="18" VerticalOffset="18" IsLightDismissEnabled="False" IsHitTestVisible="False">
+        <Border Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="1" CornerRadius="4" Padding="4">
+          <Image x:Name="PreviewImage" MaxWidth="256" MaxHeight="256" Stretch="Uniform" />
+        </Border>
+      </Popup>
       <DataGrid x:Name="List" IsReadOnly="True" SelectionMode="Extended" CanUserReorderColumns="False" CanUserResizeColumns="True"
                 CanUserSortColumns="True" GridLinesVisibility="None" HeadersVisibility="Column" Background="Transparent"
                 BorderThickness="0,1,0,0" BorderBrush="{DynamicResource AppLineBrush}"

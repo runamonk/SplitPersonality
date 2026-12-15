@@ -57,7 +57,7 @@ had last time (or the fixed folders set in Settings), then your home folder.
   opening by their share.
 - The folder box shows a long path trimmed in the middle (`C:\Users\…\reports\2026`), so the drive and the end both show;
   click in it for the whole path.
-- Locations opens one list: the drives (and Network, Linux and phones) on top, then your favorites: add this folder (Ctrl+D adds or removes it), jump to one, or "Edit favorites…" to reorder,
+- Locations opens one list: the drives (each with a bar showing how full it is, red past 90%; and Network, Linux and phones) on top, then your favorites: add this folder (Ctrl+D adds or removes it), jump to one, or "Edit favorites…" to reorder,
   add and remove them in their own window, where folders that are gone are marked. It starts with Desktop and Downloads (added once to an older list; remove them and they stay gone);
   "Add separator" puts a line between groups; the arrow on "Add folder…" lists Windows' other folders (Documents, Pictures, OneDrive and so on) to add in one click.
   "Add folder…" takes a typed path, starting on the active panel's folder: a folder, a share or a server (`\\server`).
@@ -116,8 +116,11 @@ had last time (or the fixed folders set in Settings), then your home folder.
   them) clears the selection and outlines that file, and right-clicking there gives the folder's menu, the same
   as blank space, so even a full list has room for it. Only the name is highlighted when picked.
   Settings > Panels > Select the whole row turns this off.
+- Rest the mouse on a file for half a second and Windows' thumbnail of it shows beside the pointer: pictures, videos,
+  PDFs, anything with a thumbnail. Settings > Panels turns it off.
 - Open (Enter) with the Windows default program, **Open with…** to pick one, or **Run as administrator** for programs,
-  scripts, installers and shortcuts. F4 opens in Notepad (or your own command on F4).
+  scripts, installers and shortcuts. PowerShell scripts get **Run with PowerShell**: PowerShell 7 if installed, in the
+  script's folder, with the window left open afterwards (Shift runs it as administrator). F4 opens in Notepad (or your own command on F4).
 - **Properties** (Alt+Enter) is SP's own window: location, size (folders are counted while it's open), created,
   modified and accessed dates you can type over or set to Now, and the Read-only, Hidden, System and Archive
   attributes. With several items picked, dates that differ show blank and only the boxes you change are applied.
@@ -134,7 +137,7 @@ had last time (or the fixed folders set in Settings), then your home folder.
 - Other commands: **New file** (Shift+F4), **Move into a new folder…**, **Copy name** and **Touch** (sets the
   modified time to now).
 - The right-click menu starts short: a line of Copy ▾ / Move ▾ / Rename / Delete ▾ buttons (copy and move go to the other
-  panel), Open ▾ (Open with, Run as administrator, new tab or window, other panel), Extract ▾ for archives, add to
+  panel), Open ▾ (Open with, Run with PowerShell, Run as administrator, new tab or window, other panel), Extract ▾ for archives, add to
   archive, New folder ▾ and Pin tab, a line of Copy / Copy path ▾ / Cut / Paste for the clipboard, and Properties ▾.
   Everything else (open, extract, delete, terminal, favorites and so on) can be added from "Customize this menu…"
   at its bottom, which opens its own window. Items only show when they fit what's picked.
@@ -143,7 +146,9 @@ had last time (or the fixed folders set in Settings), then your home folder.
 - **Dropdown buttons** save room on the toolbar and in the menu: one button does the usual thing, and the arrow
   beside it offers the rest. All the ready-made ones (Copy ▾, Move ▾, Delete ▾, New ▾, Extract ▾, Properties ▾,
   Open ▾ and Copy path ▾) are in the menu from the start, and a menu customized before them gets its loose items
-  folded into them once. Ready-made ones you've taken out wait in Available in both Customize windows. Make your own by Ctrl-clicking a few and pressing Combine as dropdown: the first is
+  folded into them once. Ready-made ones you've taken out wait in Available in both Customize windows, and every
+  command stays there until it's used on its own, so one can be in a dropdown and on its own too. The box above
+  Available filters it by name. Make your own by Ctrl-clicking a few and pressing Combine as dropdown: the first is
   what the button does, and Edit… reorders them. Ungroup takes one apart. In the menu, only the choices that fit
   what's picked are offered, and the first of those is the button. The menu only shows what can be used right now: items and buttons that don't fit what's picked are left out.
   Menu items show their icons (the toolbar's, in the theme's Icons color), and so does the Customize window.
@@ -195,7 +200,9 @@ Commands start in the panel's folder. A command that needs a code with nothing t
 
 ### Archives
 
-- Press Enter on a zip, 7z, rar, tar, tar.gz, tar.bz2 or tar.xz to browse it like a folder.
+- Press Enter on a zip, 7z, rar, tar, tar.gz, tar.bz2, tar.xz or iso to browse it like a folder.
+- An ISO image can also be mounted as a drive (Extract ▾ > Mount, which opens the drive) and unmounted from the image or
+  from its drive in the drive list (Extract ▾ > Unmount). No admin rights needed; Explorer doesn't open.
 - Copy files out of an archive with F5, move them out with F6, or extract whole archives with Alt+F9
   or Extract here. Each goes into a folder named after it; a name already taken gets a free one.
 - Zip, tar and tar.gz archives can be changed: F5/F6, drag and drop or paste into an archive panel adds files,
@@ -213,7 +220,8 @@ Commands start in the panel's folder. A command that needs a code with nothing t
   right-click menu or the toolbar, and is in Ctrl+P. An empty archive can't have a password, since files added
   later take the archive's; for a protected one, pick the files first and use Alt+F5.
 
-7z, rar, tar.bz2 and tar.xz can be opened but not changed or created: nothing free and managed writes them.
+7z, rar, tar.bz2, tar.xz and iso can be opened but not changed or created: nothing free and managed writes the first four,
+and an ISO image can't be changed in place (Windows mounts them read-only too).
 Files in an archive can't be renamed yet. Adding to an AES-encrypted zip rewrites the whole archive,
 because the zip library can't add AES files in place.
 Archives can't hold links yet: adding or archiving a selection with a symbolic link or junction anywhere in it

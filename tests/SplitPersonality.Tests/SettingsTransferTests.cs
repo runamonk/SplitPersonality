@@ -71,20 +71,20 @@ public class SettingsTransferTests
     [Fact]
     public void LooseItemsFoldIntoTheirDropdownsOnce()
     {
-        const string open = "Split:Open+OpenWith+RunAsAdmin+OpenInNewTab+OpenInNewWindow+OpenInOtherPanel";
+        const string open = "Split:Open+OpenWith+RunPowerShell+RunAsAdmin+OpenInNewTab+OpenInNewWindow+OpenInOtherPanel";
         var upgraded = new AppSettings(Display: new DisplaySettings(Menu:
             ["Open", "Group[Icons]:PinTab|NewFolder|OpenInNewTab", "Group:ExtractHere|ExtractToOther", "Separator", "OpenWith", "WindowsMenu", "Properties"]))
-            .AddMenuMoreDropdowns();
-        Assert.Equal([open, "Group[Icons]:PinTab|Split:NewFolder+NewFile+MoveToNewFolder+NewArchive", "Split:ExtractHere+ExtractToOther", "Separator",
+            .AddMenuReadyDropdowns();
+        Assert.Equal([open, "Group[Icons]:PinTab|Split:NewFolder+NewFile+MoveToNewFolder+NewArchive", "Split:ExtractHere+ExtractToOther+MountImage+UnmountImage", "Separator",
             "Split:Properties+WindowsProperties+WindowsMenu"], upgraded.Display!.Menu!);
-        Assert.True(upgraded.Display.MenuMoreDropdowns);
+        Assert.True(upgraded.Display.MenuReadyDropdowns);
         // Taken apart later, it stays apart.
         var undone = upgraded with { Display = upgraded.Display with { Menu = ["Open", "OpenWith"] } };
-        Assert.Equal(["Open", "OpenWith"], undone.AddMenuMoreDropdowns().Display!.Menu!);
-        // A dropdown of the user's own is left as it is; an Open dropdown made before gets Run as administrator.
-        Assert.Equal(["Split:OpenWith+RunAsAdmin+Open", "Split:Properties+WindowsMenu"],
-            new AppSettings(Display: new DisplaySettings(Menu: ["Split:OpenWith+Open", "Split:Properties+WindowsMenu"])).AddMenuMoreDropdowns().Display!.Menu!);
-        Assert.Null(new AppSettings().AddMenuMoreDropdowns().Display!.Menu);
+        Assert.Equal(["Open", "OpenWith"], undone.AddMenuReadyDropdowns().Display!.Menu!);
+        // A dropdown of the user's own is left as it is; ones made before get the choices that came later, beside their neighbour.
+        Assert.Equal(["Split:OpenWith+RunPowerShell+RunAsAdmin+Open", "Split:Properties+WindowsMenu", "Split:ExtractHere+ExtractToOther+MountImage+UnmountImage"],
+            new AppSettings(Display: new DisplaySettings(Menu: ["Split:OpenWith+Open", "Split:Properties+WindowsMenu", "Split:ExtractHere+ExtractToOther"])).AddMenuReadyDropdowns().Display!.Menu!);
+        Assert.Null(new AppSettings().AddMenuReadyDropdowns().Display!.Menu);
     }
 
     // A menu customized before dropdowns gets Copy, Move and Delete as dropdowns once, in lines and out of them.
@@ -109,7 +109,7 @@ public class SettingsTransferTests
         // An export from before dropdowns gets them when it comes in.
         var json = SettingsTransfer.Export(old, new SettingsParts(), Themes);
         var (imported, _, _, _) = SettingsTransfer.Import(json, Here());
-        Assert.Equal(upgraded.AddMenuPinTab().AddMenuMoreDropdowns().Display!.Menu, imported.Display!.Menu!);
+        Assert.Equal(upgraded.AddMenuPinTab().AddMenuReadyDropdowns().Display!.Menu, imported.Display!.Menu!);
     }
 
     [Fact]

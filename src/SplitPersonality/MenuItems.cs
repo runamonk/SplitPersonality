@@ -40,9 +40,9 @@ internal static class MenuItems
         Split(["MoveToOther", "MoveAs"]),
         Split(["NewFolder", "NewFile", "MoveToNewFolder", "NewArchive"]),
         Split(["Delete", "DeletePermanently"]),
-        Split(["ExtractHere", "ExtractToOther"]),
+        Split(["ExtractHere", "ExtractToOther", "MountImage", "UnmountImage"]),
         Split(["Properties", "WindowsProperties", "WindowsMenu"]),
-        Split(["Open", "OpenWith", "RunAsAdmin", "OpenInNewTab", "OpenInNewWindow", "OpenInOtherPanel"]),
+        Split(["Open", "OpenWith", "RunPowerShell", "RunAsAdmin", "OpenInNewTab", "OpenInNewWindow", "OpenInOtherPanel"]),
         Split(["CopyPath", "CopyName"])
     ];
 
@@ -63,8 +63,8 @@ internal static class MenuItems
     public static readonly string[] DefaultKeys =
     [
         Group([Split(["CopyToOther", "CopyAs"]), Split(["MoveToOther", "MoveAs"]), "Rename", Split(["Delete", "DeletePermanently"])]),
-        Split(["Open", "OpenWith", "RunAsAdmin", "OpenInNewTab", "OpenInNewWindow", "OpenInOtherPanel"]),
-        Split(["ExtractHere", "ExtractToOther"]), "Separator",
+        Split(["Open", "OpenWith", "RunPowerShell", "RunAsAdmin", "OpenInNewTab", "OpenInNewWindow", "OpenInOtherPanel"]),
+        Split(["ExtractHere", "ExtractToOther", "MountImage", "UnmountImage"]), "Separator",
         "AddToArchive", "Separator",
         Split(["NewFolder", "NewFile", "MoveToNewFolder", "NewArchive"]), "PinTab", "Separator",
         Group(["Copy", Split(["CopyPath", "CopyName"]), "Cut", "Paste"]), "Separator",
@@ -89,13 +89,14 @@ internal static class MenuItems
                 foreach (var member in Members(name))
                 {
                     if (members.Count == MaxButtons) break;
-                    if (IsSplit(member)) { if (CleanSplit(member, Known, used) is { } split) members.Add(split); }
+                    // A dropdown may hold a command that's also on its own; only singles can't repeat.
+                    if (IsSplit(member)) { if (CleanSplit(member, Known, null) is { } split) members.Add(split); }
                     else if (Known(member) is { } key && key != Separator && used.Add(key)) members.Add(key);
                 }
                 if (members.Count > 1) keys.Add(Group(members, LookOf(name)));
                 else keys.AddRange(members);
             }
-            else if (IsSplit(name)) { if (CleanSplit(name, Known, used) is { } split) keys.Add(split); }
+            else if (IsSplit(name)) { if (CleanSplit(name, Known, null) is { } split) keys.Add(split); }
             else if (Known(name) is { } key && (key == Separator || used.Add(key))) keys.Add(key);
         }
         return keys;

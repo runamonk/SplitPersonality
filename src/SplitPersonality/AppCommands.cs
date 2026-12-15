@@ -15,6 +15,8 @@ internal sealed record AppCommand(string Key, string Name, string Icon, Func<Mai
     // How it reads in the right-click menu for what's under the mouse; null leaves it out there.
     // Without this it always shows, as its name.
     public Func<MenuSpot, MenuShow?>? InMenu { get; init; }
+    // About the folder or the panel, not about a file: left out of a file's right-click menu.
+    public bool FolderOnly { get; init; }
 }
 
 // Run, when set, does something that depends on what was clicked instead of the command's own Run.
@@ -30,6 +32,8 @@ internal sealed class MenuSpot(MainWindow host, FilePanel panel, bool blank)
     public FileEntry? Current { get; } = panel.Current;
     public LocationKind Kind => panel.Location.Kind;
     public bool Picked => Selected.Count > 0;
+    // The menu is about the folder: a click on no row, or nothing picked.
+    public bool OnFolder => blank || !Picked;
     // In single pane there's no other panel to aim at.
     public bool OtherFolder => !host.SinglePane && host.Other(panel).Location.Kind == LocationKind.Folder;
     public bool OtherTarget => OtherFolder || !host.SinglePane && host.Other(panel).Location.Kind is LocationKind.Archive or LocationKind.Device;
@@ -61,34 +65,34 @@ public partial class MainWindow
     [
         // Getting around
         new("Back", "Back", "M 16,10 L 4,10 M 9,5 L 4,10 L 9,15", (h, p) => p.GoBack())
-            { Shortcut = "Alt+Left", InMenu = s => new MenuShow("Back", s.Panel.CanGoBack) },
+            { FolderOnly = true, Shortcut = "Alt+Left", InMenu = s => new MenuShow("Back", s.Panel.CanGoBack) },
         new("Forward", "Forward", "M 4,10 L 16,10 M 11,5 L 16,10 L 11,15", (h, p) => p.GoForward())
-            { Shortcut = "Alt+Right", InMenu = s => new MenuShow("Forward", s.Panel.CanGoForward) },
+            { FolderOnly = true, Shortcut = "Alt+Right", InMenu = s => new MenuShow("Forward", s.Panel.CanGoForward) },
         new("Up", "Up a folder", "M 10,16 L 10,4 M 5,9 L 10,4 L 15,9", (h, p) => p.GoUp())
-            { Shortcut = "Backspace", InMenu = s => new MenuShow("Up a folder", s.Panel.Location.Up() != null) },
+            { FolderOnly = true, Shortcut = "Backspace", InMenu = s => new MenuShow("Up a folder", s.Panel.Location.Up() != null) },
         new("Root", "Root of the drive", "M 6,3 L 14,17", (h, p) => p.GoRoot())
-            { Shortcut = "\\", InMenu = s => new MenuShow("Root of the drive", s.Panel.Root() != null) },
+            { FolderOnly = true, Shortcut = "\\", InMenu = s => new MenuShow("Root of the drive", s.Panel.Root() != null) },
         new("Home", "Home folder", "M 3,10 L 10,3 L 17,10 M 5,8.5 L 5,17 L 15,17 L 15,8.5 M 8.5,17 L 8.5,12 L 11.5,12 L 11.5,17",
-            (h, p) => p.Navigate(Location.Folder(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)))),
+            (h, p) => p.Navigate(Location.Folder(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)))) { FolderOnly = true },
         new("Drives", "Locations", "M 2,11 L 18,11 L 18,16 L 2,16 Z M 2,11 L 5,4 L 15,4 L 18,11 M 14,13.5 L 15.5,13.5", (h, p) => p.Navigate(Location.Computer))
-            { Tip = "Drives and favorites" },
+            { FolderOnly = true, Tip = "Drives and favorites" },
         new("Favorites", "Go to a favorite…", "M 10,2 L 12.4,7.2 L 18,7.8 L 13.8,11.6 L 15,17.2 L 10,14.4 L 5,17.2 L 6.2,11.6 L 2,7.8 L 7.6,7.2 Z",
-            (h, p) => h.QuickOpen()) { Tip = "Favorites (Ctrl+D adds this folder)" },
+            (h, p) => h.QuickOpen()) { FolderOnly = true, Tip = "Favorites (Ctrl+D adds this folder)" },
         new("QuickOpen", "Quick open a folder…", "M 8.5,3 A 5.5,5.5 0 1 1 8.5,14 A 5.5,5.5 0 1 1 8.5,3 Z M 12.5,12.5 L 17,17", (h, p) => h.QuickOpen())
             { Shortcut = "Ctrl+Shift+O" },
-        new("Refresh", "Refresh", "M 17,10 A 7,7 0 1 1 14.95,5.05 M 11,5.05 L 14.95,5.05 L 14.95,1.1", (h, p) => p.Refresh()) { Shortcut = "Ctrl+R" },
-        new("Filter", "Filter", "M 2,3 L 18,3 L 12,10 L 12,16 L 8,18 L 8,10 Z", Do((h, p) => p.StartFilter())) { Shortcut = "*" },
+        new("Refresh", "Refresh", "M 17,10 A 7,7 0 1 1 14.95,5.05 M 11,5.05 L 14.95,5.05 L 14.95,1.1", (h, p) => p.Refresh()) { FolderOnly = true, Shortcut = "Ctrl+R" },
+        new("Filter", "Filter", "M 2,3 L 18,3 L 12,10 L 12,16 L 8,18 L 8,10 Z", Do((h, p) => p.StartFilter())) { FolderOnly = true, Shortcut = "*" },
         new("Search", "Search for files…", "M 3,2 L 10,2 L 13,5 L 13,8 M 3,2 L 3,18 L 9,18 M 12,10.5 A 3.5,3.5 0 1 1 12,17.5 A 3.5,3.5 0 1 1 12,10.5 Z M 14.5,16 L 18,19.5",
-            (h, p) => h.Search(p)) { Shortcut = "Ctrl+F", Button = "Search", Tip = "Search for files here and in subfolders (Ctrl+F)" },
-        new("EditPath", "Edit the path", "M 2,6 L 18,6 L 18,14 L 2,14 Z M 5,10 L 11,10 M 13,8 L 13,12", Do((h, p) => p.FocusPath())) { Shortcut = "Ctrl+L" },
-        new("SelectAll", "Select all", "M 3,3 L 17,3 L 17,17 L 3,17 Z M 6,10 L 9,13 L 14,7", Do((h, p) => p.SelectAll())) { Shortcut = "Ctrl+A" },
-        new("Swap", "Swap panels", "M 3,6 L 17,6 M 13,2 L 17,6 L 13,10 M 17,14 L 3,14 M 7,10 L 3,14 L 7,18", (h, p) => h.SwapPanels()) { Shortcut = "Ctrl+U" },
+            (h, p) => h.Search(p)) { FolderOnly = true, Shortcut = "Ctrl+F", Button = "Search", Tip = "Search for files here and in subfolders (Ctrl+F)" },
+        new("EditPath", "Edit the path", "M 2,6 L 18,6 L 18,14 L 2,14 Z M 5,10 L 11,10 M 13,8 L 13,12", Do((h, p) => p.FocusPath())) { FolderOnly = true, Shortcut = "Ctrl+L" },
+        new("SelectAll", "Select all", "M 3,3 L 17,3 L 17,17 L 3,17 Z M 6,10 L 9,13 L 14,7", Do((h, p) => p.SelectAll())) { FolderOnly = true, Shortcut = "Ctrl+A" },
+        new("Swap", "Swap panels", "M 3,6 L 17,6 M 13,2 L 17,6 L 13,10 M 17,14 L 3,14 M 7,10 L 3,14 L 7,18", (h, p) => h.SwapPanels()) { FolderOnly = true, Shortcut = "Ctrl+U" },
         new("Mirror", "Same folder in the other panel", "M 2,4 L 8,4 L 8,16 L 2,16 Z M 12,4 L 18,4 L 18,16 L 12,16 Z M 5,10 L 15,10 M 12.5,7.5 L 15,10 L 12.5,12.5",
-            (h, p) => h.MirrorPanel()) { Shortcut = "Ctrl+=", Tip = "Show this folder in the other panel too (Ctrl+=)", InMenu = s => When(!s.Host.SinglePane, "Same folder in the other panel") },
+            (h, p) => h.MirrorPanel()) { FolderOnly = true, Shortcut = "Ctrl+=", Tip = "Show this folder in the other panel too (Ctrl+=)", InMenu = s => When(!s.Host.SinglePane, "Same folder in the other panel") },
         new("SinglePane", "Single pane", "M 2,3 L 18,3 L 18,17 L 2,17 Z M 10,3 L 10,17", Do((h, p) => h.ToggleSinglePane()))
-            { Shortcut = "F9", Tip = "Show one panel or both (F9)", InMenu = s => new MenuShow(s.Host.SinglePane ? "Show both panels" : "Single pane") },
+            { FolderOnly = true, Shortcut = "F9", Tip = "Show one panel or both (F9)", InMenu = s => new MenuShow(s.Host.SinglePane ? "Show both panels" : "Single pane") },
         new("NewWindow", "New window", "M 2,5 L 14,5 L 14,17 L 2,17 Z M 2,8 L 14,8 M 6,2 L 18,2 L 18,14 M 8,11 L 8,15 M 6,13 L 10,13", Do((h, p) => h.NewWindow(p)))
-            { Shortcut = "Ctrl+N", Tip = "Another window, in single pane (Ctrl+N)" },
+            { FolderOnly = true, Shortcut = "Ctrl+N", Tip = "Another window, in single pane (Ctrl+N)" },
 
         // Tabs
         new("NewTab", "New tab", "M 2,4 L 18,4 L 18,17 L 2,17 Z M 2,8 L 18,8 M 8,4 L 8,8 M 10,10.5 L 10,15 M 7.75,12.75 L 12.25,12.75",
@@ -103,27 +107,27 @@ public partial class MainWindow
                 : new MenuShow("New tab")
         },
         new("CloseTab", "Close tab", "M 2,4 L 18,4 L 18,17 L 2,17 Z M 2,8 L 18,8 M 8,4 L 8,8 M 8,10.5 L 12,14.5 M 12,10.5 L 8,14.5", (h, p) => p.CloseTab())
-            { Shortcut = "Ctrl+W", InMenu = s => new MenuShow("Close tab", s.Panel.TabCount > 1) },
+            { FolderOnly = true, Shortcut = "Ctrl+W", InMenu = s => new MenuShow("Close tab", s.Panel.TabCount > 1) },
         new("PinTab", "Pin tab", "M 8,2 L 12,2 L 12,8 L 15,11 L 5,11 L 8,8 Z M 10,11 L 10,18", Do((h, p) => p.TogglePin()))
             // On blank space only, where the menu is about the folder.
             { InMenu = s => new MenuShow(s.Panel.Pinned ? "Unpin tab" : "Pin tab", !s.Picked) },
         new("NextTab", "Next tab", "M 2,4 L 18,4 L 18,17 L 2,17 Z M 2,8 L 18,8 M 8,4 L 8,8 M 7,12.5 L 13,12.5 M 11,10.5 L 13,12.5 L 11,14.5", (h, p) => p.NextTab(1))
-            { Shortcut = "Ctrl+Tab", InMenu = s => new MenuShow("Next tab", s.Panel.TabCount > 1) },
+            { FolderOnly = true, Shortcut = "Ctrl+Tab", InMenu = s => new MenuShow("Next tab", s.Panel.TabCount > 1) },
         new("PreviousTab", "Previous tab", "M 2,4 L 18,4 L 18,17 L 2,17 Z M 2,8 L 18,8 M 8,4 L 8,8 M 13,12.5 L 7,12.5 M 9,10.5 L 7,12.5 L 9,14.5", (h, p) => p.NextTab(-1))
-            { Shortcut = "Ctrl+Shift+Tab", InMenu = s => new MenuShow("Previous tab", s.Panel.TabCount > 1) },
+            { FolderOnly = true, Shortcut = "Ctrl+Shift+Tab", InMenu = s => new MenuShow("Previous tab", s.Panel.TabCount > 1) },
 
         // Favorites
         new("Favorite", "Add or remove this folder from favorites",
             "M 8,2 L 9.9,6.2 L 14.4,6.7 L 11,9.7 L 12,14.2 L 8,11.9 L 4,14.2 L 5,9.7 L 1.6,6.7 L 6.1,6.2 Z M 15.5,12 L 15.5,18 M 12.5,15 L 18.5,15",
             Do((h, p) => h.ToggleFavorite(p)))
         {
-            Shortcut = "Ctrl+D", Button = "Favorite",
+            Shortcut = "Ctrl+D", Button = "Favorite", FolderOnly = true,
             InMenu = s => When(s.Kind is not (LocationKind.Computer or LocationKind.Device),
                 s.Host.Settings.IsFavorite(s.Panel.Location.Path) ? "Remove this folder from favorites" : "Add this folder to favorites")
         },
         new("EditFavorites", "Edit favorites…",
             "M 8,2 L 9.9,6.2 L 14.4,6.7 L 11,9.7 L 12,14.2 L 8,11.9 L 4,14.2 L 5,9.7 L 1.6,6.7 L 6.1,6.2 Z M 12,18 L 12.5,15.5 L 17,11 L 19,13 L 14.5,17.5 Z",
-            (h, p) => h.EditFavorites()),
+            (h, p) => h.EditFavorites()) { FolderOnly = true },
 
         // Files
         new("Open", "Open", "M 3,3 L 11,3 L 15,7 L 15,17 L 3,17 Z M 11,3 L 11,7 L 15,7 M 6,12 L 12,12 M 10,10 L 12,12 L 10,14", (h, p) => p.OpenCurrent())
@@ -195,7 +199,7 @@ public partial class MainWindow
         new("Undo", "Undo", "M 4,8 L 12,8 A 5,5 0 0 1 12,18 L 7,18 M 7,5 L 4,8 L 7,11", (h, p) => h.Undo())
             { Shortcut = "Ctrl+Z", InMenu = s => s.Host.NextUndo is { } what ? new MenuShow($"Undo {what}") : null },
         new("CopyName", "Copy name", "M 3,15 L 7,5 L 11,15 M 4.5,11 L 9.5,11 M 13,15 L 17,15", (h, p) => h.CopyNames())
-            { InMenu = s => When(!s.Blank && s.Picked && !s.OnDevice, "Copy name") },
+            { InMenu = s => When(!s.OnDevice && (s.Picked || s.Kind is LocationKind.Folder or LocationKind.Archive), "Copy name") },
         new("CopyPath", "Copy path", "M 3,15 L 7,5 M 9,15 L 13,5 M 15,15 L 17,15", (h, p) => h.CopyPaths())
             { Shortcut = "Ctrl+Shift+C", InMenu = s => When(!s.OnDevice && (s.Kind != LocationKind.Computer || s.Picked), "Copy path") },
         new("Rename", "Rename", "M 2,6 L 18,6 L 18,14 L 2,14 Z M 10,3 L 10,17 M 8,3 L 12,3 M 8,17 L 12,17", (h, p) => h.Rename())
@@ -203,19 +207,19 @@ public partial class MainWindow
         new("Delete", "Delete", "M 3,5 L 17,5 M 8,5 L 8,3 L 12,3 L 12,5 M 5,5 L 6,17 L 14,17 L 15,5 M 8.5,8 L 8.5,14 M 11.5,8 L 11.5,14",
             (h, p) => h.Delete(permanently: false))
         {
-            Shortcut = "Delete",
+            Shortcut = "Del",
             InMenu = s => !s.Picked ? null
                 : s.Kind is LocationKind.Folder or LocationKind.Device or LocationKind.Search ? new MenuShow("Delete")
                 : s.Kind == LocationKind.Archive ? new MenuShow("Delete from the archive") : null
         },
         new("DeletePermanently", "Delete permanently", "M 3,5 L 17,5 M 8,5 L 8,3 L 12,3 L 12,5 M 5,5 L 6,17 L 14,17 L 15,5 M 8,8.5 L 12,13.5 M 12,8.5 L 8,13.5",
-            (h, p) => h.Delete(permanently: true)) { Shortcut = "Shift+Delete", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Delete permanently") },
+            (h, p) => h.Delete(permanently: true)) { Shortcut = "Shift+Del", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Delete permanently") },
         new("NewFolder", "New folder", "M 2,5 L 8,5 L 10,7 L 18,7 L 18,16 L 2,16 Z M 10,9.5 L 10,14.5 M 7.5,12 L 12.5,12", (h, p) => h.NewFolder())
-            { Shortcut = "F7", InMenu = s => When(s.Kind is LocationKind.Folder or LocationKind.Archive or LocationKind.Device, "New folder") },
+            { Shortcut = "F7", InMenu = s => When(s.OnFolder && s.Kind is LocationKind.Folder or LocationKind.Archive or LocationKind.Device, "New folder") },
         new("NewArchive", "New archive…", "M 3,2 L 17,2 L 17,18 L 3,18 Z M 9,2 L 9,4 M 11,4 L 11,6 M 9,6 L 9,8 M 11,8 L 11,10 M 9,11 L 11,11 L 11,14 L 9,14 Z",
-            (h, p) => h.NewArchive()) { Tip = "New empty archive", InMenu = s => When(s.Kind == LocationKind.Folder, "New archive…") },
+            (h, p) => h.NewArchive()) { Tip = "New empty archive", InMenu = s => When(s.OnFolder && s.Kind == LocationKind.Folder, "New archive…") },
         new("NewFile", "New file", "M 4,2 L 12,2 L 16,6 L 16,18 L 4,18 Z M 12,2 L 12,6 L 16,6 M 10,9 L 10,15 M 7,12 L 13,12", (h, p) => h.NewFile())
-            { Shortcut = "Shift+F4", InMenu = s => When(s.Kind == LocationKind.Folder, "New file") },
+            { Shortcut = "Shift+F4", InMenu = s => When(s.OnFolder && s.Kind == LocationKind.Folder, "New file") },
         new("MoveToNewFolder", "Move into a new folder…", "M 2,5 L 8,5 L 10,7 L 18,7 L 18,16 L 2,16 Z M 6,11.5 L 13,11.5 M 11,9.5 L 13,11.5 L 11,13.5",
             (h, p) => h.MoveIntoNewFolder())
             { Tip = "Put the picked items into a new folder", InMenu = s => When(!s.Blank && s.Picked && s.Kind == LocationKind.Folder, "Move into a new folder…") },
@@ -225,6 +229,10 @@ public partial class MainWindow
         new("OpenWith", "Open with…", "M 3,3 L 9,3 L 9,9 L 3,9 Z M 11,3 L 17,3 L 17,9 L 11,9 Z M 3,11 L 9,11 L 9,17 L 3,17 Z M 12,14 L 16,14 M 14,12 L 14,16",
             Do((h, p) => h.OpenWith()))
             { Tip = "Pick the program to open it with", InMenu = s => When(!s.Blank && s.Current is { IsFolder: false, IsDrive: false } && s.Kind is LocationKind.Folder or LocationKind.Search && !s.OnDevice, "Open with…") },
+        new("RunPowerShell", "Run with PowerShell", "M 2,4 L 18,4 L 18,16 L 2,16 Z M 5,8 L 8,10 L 5,12 M 10,12 L 14,12",
+            Do((h, p) => h.RunWithPowerShell()))
+            { Tip = "Run the script in PowerShell; Shift runs it as administrator", InMenu = s => When(!s.Blank && s.Current is { IsFolder: false, IsDrive: false } c && MainWindow.IsPowerShellScript(c.Path)
+                && s.Kind is LocationKind.Folder or LocationKind.Search && !s.OnDevice, "Run with PowerShell") },
         new("RunAsAdmin", "Run as administrator", "M 10,2 L 17,5 L 17,10 Q 17,15 10,18 Q 3,15 3,10 L 3,5 Z M 10,6 L 10,11 M 10,13.5 L 10,14",
             Do((h, p) => h.RunElevated()))
             { Tip = "Run the program with administrator rights", InMenu = s => When(!s.Blank && s.Current is { IsFolder: false, IsDrive: false } c && MainWindow.CanRunAsAdmin(c.Path)
@@ -255,7 +263,7 @@ public partial class MainWindow
         },
         new("CalculateAllSizes", "Calculate sizes of every folder",
             "M 1,1 L 19,1 L 19,19 L 1,19 Z M 5,16 L 5,11 M 10,16 L 10,7 M 15,16 L 15,4", (h, p) => p.CalculateSizes(all: true))
-            { Button = "All sizes", Tip = "Work out every folder's size here (Ctrl+Shift+S does just the picked folders)", InMenu = s => When(s.Kind == LocationKind.Folder, "Calculate sizes of every folder") },
+            { FolderOnly = true, Button = "All sizes", Tip = "Work out every folder's size here (Ctrl+Shift+S does just the picked folders)", InMenu = s => When(s.Kind == LocationKind.Folder, "Calculate sizes of every folder") },
 
         // Archives
         new("AddToArchive", "Add to archive…", "M 2,2 L 11,2 L 11,18 L 2,18 Z M 6,2 L 6,4 M 7.5,4 L 7.5,6 M 6,6 L 6,8 M 15.5,9 L 15.5,15 M 12.5,12 L 18.5,12",
@@ -266,6 +274,14 @@ public partial class MainWindow
         new("ExtractToOther", "Extract to the other panel", "M 2,4 L 9,4 L 9,16 L 2,16 Z M 5,4 L 5,6 M 6.5,6 L 6.5,8 M 11,10 L 18,10 M 15.5,7.5 L 18,10 L 15.5,12.5",
             (h, p) => h.ExtractArchives(ExtractTo.OtherPanel))
             { Shortcut = "Alt+F9", Button = "Extract there", InMenu = s => When(s.ArchivesPicked, "Extract to the other panel", s.OtherFolder) },
+        new("MountImage", "Mount", "M 10,3 A 7,7 0 1 0 10,17 A 7,7 0 1 0 10,3 Z M 10,8 A 2,2 0 1 0 10,12 A 2,2 0 1 0 10,8 Z",
+            (h, p) => h.MountImage(p))
+            { Tip = "Mount the disc image as a drive", InMenu = s => When(!s.Blank && s.Current is { IsFolder: false } c && ArchiveFormats.IsDiscImage(c.Path)
+                && s.Kind is LocationKind.Folder or LocationKind.Search && !s.OnDevice && DiscMounts.DriveOf(c.Path) == null, "Mount") },
+        new("UnmountImage", "Unmount", "M 10,3 A 7,7 0 1 0 10,17 A 7,7 0 1 0 10,3 Z M 7,7 L 13,13 M 13,7 L 7,13",
+            (h, p) => h.UnmountImage(p))
+            { Tip = "Unmount the disc image's drive", InMenu = s => When(!s.Blank && s.Current is { } c && (c.IsDrive ? DiscMounts.IsMountedImage(c.Path)
+                : !c.IsFolder && ArchiveFormats.IsDiscImage(c.Path) && s.Kind is LocationKind.Folder or LocationKind.Search && !s.OnDevice && DiscMounts.DriveOf(c.Path) != null), "Unmount") },
 
         // Windows
         new("Terminal", "Open terminal here", "M 2,3 L 18,3 L 18,17 L 2,17 Z M 5,7 L 8,10 L 5,13 M 10,13 L 14,13",
