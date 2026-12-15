@@ -393,12 +393,15 @@ public partial class FilePanel
             if (!dragging && Math.Abs(upright ? at.Y - from.Y : at.X - from.X) < 6) return;
             dragging = true;
             shown.Opacity = 0.5;
+            ShowDropMarker(tab, strip, upright ? at.Y : at.X, upright);
         };
+        face.PointerCaptureLost += (_, _) => Avalonia.Controls.Primitives.AdornerLayer.SetAdorner(strip, null);
         face.PointerReleased += async (_, e) =>
         {
             if (pressed == null) return;
             pressed = null;
             e.Pointer.Capture(null);
+            Avalonia.Controls.Primitives.AdornerLayer.SetAdorner(strip, null);
             if (dragging) MoveTab(tab, strip, upright ? e.GetPosition(strip).Y : e.GetPosition(strip).X, upright);
             else
             {
@@ -459,10 +462,10 @@ public partial class FilePanel
         return shown;
     }
 
-    // Puts a dragged tab where it was let go: before the first tab whose middle is past that point.
-    private void MoveTab(PanelTab tab, StackPanel strip, double at, bool upright)
+    // Where a dragged tab would go if let go here: before the first tab whose middle is past that point.
+    // Pinned tabs move among themselves; the rest stay after them.
+    private int DropIndex(PanelTab tab, StackPanel strip, double at, bool upright)
     {
-        var others = _tabs.Where(t => t != tab).ToList();
         var index = 0;
         for (var i = 0; i < _tabs.Count; i++)
         {
@@ -471,9 +474,45 @@ public partial class FilePanel
             var middle = upright ? bounds.Y + bounds.Height / 2 : bounds.X + bounds.Width / 2;
             if (at > middle) index++;
         }
-        // Pinned tabs move among themselves; the rest stay after them.
-        var pinned = others.Count(t => t.Pinned);
-        index = tab.Pinned ? Math.Min(index, pinned) : Math.Max(index, pinned);
+        var pinned = _tabs.Count(t => t != tab && t.Pinned);
+        return tab.Pinned ? Math.Min(index, pinned) : Math.Max(index, pinned);
+    }
+
+    // A line with an arrow in the gap the dragged tab would drop into; none where it wouldn't move.
+    private void ShowDropMarker(PanelTab tab, StackPanel strip, double at, bool upright)
+    {
+        var others = _tabs.Where(t => t != tab).ToList();
+        var index = DropIndex(tab, strip, at, upright);
+        if (index == _tabs.IndexOf(tab)) { Avalonia.Controls.Primitives.AdornerLayer.SetAdorner(strip, null); return; }
+        // The gap's middle: just before the tab it goes in front of, or just after the last one.
+        var spot = index < others.Count
+            ? (strip.Children[_tabs.IndexOf(others[index])].Bounds is var before && upright ? before.Y : before.X) - strip.Spacing / 2
+            : (strip.Children[_tabs.IndexOf(others[^1])].Bounds is var after && upright ? after.Bottom : after.Right) + strip.Spacing / 2;
+        var arrow = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse(upright ? "M 0,0 L 7,6 L 0,12 Z" : "M 0,0 L 12,0 L 6,7 Z"),
+            [!Avalonia.Controls.Shapes.Shape.FillProperty] = new Dynamic("AppAccentBrush")
+        };
+        var line = new Border { [!Border.BackgroundProperty] = new Dynamic("AppAccentBrush") };
+        var marker = new Canvas { IsHitTestVisible = false, Children = { line, arrow } };
+        if (upright)
+        {
+            line.Width = strip.Bounds.Width; line.Height = 3;
+            Canvas.SetTop(line, spot - 1.5); Canvas.SetTop(arrow, spot - 6);
+        }
+        else
+        {
+            line.Width = 3; line.Height = strip.Bounds.Height;
+            Canvas.SetLeft(line, spot - 1.5); Canvas.SetLeft(arrow, spot - 6);
+        }
+        Avalonia.Controls.Primitives.AdornerLayer.SetAdorner(strip, marker);
+    }
+
+    // Puts a dragged tab where it was let go.
+    private void MoveTab(PanelTab tab, StackPanel strip, double at, bool upright)
+    {
+        var others = _tabs.Where(t => t != tab).ToList();
+        var index = DropIndex(tab, strip, at, upright);
         others.Insert(index, tab);
         _tabs.Clear();
         _tabs.AddRange(others);
