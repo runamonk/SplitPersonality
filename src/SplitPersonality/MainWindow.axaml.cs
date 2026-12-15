@@ -45,6 +45,7 @@ public partial class MainWindow : Window
         if (!_settings.DefaultFavoritesAdded) Remember(s => s.AddDefaultFavorites());
         if (_settings.Display?.MenuDropdowns != true) Remember(s => s.AddMenuDropdowns());
         if (_settings.Display?.MenuPinTab != true) Remember(s => s.AddMenuPinTab());
+        if (_settings.Display?.MenuMoreDropdowns != true) Remember(s => s.AddMenuMoreDropdowns());
         if (settingsPath != null) CommandIcons.Folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!, "icons");
         // A settings file that failed to read has no commands; its icons stay until it reads again.
         if (_settings.Commands != null) CommandIcons.Clean(_settings.Commands);

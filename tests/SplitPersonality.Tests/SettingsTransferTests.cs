@@ -67,6 +67,26 @@ public class SettingsTransferTests
         Assert.Null(new AppSettings().AddMenuPinTab().Display!.Menu);
     }
 
+    // Loose items with a ready-made dropdown are folded into it once, where the first of them was; lines keep their look.
+    [Fact]
+    public void LooseItemsFoldIntoTheirDropdownsOnce()
+    {
+        const string open = "Split:Open+OpenWith+RunAsAdmin+OpenInNewTab+OpenInNewWindow+OpenInOtherPanel";
+        var upgraded = new AppSettings(Display: new DisplaySettings(Menu:
+            ["Open", "Group[Icons]:PinTab|NewFolder|OpenInNewTab", "Group:ExtractHere|ExtractToOther", "Separator", "OpenWith", "WindowsMenu", "Properties"]))
+            .AddMenuMoreDropdowns();
+        Assert.Equal([open, "Group[Icons]:PinTab|Split:NewFolder+NewFile+MoveToNewFolder+NewArchive", "Split:ExtractHere+ExtractToOther", "Separator",
+            "Split:Properties+WindowsProperties+WindowsMenu"], upgraded.Display!.Menu!);
+        Assert.True(upgraded.Display.MenuMoreDropdowns);
+        // Taken apart later, it stays apart.
+        var undone = upgraded with { Display = upgraded.Display with { Menu = ["Open", "OpenWith"] } };
+        Assert.Equal(["Open", "OpenWith"], undone.AddMenuMoreDropdowns().Display!.Menu!);
+        // A dropdown of the user's own is left as it is; an Open dropdown made before gets Run as administrator.
+        Assert.Equal(["Split:OpenWith+RunAsAdmin+Open", "Split:Properties+WindowsMenu"],
+            new AppSettings(Display: new DisplaySettings(Menu: ["Split:OpenWith+Open", "Split:Properties+WindowsMenu"])).AddMenuMoreDropdowns().Display!.Menu!);
+        Assert.Null(new AppSettings().AddMenuMoreDropdowns().Display!.Menu);
+    }
+
     // A menu customized before dropdowns gets Copy, Move and Delete as dropdowns once, in lines and out of them.
     // One whose partner is already in the menu stays as it is, and a dropdown taken apart later stays apart.
     [Fact]
@@ -89,7 +109,7 @@ public class SettingsTransferTests
         // An export from before dropdowns gets them when it comes in.
         var json = SettingsTransfer.Export(old, new SettingsParts(), Themes);
         var (imported, _, _, _) = SettingsTransfer.Import(json, Here());
-        Assert.Equal(upgraded.AddMenuPinTab().Display!.Menu, imported.Display!.Menu!);
+        Assert.Equal(upgraded.AddMenuPinTab().AddMenuMoreDropdowns().Display!.Menu, imported.Display!.Menu!);
     }
 
     [Fact]

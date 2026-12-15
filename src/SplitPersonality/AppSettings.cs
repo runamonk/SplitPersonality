@@ -104,6 +104,41 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
         return this with { Display = display with { Menu = keys.ToArray(), MenuPinTab = true } };
     }
 
+    // Items that have a ready-made dropdown are folded into it once: the dropdown takes the place of the first of them,
+    // in a line or not, and the rest leave. One the user already put in a dropdown of their own is left alone.
+    // Run as administrator came with this, so an Open dropdown made before gets it after Open with.
+    public AppSettings AddMenuMoreDropdowns()
+    {
+        var display = Display ?? new DisplaySettings();
+        if (display.MenuMoreDropdowns) return this;
+        if (display.Menu is not { } menu) return this with { Display = display with { MenuMoreDropdowns = true } };
+        var keys = MenuItems.Parse(menu, Commands).Select(k => MenuItems.Members(k).ToList()).ToList();
+        var looks = MenuItems.Parse(menu, Commands).Select(k => MenuItems.IsGroup(k) ? (MenuItems.LookOf(k), true) : (null, false)).ToList();
+        foreach (var ready in MenuItems.ReadySplits)
+        {
+            var choices = MenuItems.Choices(ready);
+            if (keys.SelectMany(m => m).Any(k => MenuItems.IsSplit(k) && MenuItems.Choices(k).Intersect(choices).Any())) continue;
+            var first = keys.SelectMany((m, i) => m.Select((k, j) => (i, j, k))).FirstOrDefault(x => choices.Contains(x.k));
+            if (first.k == null) continue;
+            keys[first.i][first.j] = ready;
+            for (var i = 0; i < keys.Count; i++) keys[i].RemoveAll(k => k != ready && choices.Contains(k));
+        }
+        var open = keys.SelectMany(m => m).FirstOrDefault(k => MenuItems.IsSplit(k) && MenuItems.Choices(k).Contains("OpenWith") && !MenuItems.Choices(k).Contains("RunAsAdmin"));
+        if (open != null && !keys.SelectMany(m => m).SelectMany(MenuItems.Choices).Contains("RunAsAdmin"))
+        {
+            var list = MenuItems.Choices(open).ToList();
+            list.Insert(list.IndexOf("OpenWith") + 1, "RunAsAdmin");
+            foreach (var m in keys) { var at = m.IndexOf(open); if (at >= 0) m[at] = MenuItems.Split(list); }
+        }
+        var result = new List<string>();
+        for (var i = 0; i < keys.Count; i++)
+        {
+            if (keys[i].Count == 0) continue;
+            result.Add(looks[i].Item2 && keys[i].Count > 1 ? MenuItems.Group(keys[i], looks[i].Item1) : keys[i][0]);
+        }
+        return this with { Display = display with { Menu = result.ToArray(), MenuMoreDropdowns = true } };
+    }
+
     // Settings > Programs used to pick F4's editor and the terminal. Now those are the user's own commands:
     // the editor on F4, and both in place of the built-in Edit and Terminal on the toolbar and in the menu.
     public AppSettings MovePrograms()
@@ -180,7 +215,9 @@ internal sealed record DisplaySettings(bool ShowHidden = false, bool ShowSystem 
     // PinnedOpenWindows: a pinned tab sends other folders to a new window instead of a new tab.
     bool PinnedOpenWindows = false,
     // MenuPinTab: Pin tab has been added once to a menu customized before it existed (AddMenuPinTab).
-    bool MenuPinTab = false);
+    bool MenuPinTab = false,
+    // MenuMoreDropdowns: a customized menu has had its loose items folded into the ready-made dropdowns once (AddMenuMoreDropdowns).
+    bool MenuMoreDropdowns = false);
 
 internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecycleBin = true, bool ConfirmCopyMove = false,
     ConflictMode Conflicts = ConflictMode.Ask);

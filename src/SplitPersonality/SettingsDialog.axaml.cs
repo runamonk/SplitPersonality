@@ -479,7 +479,7 @@ public partial class SettingsDialog : Window
                 (int)(ConfirmTabsOver.Value ?? 10), (_settings.Display ?? new()).Density,
                 (_settings.Display ?? new()).HiddenColumns, (_settings.Display ?? new()).HiddenResultColumns,
                 (_settings.Display ?? new()).MenuButtons, (_settings.Display ?? new()).MenuDropdowns, WholeRow.IsChecked != true,
-                PinnedOpenWindows.IsChecked == true, (_settings.Display ?? new()).MenuPinTab),
+                PinnedOpenWindows.IsChecked == true, (_settings.Display ?? new()).MenuPinTab, (_settings.Display ?? new()).MenuMoreDropdowns),
             Operations = new OperationSettings(ConfirmDelete.IsChecked == true, UseRecycleBin.IsChecked == true, ConfirmCopyMove.IsChecked == true,
                 (ConflictMode)Math.Max(0, Conflicts.SelectedIndex)),
             Archives = new ArchiveSettings(OpenAsFolders.IsChecked == true, (Core.ArchiveFormat)Math.Max(0, ArchiveFormat.SelectedIndex), level,

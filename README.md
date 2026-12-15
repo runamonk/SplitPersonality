@@ -116,7 +116,8 @@ had last time (or the fixed folders set in Settings), then your home folder.
   them) clears the selection and outlines that file, and right-clicking there gives the folder's menu, the same
   as blank space, so even a full list has room for it. Only the name is highlighted when picked.
   Settings > Panels > Select the whole row turns this off.
-- Open (Enter) with the Windows default program, or **Open with…** to pick one. F4 opens in Notepad (or your own command on F4).
+- Open (Enter) with the Windows default program, **Open with…** to pick one, or **Run as administrator** for programs,
+  scripts, installers and shortcuts. F4 opens in Notepad (or your own command on F4).
 - **Properties** (Alt+Enter) is SP's own window: location, size (folders are counted while it's open), created,
   modified and accessed dates you can type over or set to Now, and the Read-only, Hidden, System and Archive
   attributes. With several items picked, dates that differ show blank and only the boxes you change are applied.
@@ -133,16 +134,16 @@ had last time (or the fixed folders set in Settings), then your home folder.
 - Other commands: **New file** (Shift+F4), **Move into a new folder…**, **Copy name** and **Touch** (sets the
   modified time to now).
 - The right-click menu starts short: a line of Copy ▾ / Move ▾ / Rename / Delete ▾ buttons (copy and move go to the other
-  panel), Extract buttons for archives, new archive and add to archive, new folder, a line of Copy / Copy path / Cut /
-  Paste for the clipboard, Open with, More Windows options and Properties.
+  panel), Open ▾ (Open with, Run as administrator, new tab or window, other panel), Extract ▾ for archives, add to
+  archive, New folder ▾ and Pin tab, a line of Copy / Copy path ▾ / Cut / Paste for the clipboard, and Properties ▾.
   Everything else (open, extract, delete, terminal, favorites and so on) can be added from "Customize this menu…"
   at its bottom, which opens its own window. Items only show when they fit what's picked.
   Any items, your commands included, can share a line of buttons: Ctrl-click up to five there
   and press Group as buttons.
 - **Dropdown buttons** save room on the toolbar and in the menu: one button does the usual thing, and the arrow
-  beside it offers the rest. The menu starts with Copy ▾ (Copy as…), Move ▾ (Move as…) and Delete ▾ (Delete
-  permanently). Ready-made ones wait in Available in both Customize windows: New ▾, Extract ▾, Properties ▾,
-  Open ▾ and Copy path ▾ too. Make your own by Ctrl-clicking a few and pressing Combine as dropdown: the first is
+  beside it offers the rest. All the ready-made ones (Copy ▾, Move ▾, Delete ▾, New ▾, Extract ▾, Properties ▾,
+  Open ▾ and Copy path ▾) are in the menu from the start, and a menu customized before them gets its loose items
+  folded into them once. Ready-made ones you've taken out wait in Available in both Customize windows. Make your own by Ctrl-clicking a few and pressing Combine as dropdown: the first is
   what the button does, and Edit… reorders them. Ungroup takes one apart. In the menu, only the choices that fit
   what's picked are offered, and the first of those is the button. The menu only shows what can be used right now: items and buttons that don't fit what's picked are left out.
   Menu items show their icons (the toolbar's, in the theme's Icons color), and so does the Customize window.

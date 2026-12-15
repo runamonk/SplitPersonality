@@ -42,7 +42,7 @@ internal static class MenuItems
         Split(["Delete", "DeletePermanently"]),
         Split(["ExtractHere", "ExtractToOther"]),
         Split(["Properties", "WindowsProperties", "WindowsMenu"]),
-        Split(["Open", "OpenWith", "OpenInNewTab", "OpenInNewWindow", "OpenInOtherPanel"]),
+        Split(["Open", "OpenWith", "RunAsAdmin", "OpenInNewTab", "OpenInNewWindow", "OpenInOtherPanel"]),
         Split(["CopyPath", "CopyName"])
     ];
 
@@ -63,11 +63,12 @@ internal static class MenuItems
     public static readonly string[] DefaultKeys =
     [
         Group([Split(["CopyToOther", "CopyAs"]), Split(["MoveToOther", "MoveAs"]), "Rename", Split(["Delete", "DeletePermanently"])]),
-        "OpenWith", Group(["ExtractHere", "ExtractToOther"]), "Separator",
-        "NewArchive", "AddToArchive", "Separator",
-        "NewFolder", "PinTab", "Separator",
-        Group(["Copy", "CopyPath", "Cut", "Paste"]), "Separator",
-        "WindowsMenu", "Properties", "Customize"
+        Split(["Open", "OpenWith", "RunAsAdmin", "OpenInNewTab", "OpenInNewWindow", "OpenInOtherPanel"]),
+        Split(["ExtractHere", "ExtractToOther"]), "Separator",
+        "AddToArchive", "Separator",
+        Split(["NewFolder", "NewFile", "MoveToNewFolder", "NewArchive"]), "PinTab", "Separator",
+        Group(["Copy", Split(["CopyPath", "CopyName"]), "Cut", "Paste"]), "Separator",
+        Split(["Properties", "WindowsProperties", "WindowsMenu"]), "Customize"
     ];
 
     // Like the toolbar: unknown names and deleted commands are dropped. Separators can repeat; nothing else can,
