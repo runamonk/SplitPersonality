@@ -968,12 +968,12 @@ public sealed class WindowTests : IDisposable
         window.MouseDown(from, MouseButton.Left);
         window.MouseMove(new Point(from.X + 20, from.Y));
         window.MouseMove(to);
-        // While dragging, a marker shows where it will land; letting go takes it away.
-        var strip = (Panel)faces[0].GetVisualParent()!;
-        Assert.NotNull(Avalonia.Controls.Primitives.AdornerLayer.GetAdorner(strip));
+        // While dragging, the tab follows the mouse and the ones it passed slide back to make room.
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(faces[0].RenderTransform is Avalonia.Media.TranslateTransform { X: > 0 });
+        Assert.True(faces[2].RenderTransform is Avalonia.Media.TranslateTransform { X: < 0 });
         if (Environment.GetEnvironmentVariable("SP_SHOTS") is { } shots) window.CaptureRenderedFrame()?.Save(Path.Combine(shots, "tab-drag.png"));
         window.MouseUp(to, MouseButton.Left);
-        Assert.Null(Avalonia.Controls.Primitives.AdornerLayer.GetAdorner(strip));
         await Settle(() => left.TabLocations[2].Path == Left);
         Assert.Equal([Path.Combine(Left, "photos"), Right, Left], left.TabLocations.Select(l => l.Path));
         Assert.Equal(Right, left.Location.Path);
@@ -983,6 +983,38 @@ public sealed class WindowTests : IDisposable
         window.MouseDown(first, MouseButton.Left);
         window.MouseUp(first, MouseButton.Left);
         await Settle(() => left.ShowingTab == 0 && left.Location.Path == Path.Combine(Left, "photos"));
+    }
+
+    // A wide tab gets past a narrow one at either end of the strip.
+    [AvaloniaFact]
+    public async Task AWideTabDragsPastANarrowOneAtTheEnds()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var wide = Path.Combine(Left, "a folder with a rather long name");
+        Directory.CreateDirectory(wide);
+        await left.NewTab(Location.Folder(Right));
+        await left.NewTab(Location.Folder(wide));
+        await Settle(() => left.TabCount == 3 && TabFaces(left).Count == 3);
+
+        void Drag(Border face, double by, string? shot = null)
+        {
+            var from = face.TranslatePoint(new Point(face.Bounds.Width / 2, 8), window)!.Value;
+            window.MouseDown(from, MouseButton.Left);
+            window.MouseMove(new Point(from.X + Math.Sign(by) * 20, from.Y));
+            window.MouseMove(new Point(from.X + by, from.Y));
+            Dispatcher.UIThread.RunJobs();
+            // Mid-drag, every tab it passed has slid over by its width: none left underneath it.
+            var faces = TabFaces(left);
+            foreach (var other in faces.Where(f => f != face))
+                Assert.True(other.RenderTransform is Avalonia.Media.TranslateTransform t && Math.Abs(Math.Abs(t.X) - face.Bounds.Width - 2) < 0.5);
+            if (shot != null && Environment.GetEnvironmentVariable("SP_SHOTS") is { } shots) window.CaptureRenderedFrame()?.Save(Path.Combine(shots, shot));
+            window.MouseUp(new Point(from.X + by, from.Y), MouseButton.Left);
+        }
+        Drag(TabFaces(left)[2], -600, "tab-wide-front.png");
+        await Settle(() => left.TabLocations[0].Path == wide);
+        Drag(TabFaces(left)[0], 600);
+        await Settle(() => left.TabLocations[2].Path == wide);
     }
 
     [AvaloniaFact]
