@@ -42,7 +42,7 @@ internal static class MenuItems
         Split(["Delete", "DeletePermanently"]),
         Split(["ExtractHere", "ExtractToOther"]),
         Split(["Properties", "WindowsProperties", "WindowsMenu"]),
-        Split(["Open", "OpenWith", "OpenInNewTab", "OpenInOtherPanel"]),
+        Split(["Open", "OpenWith", "OpenInNewTab", "OpenInNewWindow", "OpenInOtherPanel"]),
         Split(["CopyPath", "CopyName"])
     ];
 
@@ -65,7 +65,7 @@ internal static class MenuItems
         Group([Split(["CopyToOther", "CopyAs"]), Split(["MoveToOther", "MoveAs"]), "Rename", Split(["Delete", "DeletePermanently"])]),
         "OpenWith", Group(["ExtractHere", "ExtractToOther"]), "Separator",
         "NewArchive", "AddToArchive", "Separator",
-        "NewFolder", "Separator",
+        "NewFolder", "PinTab", "Separator",
         Group(["Copy", "CopyPath", "Cut", "Paste"]), "Separator",
         "WindowsMenu", "Properties", "Customize"
     ];

@@ -37,6 +37,9 @@ had last time (or the fixed folders set in Settings), then your home folder.
   Click a tab to pick it, drag it along the strip to move it, middle-click or Ctrl+W to close it, Ctrl+Tab to move
   between them. Right-click a tab to move it to the other panel, history and all. Files dropped on a tab go into its folder, the same as dropping them on its list. They go above the list,
   below it, or between the panels on one shared bar, written up and down (Settings > Panels). Tabs are remembered, and swap with their panel.
+  Pin a tab from its right-click menu, or right-click blank space in the list (handy with one tab), to keep it on its folder: it moves to the front with
+  the other pinned tabs, drags only among them, and Ctrl+W leaves it be. Opening anything else from it goes to a new
+  tab, or a new window if Settings > Panels says so.
 - A toolbar on each panel: back, forward, up, root of the drive (`\`), locations, the folder box, refresh,
   swap panels and new tab.
   Home, same-folder-in-the-other-panel, new folder, terminal and Explorer buttons can be added, and your own commands.
@@ -259,7 +262,8 @@ Settings can include files too, change the result limit and exclude folders.
   sight; Tab swaps to it, and F9 again brings both back. It stays the way you left it.
 - With one panel, F5/F6 ask where to (as Copy as and Move as do), and menu items and toolbar buttons aimed at the
   other panel (Swap, Same folder, Open there, Extract there) stay out of the way. Drag files between windows instead.
-- Ctrl+N opens another window in single pane on this folder, even when only one copy is allowed. Only the first
+- Ctrl+N opens another window in single pane on this folder; "Open in new window" on a folder's or a tab's
+  right-click menu does the same for that folder. Ctrl+N works even when only one copy is allowed. Only the first
   window saves its tabs, layout and size, so a second one closing doesn't overwrite them, and folders sent from
   Explorer or the taskbar go to the first window.
 - Right-click SP's taskbar button for its recent folders (each opens in a new tab), New window and Quick open.

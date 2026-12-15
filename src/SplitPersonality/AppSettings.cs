@@ -89,6 +89,21 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
         return this with { Display = display with { Menu = keys.Select(Replace).ToArray(), MenuDropdowns = true } };
     }
 
+    // Pin tab came later; a customized menu gets it once, after New folder (or at the end), unless it's there already.
+    public AppSettings AddMenuPinTab()
+    {
+        var display = Display ?? new DisplaySettings();
+        if (display.MenuPinTab) return this;
+        if (display.Menu is not { } menu) return this with { Display = display with { MenuPinTab = true } };
+        var keys = MenuItems.Parse(menu, Commands);
+        if (!keys.SelectMany(MenuItems.Leaves).Contains("PinTab"))
+        {
+            var at = keys.FindIndex(k => MenuItems.Leaves(k).Contains("NewFolder"));
+            keys.Insert(at < 0 ? keys.Count : at + 1, "PinTab");
+        }
+        return this with { Display = display with { Menu = keys.ToArray(), MenuPinTab = true } };
+    }
+
     // Settings > Programs used to pick F4's editor and the terminal. Now those are the user's own commands:
     // the editor on F4, and both in place of the built-in Edit and Terminal on the toolbar and in the menu.
     public AppSettings MovePrograms()
@@ -138,7 +153,7 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
 // Where a panel was and how it was sorted. Path may be inside an archive.
 // With more than one tab, Tabs holds each of them and ActiveTab the one showing, which is also Path.
 internal sealed record PanelState(string? Path = null, SortColumn Sort = SortColumn.Name, bool Descending = false,
-    PanelState[]? Tabs = null, int ActiveTab = 0);
+    PanelState[]? Tabs = null, int ActiveTab = 0, bool Pinned = false);
 
 // Where a panel's tabs go. Center puts them against the splitter, written up and down.
 internal enum TabPlacement { Top, Bottom, Center }
@@ -161,7 +176,11 @@ internal sealed record DisplaySettings(bool ShowHidden = false, bool ShowSystem 
     // MenuDropdowns: the menu has had Copy, Move and Delete turned into dropdowns once (AddMenuDropdowns).
     // PickByName: only the name picks a row; clicks beside it are about the folder, as on blank space (like Directory Opus).
     string[]? HiddenColumns = null, string[]? HiddenResultColumns = null, ButtonLook MenuButtons = ButtonLook.Both, bool MenuDropdowns = false,
-    bool PickByName = true);
+    bool PickByName = true,
+    // PinnedOpenWindows: a pinned tab sends other folders to a new window instead of a new tab.
+    bool PinnedOpenWindows = false,
+    // MenuPinTab: Pin tab has been added once to a menu customized before it existed (AddMenuPinTab).
+    bool MenuPinTab = false);
 
 internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecycleBin = true, bool ConfirmCopyMove = false,
     ConflictMode Conflicts = ConflictMode.Ask);

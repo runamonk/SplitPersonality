@@ -104,6 +104,9 @@ public partial class MainWindow
         },
         new("CloseTab", "Close tab", "M 2,4 L 18,4 L 18,17 L 2,17 Z M 2,8 L 18,8 M 8,4 L 8,8 M 8,10.5 L 12,14.5 M 12,10.5 L 8,14.5", (h, p) => p.CloseTab())
             { Shortcut = "Ctrl+W", InMenu = s => new MenuShow("Close tab", s.Panel.TabCount > 1) },
+        new("PinTab", "Pin tab", "M 8,2 L 12,2 L 12,8 L 15,11 L 5,11 L 8,8 Z M 10,11 L 10,18", Do((h, p) => p.TogglePin()))
+            // On blank space only, where the menu is about the folder.
+            { InMenu = s => new MenuShow(s.Panel.Pinned ? "Unpin tab" : "Pin tab", !s.Picked) },
         new("NextTab", "Next tab", "M 2,4 L 18,4 L 18,17 L 2,17 Z M 2,8 L 18,8 M 8,4 L 8,8 M 7,12.5 L 13,12.5 M 11,10.5 L 13,12.5 L 11,14.5", (h, p) => p.NextTab(1))
             { Shortcut = "Ctrl+Tab", InMenu = s => new MenuShow("Next tab", s.Panel.TabCount > 1) },
         new("PreviousTab", "Previous tab", "M 2,4 L 18,4 L 18,17 L 2,17 Z M 2,8 L 18,8 M 8,4 L 8,8 M 13,12.5 L 7,12.5 M 9,10.5 L 7,12.5 L 9,14.5", (h, p) => p.NextTab(-1))
@@ -138,6 +141,12 @@ public partial class MainWindow
         new("OpenInOtherPanel", "Open in the other panel", "M 2,4 L 8,4 L 8,16 L 2,16 Z M 12,4 L 18,4 L 18,16 L 12,16 Z M 4,8 L 6,8 M 9.5,10 L 15,10 M 13,8 L 15,10 L 13,12",
             async (h, p) => { if (p.Current is { IsFolder: true } c && p.Location.Kind != LocationKind.Archive && !Devices.IsDevicePath(c.Path)) await h.Other(p).Navigate(Location.Place(c.Path) ?? Location.Folder(c.Path)); })
             { Button = "Open there", InMenu = s => When(s.Current is { IsFolder: true } && s.Kind != LocationKind.Archive && !s.OnDevice && !s.Host.SinglePane, "Open in the other panel") },
+        new("OpenInNewWindow", "Open in new window", "M 2,3 L 18,3 L 18,17 L 2,17 Z M 2,6 L 18,6 M 10,9 L 10,15 M 7,12 L 13,12",
+            (h, p) => h.OpenInNewWindows(p))
+        {
+            InMenu = s => When(s.Kind is LocationKind.Folder or LocationKind.Computer or LocationKind.Search && s.Selected.Any(e => e.IsFolder) && !s.OnDevice,
+                s.Selected.Count(e => e.IsFolder) > 1 ? "Open in new windows" : "Open in new window")
+        },
         new("OpenInNewTab", "Open in new tab", "M 2,6 L 8,6 L 8,3 L 18,3 L 18,17 L 2,17 Z M 2,6 L 18,6 M 10,9 L 10,15 M 7,12 L 13,12",
             (h, p) => h.OpenInNewTabs(p))
         {

@@ -148,6 +148,12 @@ public partial class FilePanel : UserControl
     internal async Task<bool> Navigate(Location target, string? select = null, bool record = true, IReadOnlyCollection<string>? keepSelected = null,
         bool signedIn = false)
     {
+        // A pinned tab stays put: going anywhere else opens a new tab, or a window if Settings says so.
+        if (record && _tab.Pinned && _loaded && target != Location && Host != null)
+        {
+            await Host.OpenFromPinned(this, target, select);
+            return true;
+        }
         _navigations++;
         _loading?.Cancel();
         var loading = new CancellationTokenSource();
@@ -663,6 +669,7 @@ public partial class FilePanel : UserControl
         var icon = new Shape { Width = 18, Height = 18, Stretch = Stretch.Uniform, StrokeThickness = 1.5, StrokeJoin = PenLineJoin.Round, Data = Geometry.Parse(item.Icon) };
         var button = new Button { Classes = { "quiet" }, [!HeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppToolSize"),
             [!MinWidthProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppToolSize"), Padding = new Thickness(5) };
+        MainWindow.CenterIcon(icon, 18);
         Control content = icon;
         icon[!Shape.StrokeProperty] = button[!Button.ForegroundProperty];
         ToolTip.SetTip(button, ToolbarItems.Tip(item.Key));
