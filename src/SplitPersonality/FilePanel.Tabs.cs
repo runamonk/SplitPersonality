@@ -395,6 +395,22 @@ public partial class FilePanel
                 Item("Close the other tabs", () => CloseOtherTabs(tab))
             }
         };
+        // Your commands, run on the tab's folder. Built when it opens, so new or changed commands show.
+        face.ContextMenu.Opened += (_, _) =>
+        {
+            var items = face.ContextMenu.Items;
+            while (items.Count > 4) items.RemoveAt(4);
+            if (Host is not { } host || host.Settings.Commands?.ToList() is not { Count: > 0 } commands) return;
+            items.Add(new Separator());
+            foreach (var command in commands)
+            {
+                var item = new MenuItem { Header = command.Name };
+                if (CommandIcons.View(command) is { } icon) item.Icon = icon;
+                ToolTip.SetTip(item, "Runs on this tab's folder. Hold Shift to run it as administrator.");
+                item.Click += (_, _) => host.RunCommand(command, this, place: showing ? Location : tab.Location, elevate: MainWindow.ShiftHeld());
+                items.Add(item);
+            }
+        };
         return shown;
     }
 

@@ -549,6 +549,22 @@ public partial class MainWindow
 
     // Archives on disk into a folder, or each into a new folder there named after it. Also used by a drop.
     // False when it was stopped part way.
+    // A shortcut in the folder for each, named the way Explorer names them.
+    internal async Task CreateShortcuts(IReadOnlyList<string> sources, string folder)
+    {
+        string? last = null;
+        foreach (var source in sources)
+        {
+            try { last = Shortcuts.Create(source, folder); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or COMException)
+            {
+                ShowNotice($"Couldn't make a shortcut to {Path.GetFileName(source)}: {e.Message}");
+                break;
+            }
+        }
+        if (last != null) await RefreshShowing(folder, Path.GetFileName(last));
+    }
+
     internal async Task<bool> ExtractArchiveFiles(IReadOnlyList<string> archives, string folder, bool ownFolder)
     {
         foreach (var archive in archives)
@@ -834,40 +850,69 @@ public partial class MainWindow
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice($"Can't start {file}: {e.Message}"); }
     }
 
-    // Fills in the command's codes from the panel and starts it in the panel's folder.
-    internal void RunCommand(CustomCommand command, FilePanel panel)
+    // Fills in the codes from the panel and starts it in the panel's folder. Called for a folder (a click on
+    // blank space, or a tab's menu with that tab's place), the file codes stand for the folder itself.
+    // Elevate asks Windows to run it as administrator this once.
+    internal void RunCommand(CustomCommand command, FilePanel panel, bool forFolder = false, Location? place = null, bool elevate = false)
     {
         SetActive(panel);
+        elevate |= command.RunAsAdmin;
         // Search results are real files too, each with its full path.
         static bool OnDisk(FilePanel p) => p.Location.Kind is LocationKind.Folder or LocationKind.Computer or LocationKind.Search;
         // In results, the folder is the one the result under the cursor is in.
         static string? FolderOf(FilePanel p) => p.Location.Kind == LocationKind.Search ? Path.GetDirectoryName(p.Current?.Path) : p.Location.DiskFolder;
         var other = Other(panel);
-        var context = new CommandContext(FolderOf(panel), FolderOf(other),
-            OnDisk(panel) ? panel.Current?.Path : null, OnDisk(panel) ? panel.SelectedEntries.Select(e => e.Path).ToList() : [],
-            OnDisk(other) ? other.Current?.Path : null);
+        var otherFile = OnDisk(other) ? other.Current?.Path : null;
+        CommandContext context;
+        if (forFolder || place != null)
+        {
+            // Results search a folder too; it's where the search started. Inside an archive there's no real
+            // folder for the file codes to stand for, though {folder} still is the archive's.
+            var at = place ?? panel.Location;
+            var itself = at.Kind == LocationKind.Folder || at.Kind == LocationKind.Search && Directory.Exists(at.Path) ? at.Path : null;
+            context = new CommandContext(itself ?? at.DiskFolder, FolderOf(other), itself, itself == null ? [] : [itself], otherFile);
+        }
+        else
+            context = new CommandContext(FolderOf(panel), FolderOf(other),
+                OnDisk(panel) ? panel.Current?.Path : null, OnDisk(panel) ? panel.SelectedEntries.Select(e => e.Path).ToList() : [], otherFile);
         if (CustomCommands.RunsForEach(command.Command))
         {
-            _ = RunForEach(command, panel.Location.Kind == LocationKind.Search, context);
+            _ = RunForEach(command, panel.Location.Kind == LocationKind.Search && !forFolder && place == null, context, elevate);
             return;
         }
         var (line, missing) = CustomCommands.Expand(command.Command, context);
         if (line == null) { ShowNotice($"{command.Name} needs {missing}."); return; }
         var (file, arguments) = SplitCommand(line);
         if (file.Length == 0) { ShowNotice($"{command.Name} has no command to run."); return; }
-        var folder = context.Folder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         try
         {
-            var started = Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = true, WorkingDirectory = folder });
-            StatusText.Text = $"Started {command.Name}";
+            var started = StartCommand(file, arguments, context.Folder, elevate);
+            StatusText.Text = $"Started {command.Name}{(elevate ? " as administrator" : "")}";
             if (started != null) _ = WatchStart(started, command.Name);
         }
+        catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == Cancelled) { StatusText.Text = $"{command.Name} wasn't run"; }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice($"Can't start {command.Name}: {e.Message}"); }
     }
 
+    // Windows' answer when the administrator prompt is turned down.
+    private const int Cancelled = 1223;
+
+    private static Process? StartCommand(string file, string arguments, string? folder, bool elevate) =>
+        Process.Start(new ProcessStartInfo(file, arguments)
+        {
+            UseShellExecute = true, Verb = elevate ? "runas" : "",
+            WorkingDirectory = folder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+        });
+
+    // Shift held while clicking a command runs it as administrator.
+    internal static bool ShiftHeld() => (GetKeyState(0x10) & 0x8000) != 0;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern short GetKeyState(int key);
+
     // Runs the command once per picked item, one after another so they don't trip over each other.
     // In each run the item is the file under the cursor too, so {name}, {ext} and the rest follow it.
-    private async Task RunForEach(CustomCommand command, bool inResults, CommandContext context)
+    private async Task RunForEach(CustomCommand command, bool inResults, CommandContext context, bool elevate)
     {
         if (context.Files.Count == 0) { ShowNotice($"{command.Name} needs something picked."); return; }
         var failed = new List<string>();
@@ -882,11 +927,15 @@ public partial class MainWindow
             StatusText.Text = $"{command.Name}: {Path.GetFileName(item)} ({i + 1} of {context.Files.Count})";
             try
             {
-                using var started = Process.Start(new ProcessStartInfo(file, arguments)
-                    { UseShellExecute = true, WorkingDirectory = one.Folder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) });
+                using var started = StartCommand(file, arguments, one.Folder, elevate);
                 if (started == null) continue;
                 await started.WaitForExitAsync();
                 if (started.ExitCode != 0) failed.Add($"{Path.GetFileName(item)} (exit code {started.ExitCode})");
+            }
+            catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == Cancelled)
+            {
+                StatusText.Text = $"{command.Name} stopped: the administrator prompt was turned down";
+                return;
             }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
@@ -1088,7 +1137,7 @@ public partial class MainWindow
             var item = new MenuItem { Header = command.Name, InputGesture = CustomCommands.Gesture(command) };
             if (CommandIcons.View(command) is { } icon) item.Icon = icon;
             ToolTip.SetTip(item, CommandTip(command));
-            item.Click += (_, _) => RunCommand(command, panel);
+            item.Click += (_, _) => RunCommand(command, panel, blank, elevate: ShiftHeld());
             EditOnRightClick(item, command);
             menu.Items.Add(item);
         }
@@ -1118,7 +1167,7 @@ public partial class MainWindow
                     if (look != ButtonLook.Labels && CommandIcons.View(command) is { } icon) content.Children.Add(icon);
                     if (look != ButtonLook.Icons || content.Children.Count == 0)
                         content.Children.Add(new TextBlock { Text = command.Label is { Length: > 0 } label ? label : command.Name, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
-                    EditOnRightClick(Make(content, $"{command.Name}\n{CommandTip(command)}", true, () => Sync(() => RunCommand(command, panel))), command);
+                    EditOnRightClick(Make(content, $"{command.Name}\n{CommandTip(command)}", true, () => Sync(() => RunCommand(command, panel, blank, elevate: ShiftHeld()))), command);
                     continue;
                 }
                 if (FindCommand(key) is not { } builtIn) continue;

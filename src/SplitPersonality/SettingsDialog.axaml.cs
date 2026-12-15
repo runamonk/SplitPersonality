@@ -77,6 +77,7 @@ public partial class SettingsDialog : Window
         CommandList.SelectionChanged += (_, _) => LoadCommand();
         CommandList.SelectedIndex = Math.Max(_commands.FindIndex(c => c.Id == commandId), _commands.Count > 0 ? 0 : -1);
         foreach (var box in new[] { CommandName, CommandLabel, CommandDescription, CommandLine }) box.TextChanged += (_, _) => StoreCommand();
+        CommandAdmin.IsCheckedChanged += (_, _) => StoreCommand();
         CommandShortcut.AddHandler(KeyDownEvent, CommandShortcut_KeyDown, RoutingStrategies.Tunnel);
         CommandHelp.Text = CustomCommands.Help;
         CommandLine.ContextFlyout = CodeMenu();
@@ -160,6 +161,7 @@ public partial class SettingsDialog : Window
         CommandDescription.Text = command?.Description;
         CommandLine.Text = command?.Command;
         CommandShortcut.Text = command?.Shortcut;
+        CommandAdmin.IsChecked = command?.RunAsAdmin == true;
         _loadingCommand = false;
         ShowShortcutNote();
         ShowIcon();
@@ -207,7 +209,7 @@ public partial class SettingsDialog : Window
         var changed = command with
         {
             Name = CommandName.Text?.Trim() ?? "", Label = Blank(CommandLabel.Text), Description = Blank(CommandDescription.Text),
-            Command = CommandLine.Text?.Trim() ?? "", Shortcut = Blank(CommandShortcut.Text)
+            Command = CommandLine.Text?.Trim() ?? "", Shortcut = Blank(CommandShortcut.Text), RunAsAdmin = CommandAdmin.IsChecked == true
         };
         _commands[_commands.IndexOf(command)] = changed;
         ((ListBoxItem)CommandList.SelectedItem!).Content = changed.Name;

@@ -82,7 +82,7 @@ had last time (or the fixed folders set in Settings), then your home folder.
   them alone; names that would clash are shown in red and skipped. Swaps and shifts (1→2, 2→3) work.
   Network and removable drives have no Recycle Bin, so deleting there says it's for good and always asks.
 - Copies show their speed and the time left once they've run a second.
-- Drag and drop between panels and to or from Explorer. Ctrl copies, Shift moves; a plain drop asks which.
+- Drag and drop between panels and to or from Explorer. Ctrl copies, Shift moves; a plain drop asks: copy, move or create a shortcut here (named like Explorer's, "name - Shortcut.lnk").
   When everything dropped on a folder is an archive, that menu can also extract it here or into its own folder.
   Copying one item into the folder it's already in asks what to call the copy.
 - Symbolic links (to files or folders) and junctions are copied and moved as links, never as what they lead to.
@@ -150,6 +150,10 @@ Directory Opus's `{sourcepath}`, `{destpath}` and `{filepath}` work too, so its 
 | `{other}` / `{otherfile}` | The other panel's folder / the item under its cursor (for diff tools) |
 
 Paths with spaces get quotes, unless the code is already in quotes. `%VARIABLES%` are expanded.
+Run from a right-click on blank space, or from a tab's right-click menu (which lists your commands),
+`{file}`, `{files}`, `{name}` and the rest stand for that folder itself, so `code {file}` opens the folder.
+Tick **Run as administrator** on a command to always elevate it, or hold **Shift** when clicking any
+command's button or menu item to elevate it that once; Windows asks first.
 Commands start in the panel's folder. A command that needs a code with nothing to stand for
 (a folder on a device, say) says so instead of running.
 
