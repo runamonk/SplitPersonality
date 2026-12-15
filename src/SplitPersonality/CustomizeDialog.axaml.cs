@@ -35,14 +35,14 @@ public partial class CustomizeDialog : Window
         _standardLook = standardLook;
         Title = Heading.Text = menu ? "Right-click menu" : "Panel toolbar";
         About.Text = menu
-            ? "Items only show when they make sense for what's picked. Ctrl-click a few and Group as buttons to put them on one line. Double-click a name to move it across."
-            : "The buttons above each panel; both panels share them. Double-click a name to move it across.";
+            ? "Items only show when they make sense for what's picked. Ctrl-click a few and Group as buttons to put them on one line, or Combine as dropdown for one button with the rest under an arrow. Double-click a name to move it across."
+            : "The buttons above each panel; both panels share them. Ctrl-click a few and Combine as dropdown for one button with the rest under an arrow. Double-click a name to move it across.";
         ShownHeading.Text = menu ? "SHOWN, TOP TO BOTTOM" : "SHOWN, LEFT TO RIGHT";
         Footnote.Text = menu
             ? "Your own commands are made in Settings > Commands, and wait in Available until added."
             : "The folder box stretches to fill the space, so it can move but not go. Your own commands are made in Settings > Commands.";
-        Shown.SelectionMode = menu ? SelectionMode.Multiple : SelectionMode.Single;
-        GroupButton.IsVisible = UngroupButton.IsVisible = EditGroupButton.IsVisible = menu;
+        Shown.SelectionMode = SelectionMode.Multiple;
+        GroupButton.IsVisible = menu;
         Fill(keys);
     }
 
@@ -52,11 +52,11 @@ public partial class CustomizeDialog : Window
     // Its icon goes in front, as in the menu; a line of buttons and the folder box have none, and keep the room.
     private ListBoxItem Entry(string key)
     {
-        var command = CustomCommands.Find(key, _commands);
+        var command = CustomCommands.Find(MenuItems.Choices(key)[0], _commands);
         Control icon = command != null && CommandIcons.View(command) is { } view ? view
-            : MainWindow.FindCommand(key) is { Icon.Length: > 0 } builtIn ? MainWindow.Glyph(builtIn.Icon)
+            : MainWindow.FindCommand(MenuItems.Choices(key)[0]) is { Icon.Length: > 0 } builtIn ? MainWindow.Glyph(builtIn.Icon)
             : new Border { Width = 16, Height = 16 };
-        var text = command != null ? $"{command.Name}  (your command)" : Label(key);
+        var text = MenuItems.IsSplit(key) ? Label(key) : command != null ? $"{command.Name}  (your command)" : Label(key);
         return new ListBoxItem
         {
             Tag = key,
@@ -69,7 +69,8 @@ public partial class CustomizeDialog : Window
 
     // A line of buttons reads as its buttons, and its look when it isn't both: [ Copy | Move | Rename ]  icons only.
     private string Label(string key) =>
-        !_menu ? ToolbarItems.Label(key)
+        MenuItems.IsSplit(key) ? MenuItems.SplitLabel(MenuItems.Choices(key).Select(k => ToolbarItems.Name(k, _commands)).ToList())
+        : !_menu ? ToolbarItems.Label(key)
         : MenuItems.IsGroup(key) ? "[ " + string.Join(" | ", MenuItems.Members(key).Select(ButtonText)) + " ]" + MenuItems.LookOf(key) switch
         {
             ButtonLook.Icons => "  icons only",
@@ -78,7 +79,8 @@ public partial class CustomizeDialog : Window
         }
         : MenuItems.Label(key);
 
-    private string ButtonText(string key) => CustomCommands.Find(key, _commands) is { } command
+    private string ButtonText(string key) => MenuItems.IsSplit(key) ? ButtonText(MenuItems.Choices(key)[0]) + " ▾"
+        : CustomCommands.Find(key, _commands) is { } command
         ? command.Label is { Length: > 0 } label ? label : command.Name
         : MenuItems.ButtonLabel(key);
 
@@ -94,8 +96,21 @@ public partial class CustomizeDialog : Window
         Shown.Items.Clear();
         Hidden.Items.Clear();
         foreach (var key in keys) Shown.Items.Add(Entry(key));
-        var used = keys.SelectMany(MenuItems.Members).ToHashSet();
-        foreach (var key in All.Where(k => k == Separator || !used.Contains(k))) Hidden.Items.Add(Entry(key));
+        RefreshAvailable();
+    }
+
+    // Everything not shown yet. A ready-made dropdown waits here only while none of its choices are used.
+    private void RefreshAvailable()
+    {
+        var selected = Hidden.SelectedItem is ListBoxItem item ? TagOf(item) : null;
+        Hidden.Items.Clear();
+        var used = Keys.SelectMany(MenuItems.Leaves).ToHashSet();
+        foreach (var key in All.Where(k => k == Separator || !MenuItems.Choices(k).Any(used.Contains)))
+        {
+            var entry = Entry(key);
+            Hidden.Items.Add(entry);
+            if (key == selected) Hidden.SelectedItem = entry;
+        }
         SortAvailable();
         UpdateButtons();
     }
@@ -130,32 +145,47 @@ public partial class CustomizeDialog : Window
         UpButton.IsEnabled = picked.Count == 1 && Shown.SelectedIndex > 0;
         DownButton.IsEnabled = picked.Count == 1 && Shown.SelectedIndex < Shown.ItemCount - 1;
         GroupButton.IsEnabled = GroupOf(picked) != null;
-        UngroupButton.IsEnabled = EditGroupButton.IsEnabled = picked.Count == 1 && MenuItems.IsGroup(TagOf(picked[0]));
+        SplitButton.IsEnabled = SplitOf(picked) != null;
+        UngroupButton.IsEnabled = EditGroupButton.IsEnabled = picked.Count == 1 && (MenuItems.IsGroup(TagOf(picked[0])) || MenuItems.IsSplit(TagOf(picked[0])));
     }
 
     private void Add()
     {
-        if (Hidden.SelectedItem is not ListBoxItem item) return;
-        if (TagOf(item) == Separator) item = Entry(Separator);
-        else Hidden.Items.Remove(item);
+        if (Hidden.SelectedItem is not ListBoxItem picked) return;
+        var item = Entry(TagOf(picked));
         // Below what's picked on the left, or at the end when nothing is.
         var below = Picked().LastOrDefault();
         Shown.Items.Insert(below == null ? Shown.Items.Count : Shown.Items.IndexOf(below) + 1, item);
+        Shown.SelectedItems?.Clear();
         Shown.SelectedItem = item;
-        UpdateButtons();
+        RefreshAvailable();
     }
 
-    // Everything picked goes back to Available. A line of buttons goes back as its separate items.
+    // Everything picked goes back to Available. A line of buttons or a dropdown goes back as its separate items.
     private void Remove()
     {
-        foreach (var item in Picked().Where(i => TagOf(i) != ToolbarItems.Path))
-        {
-            Shown.Items.Remove(item);
-            if (MenuItems.IsGroup(TagOf(item)))
-                foreach (var key in MenuItems.Members(TagOf(item))) Hidden.Items.Add(Entry(key));
-            else if (TagOf(item) != Separator) Hidden.Items.Add(item);
-        }
-        SortAvailable();
+        foreach (var item in Picked().Where(i => TagOf(i) != ToolbarItems.Path)) Shown.Items.Remove(item);
+        RefreshAvailable();
+    }
+
+    // The keys a dropdown would hold: two or more commands, not the folder box, a separator or a line of buttons.
+    private static List<string>? SplitOf(List<ListBoxItem> picked)
+    {
+        if (picked.Count < 2 || picked.Any(i => TagOf(i) == Separator || TagOf(i) == ToolbarItems.Path || MenuItems.IsGroup(TagOf(i)))) return null;
+        return picked.SelectMany(i => MenuItems.Choices(TagOf(i))).ToList();
+    }
+
+    // The picked rows become one dropdown where the first of them was; the first is what its button does.
+    private void SplitPicked()
+    {
+        var picked = Picked();
+        if (SplitOf(picked) is not { } keys) return;
+        var index = Shown.Items.IndexOf(picked[0]);
+        foreach (var item in picked) Shown.Items.Remove(item);
+        var split = Entry(MenuItems.Split(keys));
+        Shown.Items.Insert(index, split);
+        Shown.SelectedItems?.Clear();
+        Shown.SelectedItem = split;
         UpdateButtons();
     }
 
@@ -186,10 +216,12 @@ public partial class CustomizeDialog : Window
 
     private void Ungroup()
     {
-        if (Picked() is not [var group] || !MenuItems.IsGroup(TagOf(group))) return;
+        if (Picked() is not [var group] || !MenuItems.IsGroup(TagOf(group)) && !MenuItems.IsSplit(TagOf(group))) return;
         var index = Shown.Items.IndexOf(group);
         Shown.Items.Remove(group);
-        foreach (var key in MenuItems.Members(TagOf(group)).Reverse()) Shown.Items.Insert(index, Entry(key));
+        var parts = MenuItems.IsSplit(TagOf(group)) ? MenuItems.Choices(TagOf(group)) : MenuItems.Members(TagOf(group));
+        Shown.SelectedItems?.Clear();
+        foreach (var key in parts.Reverse()) Shown.Items.Insert(index, Entry(key));
         Shown.SelectedIndex = index;
         UpdateButtons();
     }
@@ -199,24 +231,25 @@ public partial class CustomizeDialog : Window
     {
         var index = Shown.Items.IndexOf(group);
         if (index < 0) return;
-        foreach (var gone in MenuItems.Members(TagOf(group)).Except(members)) Hidden.Items.Add(Entry(gone));
+        var split = MenuItems.IsSplit(TagOf(group));
         Shown.Items.Remove(group);
         if (members.Count > 0)
         {
-            var edited = Entry(members.Count > 1 ? MenuItems.Group(members, look) : members[0]);
+            var edited = Entry(members.Count == 1 ? members[0] : split ? MenuItems.Split(members) : MenuItems.Group(members, look));
             Shown.Items.Insert(index, edited);
+            Shown.SelectedItems?.Clear();
             Shown.SelectedItem = edited;
         }
-        SortAvailable();
-        UpdateButtons();
+        RefreshAvailable();
     }
 
     // A small window over this one: the buttons left to right, with Move and Remove, and what they show.
     private async Task OpenGroupEditor()
     {
-        if (Picked() is not [var group] || !MenuItems.IsGroup(TagOf(group))) return;
+        if (Picked() is not [var group] || !MenuItems.IsGroup(TagOf(group)) && !MenuItems.IsSplit(TagOf(group))) return;
+        var split = MenuItems.IsSplit(TagOf(group));
         var buttons = new ListBox { Height = 200, SelectionMode = SelectionMode.Single };
-        foreach (var key in MenuItems.Members(TagOf(group))) buttons.Items.Add(Entry(key));
+        foreach (var key in split ? MenuItems.Choices(TagOf(group)) : MenuItems.Members(TagOf(group))) buttons.Items.Add(Entry(key));
         buttons.SelectedIndex = 0;
         var looks = new ComboBox { Width = 220, ItemsSource = new[] { "Icons and labels", "Icons only", "Labels only" } };
         looks.SelectedIndex = (MenuItems.LookOf(TagOf(group)) ?? _standardLook) switch { ButtonLook.Icons => 1, ButtonLook.Labels => 2, _ => 0 };
@@ -237,7 +270,7 @@ public partial class CustomizeDialog : Window
         }
         var editor = new Window
         {
-            Title = "Edit group", Width = 460, SizeToContent = SizeToContent.Height, CanResize = false, ShowInTaskbar = false,
+            Title = split ? "Edit dropdown" : "Edit group", Width = 460, SizeToContent = SizeToContent.Height, CanResize = false, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Background
         };
         var save = new Button { Content = "Save", Classes = { "action", "primary" } };
@@ -256,11 +289,12 @@ public partial class CustomizeDialog : Window
         {
             Margin = new Avalonia.Thickness(20), Spacing = 12, Children =
             {
-                new TextBlock { Text = "BUTTONS, LEFT TO RIGHT", FontSize = 12, FontWeight = Avalonia.Media.FontWeight.SemiBold },
+                new TextBlock { Text = split ? "CHOICES; THE FIRST IS WHAT THE BUTTON DOES" : "BUTTONS, LEFT TO RIGHT", FontSize = 12, FontWeight = Avalonia.Media.FontWeight.SemiBold },
                 lists,
-                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10, Children =
+                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10, IsVisible = !split, Children =
                     { new TextBlock { Text = "Show", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }, looks } },
-                new TextBlock { Text = "Removed buttons go back to Available. To add one, pick the group and the item, then Group as buttons.",
+                new TextBlock { Text = split ? "Removed choices go back to Available. To add one, pick the dropdown and the item, then Combine as dropdown."
+                        : "Removed buttons go back to Available. To add one, pick the group and the item, then Group as buttons.",
                     TextWrapping = Avalonia.Media.TextWrapping.Wrap, Opacity = 0.65 },
                 new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
                     HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Children = { cancel, save } }
@@ -279,6 +313,7 @@ public partial class CustomizeDialog : Window
     private void Down_Click(object? sender, RoutedEventArgs e) => Shift(1);
     private void Group_Click(object? sender, RoutedEventArgs e) => GroupPicked();
     private void Ungroup_Click(object? sender, RoutedEventArgs e) => Ungroup();
+    private void Split_Click(object? sender, RoutedEventArgs e) => SplitPicked();
     private void Reset_Click(object? sender, RoutedEventArgs e) => Fill(_menu ? MenuItems.DefaultKeys : ToolbarItems.DefaultKeys);
     private void Save_Click(object? sender, RoutedEventArgs e) => Close(Keys);
     private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();

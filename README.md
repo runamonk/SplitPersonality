@@ -109,14 +109,35 @@ had last time (or the fixed folders set in Settings), then your home folder.
   Files copied over Remote Desktop (or out of Outlook) arrive as contents rather than paths: pasting them into a
   folder reads them straight off the clipboard, with SP's own progress, conflict questions, Pause and Cancel.
 - Panels refresh by themselves when files change on disk.
-- Open (Enter) with the Windows default program, F4 opens in Notepad (or your own command on F4), Alt+Enter shows Windows properties.
-- The right-click menu starts short: a line of Copy / Move / Rename / Delete buttons (copy and move go to the other
+- Open (Enter) with the Windows default program, or **Open with…** to pick one. F4 opens in Notepad (or your own command on F4).
+- **Properties** (Alt+Enter) is SP's own window: location, size (folders are counted while it's open), created,
+  modified and accessed dates you can type over or set to Now, and the Read-only, Hidden, System and Archive
+  attributes. With several items picked, dates that differ show blank and only the boxes you change are applied.
+  A shortcut also shows its target, arguments, start-in folder, window, comment, icon (Change… picks another) and
+  Run as administrator, all editable. A program shows its version details and Explorer's "always run this program
+  as an administrator" setting for you. **Windows properties…** at its bottom (or the Windows properties command)
+  opens Windows' own.
+- **More Windows options** (or Shift+right-click) shows Windows' own right-click menu, with whatever other programs
+  add to it.
+- **Undo** (Ctrl+Z) takes back the last change: copies, moves, renames, new files and folders, deletes to the
+  Recycle Bin, Touch and changed dates. It remembers the last 20. Copies are only taken back to the Recycle Bin, and only if
+  nothing in them changed since. Permanent deletes, replaced files, and batch renames that chain or swap names
+  (a→b, b→c) can't be undone.
+- Other commands: **New file** (Shift+F4), **Move into a new folder…**, **Copy name** and **Touch** (sets the
+  modified time to now).
+- The right-click menu starts short: a line of Copy ▾ / Move ▾ / Rename / Delete ▾ buttons (copy and move go to the other
   panel), Extract buttons for archives, new archive and add to archive, new folder, a line of Copy / Copy path / Cut /
-  Paste for the clipboard, and Properties.
+  Paste for the clipboard, Open with, More Windows options and Properties.
   Everything else (open, extract, delete, terminal, favorites and so on) can be added from "Customize this menu…"
   at its bottom, which opens its own window. Items only show when they fit what's picked.
   Any items, your commands included, can share a line of buttons: Ctrl-click up to five there
-  and press Group as buttons. The menu only shows what can be used right now: items and buttons that don't fit what's picked are left out.
+  and press Group as buttons.
+- **Dropdown buttons** save room on the toolbar and in the menu: one button does the usual thing, and the arrow
+  beside it offers the rest. The menu starts with Copy ▾ (Copy as…), Move ▾ (Move as…) and Delete ▾ (Delete
+  permanently). Ready-made ones wait in Available in both Customize windows: New ▾, Extract ▾, Properties ▾,
+  Open ▾ and Copy path ▾ too. Make your own by Ctrl-clicking a few and pressing Combine as dropdown: the first is
+  what the button does, and Edit… reorders them. Ungroup takes one apart. In the menu, only the choices that fit
+  what's picked are offered, and the first of those is the button. The menu only shows what can be used right now: items and buttons that don't fit what's picked are left out.
   Menu items show their icons (the toolbar's, in the theme's Icons color), and so does the Customize window.
   Each line of buttons shows icons and labels, or just one of them: pick it and Edit group… in Customize, which also
   reorders its buttons or takes some out.
@@ -261,6 +282,8 @@ Settings can include files too, change the result limit and exclude folders.
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+= | Show this folder in the other panel |
 | Alt+Enter | Properties |
+| Shift+F4 | New file |
+| Ctrl+Z | Undo |
 | Ctrl+, | Settings |
 
 Typing letters in a list jumps to the first matching name.

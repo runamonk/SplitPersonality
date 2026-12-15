@@ -220,7 +220,8 @@ public partial class MainWindow
         paths.Count == 1 ? Path.GetFileName(Path.TrimEndingDirectorySeparator(paths.First())) : $"{paths.Count} items";
 
     // Copy or move on disk, from anywhere (the other panel, a drop, the clipboard) into a folder.
-    internal async Task Transfer(IReadOnlyList<string> sources, string destination, bool move, bool confirm = true, string? newName = null)
+    // MadeFolder is a folder made just for this, which Undo takes away again once it's empty.
+    internal async Task Transfer(IReadOnlyList<string> sources, string destination, bool move, bool confirm = true, string? newName = null, string? madeFolder = null)
     {
         var verb = move ? "Move" : "Copy";
         if (confirm && Operations.ConfirmCopyMove)
@@ -232,6 +233,9 @@ public partial class MainWindow
         }
         var denied = false;
         var links = false;
+        // Where each one lands, and whether something was there already: only what's new can be undone.
+        var targets = sources.Select(s => Path.Combine(destination, newName ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(s)))).ToList();
+        var already = targets.Select(t => File.Exists(t) || Directory.Exists(t)).ToList();
         var done = await RunJob($"{(move ? "Moving" : "Copying")} {Describe(sources)}", op =>
         {
             // Caught here, not left to the job, so a debugger doesn't stop on it.
@@ -264,6 +268,21 @@ public partial class MainWindow
         {
             var left = sources.Where(s => File.Exists(s) || Directory.Exists(s)).ToList();
             done = left.Count > 0 && await RunDevice($"{(move ? "Moving" : "Copying")} {Describe(left)} with admin rights", left, destination, move);
+        }
+        if (!denied)
+        {
+            // Two items with one name may have landed under other names, so neither is guessed at.
+            var landed = Enumerable.Range(0, sources.Count)
+                .Where(i => !already[i] && !PathRules.AreEqual(sources[i], targets[i]) && (File.Exists(targets[i]) || Directory.Exists(targets[i]))
+                    && (!move || !File.Exists(sources[i]) && !Directory.Exists(sources[i]))
+                    && targets.Count(t => PathRules.AreEqual(t, targets[i])) == 1)
+                .ToList();
+            // Recorded even when none of it can be traced, so Ctrl+Z says so instead of undoing something older.
+            if (landed.Count > 0 || madeFolder != null || done)
+                RememberUndo(new UndoStep($"{(move ? "Move" : "Copy")} {Describe(landed.Select(i => sources[i]).ToList())}",
+                    Created: move ? null : landed.Select(i => targets[i]).ToList(),
+                    Moved: move ? landed.Select(i => (sources[i], targets[i])).ToList() : null,
+                    MadeFolders: madeFolder == null ? null : [madeFolder]));
         }
         await RefreshShowing(destination, select: done && sources.Count == 1 ? newName ?? Path.GetFileName(sources[0]) : null);
         if (move) foreach (var folder in sources.Select(Path.GetDirectoryName).OfType<string>().Distinct(PathRules.Comparer)) await RefreshShowing(folder);
@@ -553,15 +572,17 @@ public partial class MainWindow
     internal async Task CreateShortcuts(IReadOnlyList<string> sources, string folder)
     {
         string? last = null;
+        var made = new List<string>();
         foreach (var source in sources)
         {
-            try { last = Shortcuts.Create(source, folder); }
+            try { made.Add(last = Shortcuts.Create(source, folder)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or COMException)
             {
                 ShowNotice($"Couldn't make a shortcut to {Path.GetFileName(source)}: {e.Message}");
                 break;
             }
         }
+        if (made.Count > 0) RememberUndo(new UndoStep(made.Count == 1 ? $"Create shortcut {Path.GetFileName(made[0])}" : $"Create {made.Count} shortcuts", Created: made));
         if (last != null) await RefreshShowing(folder, Path.GetFileName(last));
     }
 
@@ -663,9 +684,96 @@ public partial class MainWindow
         var name = await Prompt("New folder", $"In {parent}", Path.GetFileName(PathRules.FreeName(parent, "New folder")), "Create", CheckName(parent, null));
         if (name == null) return;
         var path = FileOperations.CreateFolder(parent, name);
+        RememberUndo(new UndoStep($"New folder {Path.GetFileName(path)}", MadeFolders: [path]));
         await panel.Navigate(panel.Location, Path.GetFileName(path), record: false);
         panel.FocusList();
     }
+
+    internal async Task NewFile()
+    {
+        var panel = _active;
+        if (panel.Location.Kind != LocationKind.Folder) { ShowNotice("New files go in a folder on disk."); return; }
+        var parent = panel.Location.Path;
+        var suggested = Path.GetFileName(PathRules.FreeName(parent, "New file.txt"));
+        var name = await Prompt("New file", $"In {parent}", suggested, "Create", CheckName(parent, null),
+            selectLength: Path.GetFileNameWithoutExtension(suggested).Length);
+        if (name == null) return;
+        var path = Path.Combine(parent, FolderListing.ValidateName(name));
+        try { using var _ = new FileStream(path, FileMode.CreateNew); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowNotice($"Couldn't make {Path.GetFileName(path)}: {e.Message}"); return; }
+        RememberUndo(new UndoStep($"New file {Path.GetFileName(path)}", Created: [path]));
+        await panel.Navigate(panel.Location, Path.GetFileName(path), record: false);
+        panel.FocusList();
+    }
+
+    // The picked items go into a new folder beside them.
+    internal async Task MoveIntoNewFolder()
+    {
+        var panel = _active;
+        var selected = panel.SelectedEntries;
+        if (panel.Location.Kind != LocationKind.Folder || selected.Count == 0 || selected.Any(e => e.IsDrive))
+        { ShowNotice("Pick files or folders in a folder on disk."); return; }
+        var parent = panel.Location.Path;
+        var name = await Prompt($"Move {Describe(selected.Select(e => e.Path).ToList())} into a new folder", $"In {parent}",
+            Path.GetFileName(PathRules.FreeName(parent, "New folder")), "Move", CheckName(parent, null));
+        if (name == null) return;
+        string folder;
+        try { folder = FileOperations.CreateFolder(parent, name); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowNotice(e.Message); return; }
+        await Transfer(selected.Select(e => e.Path).ToList(), folder, move: true, confirm: false, madeFolder: folder);
+        await panel.Navigate(panel.Location, Path.GetFileName(folder), record: false);
+    }
+
+    // The picked items' modified time becomes now.
+    internal async Task Touch()
+    {
+        var panel = _active;
+        var paths = panel.SelectedEntries.Where(e => !e.IsDrive).Select(e => e.Path).ToList();
+        if (panel.Location.Kind is not (LocationKind.Folder or LocationKind.Search) || paths.Count == 0) return;
+        var now = DateTime.Now;
+        var before = new List<(string Path, DateTime Time, UndoTime Which)>();
+        foreach (var path in paths)
+        {
+            try
+            {
+                var was = Directory.Exists(path) ? Directory.GetLastWriteTime(path) : File.GetLastWriteTime(path);
+                if (Directory.Exists(path)) Directory.SetLastWriteTime(path, now);
+                else File.SetLastWriteTime(path, now);
+                before.Add((path, was, UndoTime.Modified));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                ShowNotice($"Couldn't change {Path.GetFileName(path)}: {e.Message}");
+                break;
+            }
+        }
+        if (before.Count > 0) RememberUndo(new UndoStep(before.Count == 1 ? $"Touch {Path.GetFileName(before[0].Path)}" : $"Touch {before.Count} items", Times: before));
+        StatusText.Text = before.Count == 1 ? $"{Path.GetFileName(before[0].Path)} is modified now" : $"{before.Count} items are modified now";
+        foreach (var folder in paths.Select(Path.GetDirectoryName).OfType<string>().Distinct(PathRules.Comparer)) await RefreshShowing(folder);
+        if (panel.Location.Kind == LocationKind.Search) await panel.Refresh();
+    }
+
+    // Windows' own Open with, to pick the program.
+    private void OpenWith()
+    {
+        if (!OperatingSystem.IsWindows() || _active.Current is not { IsFolder: false, IsDrive: false } entry) return;
+        if (_active.Location.Kind is not (LocationKind.Folder or LocationKind.Search)) return;
+        var info = new OpenAsInfo { File = entry.Path, Flags = 0x4 | 0x1 /* open it, and offer "always use this app" */ };
+        var result = SHOpenWithDialog(OwnerHandle, ref info);
+        // Closing it without choosing is fine.
+        if (result != 0 && result != unchecked((int)0x800704C7)) ShowNotice($"Windows couldn't show Open with for {entry.Name}.");
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct OpenAsInfo
+    {
+        [MarshalAs(UnmanagedType.LPWStr)] public string File;
+        [MarshalAs(UnmanagedType.LPWStr)] public string? Class;
+        public int Flags;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHOpenWithDialog(IntPtr owner, ref OpenAsInfo info);
 
     private async Task Rename()
     {
@@ -681,6 +789,7 @@ public partial class MainWindow
         var name = await Prompt("Rename", $"In {panel.Location.Path}", entry.Name, "Rename", CheckName(panel.Location.Path, entry.Name), selectLength: stem);
         if (name == null || name.Trim() == entry.Name) return;
         var renamed = FileOperations.Rename(entry.Path, name);
+        RememberUndo(new UndoStep($"Rename {entry.Name}", Moved: [(entry.Path, renamed)]));
         await panel.Navigate(panel.Location, Path.GetFileName(renamed), record: false);
         panel.FocusList();
     }
@@ -696,6 +805,13 @@ public partial class MainWindow
         if (plans is not { Count: > 0 }) return;
         IReadOnlyList<string> renamed = [];
         await RunJob(plans.Count == 1 ? $"Renaming {plans[0].OldName}" : $"Renaming {plans.Count} items", op => renamed = BatchRename.Apply(plans, op));
+        var moves = plans.Where(p => p.Changes).Select(p => (From: p.Source.Path, To: Path.Combine(Path.GetDirectoryName(p.Source.Path)!, p.NewName))).ToList();
+        // Chains and swaps (a→b, b→c) can't be told apart afterwards, so those batches aren't undoable.
+        var chained = moves.Any(m => moves.Any(o => !PathRules.AreEqual(o.From, m.From) && PathRules.AreEqual(o.From, m.To)));
+        var undone = chained ? [] : moves
+            .Where(m => !File.Exists(m.From) && !Directory.Exists(m.From) || PathRules.AreEqual(m.From, m.To))
+            .Where(m => File.Exists(m.To) || Directory.Exists(m.To)).ToList();
+        if (undone.Count > 0) RememberUndo(new UndoStep(undone.Count == 1 ? $"Rename {Path.GetFileName(undone[0].From)}" : $"Rename {undone.Count} items", Moved: undone));
         var names = renamed.Count > 0 ? renamed.Select(Path.GetFileName).OfType<string>().ToList()
             : selected.Select(e => e.Name).ToList();
         await panel.Navigate(panel.Location, names.FirstOrDefault(), record: false, keepSelected: names);
@@ -751,7 +867,13 @@ public partial class MainWindow
             if (next != null) panel.Select(next);
             return;
         }
+        var since = DateTime.UtcNow;
         await RunJob(recycle && stuck == 0 ? $"Recycling {Describe(paths)}" : $"Deleting {Describe(paths)}", op => FileOperations.Delete(paths, recycle, op));
+        // Only what went to the Recycle Bin can come back.
+        var binned = recycle ? paths.Where(p => FileOperations.CanRecycle(p) && !File.Exists(p) && !Directory.Exists(p)).ToList() : [];
+        // Each one's own bin entry, so Undo can't bring back something else deleted from the same place later.
+        var entries = binned.Select(p => (Path: p, Entry: RecycleBin.Find(p, since.AddSeconds(-2)))).Where(e => e.Entry != null).Select(e => (e.Path, e.Entry!)).ToList();
+        if (entries.Count > 0) RememberUndo(new UndoStep($"Delete {Describe(entries.Select(e => e.Path).ToList())}", Recycled: entries) { WhenUtc = since });
         if (panel.Location.Kind == LocationKind.Search) panel.PruneResults();
         else await panel.Navigate(panel.Location, next, record: false);
         await RefreshShowing(Other(panel).Location.Path);
@@ -1006,21 +1128,6 @@ public partial class MainWindow
     }
 
     // The Windows Properties window for the row with the cursor, or this folder.
-    private void ShowProperties()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        var panel = _active;
-        if (panel.Location.Kind == LocationKind.Device || panel.Current is { } item && Devices.IsDevicePath(item.Path)) return;
-        var path = panel.Location.Kind == LocationKind.Archive ? panel.Location.ArchivePath
-            : panel.Current?.Path ?? (panel.Location.Kind == LocationKind.Folder ? panel.Location.Path : null);
-        if (path == null) return;
-        var info = new ShellExecuteInfo
-        {
-            Size = Marshal.SizeOf<ShellExecuteInfo>(), Mask = 0x0000000C /* SEE_MASK_INVOKEIDLIST */, Verb = "properties", File = path, Show = 1
-        };
-        if (!ShellExecuteExW(ref info)) ShowNotice($"Can't show the properties of {Path.GetFileName(path)}.");
-    }
-
     private async Task ClipboardCopy(bool cut)
     {
         var panel = _active;
@@ -1087,6 +1194,30 @@ public partial class MainWindow
         else await Transfer(paths, panel.Location.Path, move, confirm: false);
         // A cut is used up once pasted, as in Explorer.
         if (move) await Clipboard.ClearAsync();
+    }
+
+    // Windows' own right-click menu for what's picked, or the folder itself on blank space. Search results from
+    // several folders get the menu for those in the first one's folder. False when there's no menu for it here.
+    internal bool ShowWindowsMenu(FilePanel panel, bool blank, bool extended)
+    {
+        if (!OperatingSystem.IsWindows() || panel.Location.Kind is not (LocationKind.Folder or LocationKind.Search or LocationKind.Computer)) return false;
+        var picked = blank ? [] : panel.SelectedEntries.Where(e => !Devices.IsDevicePath(e.Path)).Select(e => e.Path).ToList();
+        if (picked.Count == 0 && panel.Location.Kind == LocationKind.Folder) picked.Add(panel.Location.Path);
+        if (picked.Count == 0) return false;
+        var folder = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(picked[0]));
+        picked = picked.Where(p => PathRules.AreEqual(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(p)), folder)).ToList();
+        SetActive(panel);
+        if (ShellMenu.Show(OwnerHandle, picked, extended)) return true;
+        ShowNotice("Windows has no menu for that.");
+        return false;
+    }
+
+    private async Task CopyNames()
+    {
+        var names = _active.SelectedEntries.Select(e => e.Name).ToList();
+        if (names.Count == 0 || Clipboard == null) return;
+        await Clipboard.SetTextAsync(string.Join(Environment.NewLine, names));
+        StatusText.Text = names.Count == 1 ? "Copied the name" : $"Copied {names.Count} names";
     }
 
     private async Task CopyPaths()
@@ -1157,7 +1288,7 @@ public partial class MainWindow
         void AddButtons(IEnumerable<string> keys, ButtonLook look)
         {
             var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
-            Button Make(object content, string tip, bool enabled, Func<Task> action)
+            Button Make(object content, string tip, bool enabled, Func<Task> action, Panel? into = null)
             {
                 var button = new Button { Content = content, IsEnabled = enabled, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center };
                 if (look == ButtonLook.Icons) button.MinWidth = 36; // a label's width would leave the icon floating
@@ -1167,10 +1298,11 @@ public partial class MainWindow
                     menu.Close();
                     await Run(action);
                 };
-                row.Children.Add(button);
+                (into ?? row).Children.Add(button);
                 return button;
             }
-            foreach (var key in keys)
+            // What a button for this key shows and does, or null when it can't be used now.
+            (object Face, string Name, string Tip, Func<Task> Action, Control? Icon, CustomCommand? Command)? Choice(string key)
             {
                 if (CustomCommands.Find(key, _settings.Commands) is { } command)
                 {
@@ -1178,23 +1310,67 @@ public partial class MainWindow
                     if (look != ButtonLook.Labels && CommandIcons.View(command) is { } icon) content.Children.Add(icon);
                     if (look != ButtonLook.Icons || content.Children.Count == 0)
                         content.Children.Add(new TextBlock { Text = command.Label is { Length: > 0 } label ? label : command.Name, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
-                    EditOnRightClick(Make(content, $"{command.Name}\n{CommandTip(command)}", true, () => Sync(() => RunCommand(command, panel, blank, elevate: ShiftHeld()))), command);
-                    continue;
+                    return (content, command.Name, $"{command.Name}\n{CommandTip(command)}", () => Sync(() => RunCommand(command, panel, blank, elevate: ShiftHeld())),
+                        CommandIcons.View(command), command);
                 }
-                if (FindCommand(key) is not { } builtIn) continue;
+                if (FindCommand(key) is not { } builtIn) return null;
                 capture = [];
                 var shown = Emit(builtIn);
                 var found = capture.FirstOrDefault();
                 capture = null;
+                if (found.Header == null || !found.Enabled) return null;
                 var text = shown?.Button ?? MenuItems.ButtonLabel(key);
-                var tip = (found.Header ?? builtIn.Name) + (found.Gesture != null ? $" ({found.Gesture})" : "");
-                var enabled = found.Header != null && found.Enabled;
-                if (!enabled) continue;
+                var tip = found.Header + (found.Gesture != null ? $" ({found.Gesture})" : "");
                 object face = look == ButtonLook.Labels || builtIn.Icon.Length == 0 ? text
-                    : look == ButtonLook.Icons ? Glyph(builtIn.Icon, enabled)
+                    : look == ButtonLook.Icons ? Glyph(builtIn.Icon)
                     : new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6, Children =
-                        { Glyph(builtIn.Icon, enabled), new TextBlock { Text = text, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center } } };
-                Make(face, tip, enabled, found.Action ?? (() => Task.CompletedTask));
+                        { Glyph(builtIn.Icon), new TextBlock { Text = text, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center } } };
+                return (face, found.Header, tip, found.Action ?? (() => Task.CompletedTask), builtIn.Icon.Length > 0 ? Glyph(builtIn.Icon) : null, null);
+            }
+            foreach (var key in keys)
+            {
+                if (!MenuItems.IsSplit(key))
+                {
+                    if (Choice(key) is not { } one) continue;
+                    var button = Make(one.Face, one.Tip, true, one.Action);
+                    if (one.Command != null) EditOnRightClick(button, one.Command);
+                    continue;
+                }
+                // A dropdown: the first choice that can be used now is the button; the arrow lists every one that can.
+                var choices = MenuItems.Choices(key).Select(Choice).OfType<(object Face, string Name, string Tip, Func<Task> Action, Control? Icon, CustomCommand? Command)>().ToList();
+                if (choices.Count == 0) continue;
+                var pair = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 1 };
+                var main = Make(choices[0].Face, choices[0].Tip, true, choices[0].Action, pair);
+                if (choices[0].Command != null) EditOnRightClick(main, choices[0].Command!);
+                if (choices.Count > 1)
+                {
+                    main.CornerRadius = new CornerRadius(4, 0, 0, 4);
+                    var chevron = Glyph("M 0,0 L 4,4 L 8,0");
+                    chevron.Width = 8;
+                    chevron.Height = 5;
+                    // The theme's least button width would make the arrow as wide as a button.
+                    var arrow = new Button { Content = chevron, Padding = new Thickness(6, 0), MinWidth = 0, Width = 22, CornerRadius = new CornerRadius(0, 4, 4, 0),
+                        HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch, VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center };
+                    ToolTip.SetTip(arrow, "More: " + string.Join(", ", choices.Skip(1).Select(c => c.Name)));
+                    Avalonia.Automation.AutomationProperties.SetName(arrow, $"More choices for {choices[0].Name}");
+                    var list = new MenuFlyout();
+                    foreach (var choice in choices)
+                    {
+                        var item = new MenuItem { Header = choice.Name, Icon = choice.Icon };
+                        var action = choice.Action;
+                        item.Click += async (_, _) =>
+                        {
+                            menu.Close();
+                            await Run(action);
+                        };
+                        list.Items.Add(item);
+                    }
+                    Avalonia.Controls.Primitives.FlyoutBase.SetAttachedFlyout(arrow, list);
+                    arrow.Click += (_, _) => list.ShowAt(arrow);
+                    pair.Children.Add(arrow);
+                }
+                row.Children.Add(pair);
             }
             if (row.Children.Count > 0) menu.Items.Add(new MenuItem { Header = row, Classes = { "buttons" }, StaysOpenOnClick = true });
         }
@@ -1204,10 +1380,15 @@ public partial class MainWindow
         // In search results, where the file lives comes first, whatever the menu says.
         var resultFirst = kind == LocationKind.Search && FindCommand("Open") is { } open && Emit(open) != null;
         if (resultFirst) Line();
+        // In results Open is already on top, so lines and dropdowns leave it out.
+        string? WithoutOpen(string key) => !resultFirst ? key : key == "Open" ? null
+            : MenuItems.IsSplit(key) ? MenuItems.Choices(key).Where(c => c != "Open").ToList() is { Count: > 0 } rest ? MenuItems.Split(rest) : null : key;
         // The user's order. Each item only shows where it makes sense.
         foreach (var key in MenuItems.Parse(_settings.Display?.Menu, _settings.Commands))
         {
-            if (MenuItems.IsGroup(key)) AddButtons(MenuItems.Members(key), MenuItems.LookOf(key) ?? standardLook);
+            if (MenuItems.IsGroup(key)) AddButtons(MenuItems.Members(key).Select(WithoutOpen).OfType<string>(), MenuItems.LookOf(key) ?? standardLook);
+            // A dropdown on its own is a line of one button.
+            else if (MenuItems.IsSplit(key)) AddButtons(new[] { key }.Select(WithoutOpen).OfType<string>(), standardLook);
             else if (key == MenuItems.Separator) Line();
             else if (resultFirst && key == "Open") continue;
             else if (FindCommand(key) is { } builtIn) Emit(builtIn);

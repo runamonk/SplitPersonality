@@ -12,7 +12,7 @@ internal static class MenuItems
     public const string Separator = "Separator";
 
     // Every built-in choice, in the list's order.
-    public static IEnumerable<string> All => MainWindow.Commands.Select(c => c.Key).Append(Separator);
+    public static IEnumerable<string> All => MainWindow.Commands.Select(c => c.Key).Append(Separator).Concat(ReadySplits);
 
     public static string Group(IEnumerable<string> keys, ButtonLook? look = null) =>
         (look is { } own ? $"{LookedPrefix}{own}]:" : GroupPrefix) + string.Join("|", keys);
@@ -24,6 +24,37 @@ internal static class MenuItems
         IsGroup(key) && key.StartsWith(LookedPrefix) && key[LookedPrefix.Length..key.IndexOf("]:", StringComparison.Ordinal)] is var name
             && Enum.GetNames<ButtonLook>().Contains(name) ? Enum.Parse<ButtonLook>(name) : null;
 
+    // A button with a dropdown: "Split:" and its choices' keys joined by "+". The first is what the button does;
+    // the arrow beside it lists them all. It works on the toolbar, in a line of buttons and on its own in the menu.
+    public const string SplitPrefix = "Split:";
+    public static bool IsSplit(string key) => key.StartsWith(SplitPrefix, StringComparison.Ordinal);
+    public static string Split(IEnumerable<string> keys) => SplitPrefix + string.Join("+", keys);
+    public static string[] Choices(string key) => IsSplit(key) ? key[SplitPrefix.Length..].Split('+', StringSplitOptions.RemoveEmptyEntries) : [key];
+    // Every command an entry holds, through its lines and dropdowns.
+    public static IEnumerable<string> Leaves(string key) => Members(key).SelectMany(Choices);
+
+    // Ready-made dropdowns, offered in Customize.
+    public static readonly string[] ReadySplits =
+    [
+        Split(["CopyToOther", "CopyAs"]),
+        Split(["MoveToOther", "MoveAs"]),
+        Split(["NewFolder", "NewFile", "MoveToNewFolder", "NewArchive"]),
+        Split(["Delete", "DeletePermanently"]),
+        Split(["ExtractHere", "ExtractToOther"]),
+        Split(["Properties", "WindowsProperties", "WindowsMenu"]),
+        Split(["Open", "OpenWith", "OpenInNewTab", "OpenInOtherPanel"]),
+        Split(["CopyPath", "CopyName"])
+    ];
+
+    // A dropdown's choices that are known and not used elsewhere. One left is a plain item; none is nothing.
+    public static string? CleanSplit(string key, Func<string, string?> known, ISet<string>? used)
+    {
+        var choices = Choices(key).Select(known).OfType<string>().Where(k => k != Separator && !IsGroup(k) && !IsSplit(k) && (used == null || !used.Contains(k)))
+            .Distinct().ToList();
+        used?.UnionWith(choices);
+        return choices.Count switch { 0 => null, 1 => choices[0], _ => Split(choices) };
+    }
+
     // What the first version's "CopyMoveRename" item was.
     private static readonly string DefaultRow = Group(["CopyToOther", "MoveToOther", "Rename"]);
 
@@ -31,12 +62,12 @@ internal static class MenuItems
     // Only what can be used shows, so the extract line appears for archives and stays out of the way otherwise.
     public static readonly string[] DefaultKeys =
     [
-        Group(["CopyToOther", "MoveToOther", "Rename", "Delete"]),
-        Group(["ExtractHere", "ExtractToOther"]), "Separator",
+        Group([Split(["CopyToOther", "CopyAs"]), Split(["MoveToOther", "MoveAs"]), "Rename", Split(["Delete", "DeletePermanently"])]),
+        "OpenWith", Group(["ExtractHere", "ExtractToOther"]), "Separator",
         "NewArchive", "AddToArchive", "Separator",
         "NewFolder", "Separator",
         Group(["Copy", "CopyPath", "Cut", "Paste"]), "Separator",
-        "Properties", "Customize"
+        "WindowsMenu", "Properties", "Customize"
     ];
 
     // Like the toolbar: unknown names and deleted commands are dropped. Separators can repeat; nothing else can,
@@ -53,12 +84,17 @@ internal static class MenuItems
             var name = raw == "CopyMoveRename" ? DefaultRow : raw;
             if (IsGroup(name))
             {
-                var members = Members(name).Select(Known).OfType<string>()
-                    .Where(k => k != Separator && !used.Contains(k)).Distinct().Take(MaxButtons).ToList();
-                used.UnionWith(members);
+                var members = new List<string>();
+                foreach (var member in Members(name))
+                {
+                    if (members.Count == MaxButtons) break;
+                    if (IsSplit(member)) { if (CleanSplit(member, Known, used) is { } split) members.Add(split); }
+                    else if (Known(member) is { } key && key != Separator && used.Add(key)) members.Add(key);
+                }
                 if (members.Count > 1) keys.Add(Group(members, LookOf(name)));
                 else keys.AddRange(members);
             }
+            else if (IsSplit(name)) { if (CleanSplit(name, Known, used) is { } split) keys.Add(split); }
             else if (Known(name) is { } key && (key == Separator || used.Add(key))) keys.Add(key);
         }
         return keys;
@@ -68,4 +104,7 @@ internal static class MenuItems
     public static string ButtonLabel(string key) => MainWindow.FindCommand(key) is { } command ? command.Button ?? command.Name.TrimEnd('…') : key;
 
     public static string Label(string key) => key == Separator ? "──────────" : MainWindow.FindCommand(key)?.Name ?? key;
+
+    // "Copy to the other panel ▾  Copy as…": what it does, then what else the arrow offers.
+    public static string SplitLabel(IReadOnlyList<string> names) => names[0] + " ▾  " + string.Join(", ", names.Skip(1));
 }

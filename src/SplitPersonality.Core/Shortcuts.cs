@@ -29,6 +29,112 @@ public static class Shortcuts
         return path;
     }
 
+    // What a shortcut holds. Show is 1 normal, 3 maximized, 7 minimized.
+    public sealed record Info(string Target, string Arguments, string StartIn, int Show, string IconFile, int IconIndex, string Comment, bool RunAsAdmin);
+
+    // Throws IOException, UnauthorizedAccessException or COMException when it can't be read.
+    public static Info Read(string path)
+    {
+        var link = (IShellLinkW)new ShellLink();
+        try
+        {
+            ((IPersistFile)link).Load(path, 0);
+            string Text(Action<StringBuilder, int> get)
+            {
+                var text = new StringBuilder(2048);
+                get(text, text.Capacity);
+                return text.ToString();
+            }
+            // Raw, so %VARIABLES% stay as written.
+            var target = Text((t, n) => link.GetPath(t, n, IntPtr.Zero, 0x4));
+            link.GetShowCmd(out var show);
+            var icon = new StringBuilder(2048);
+            link.GetIconLocation(icon, icon.Capacity, out var index);
+            ((IShellLinkDataList)link).GetFlags(out var flags);
+            return new Info(target, FullArguments(link) ?? Text(link.GetArguments), Text(link.GetWorkingDirectory), show, icon.ToString(), index,
+                Text(link.GetDescription), (flags & RunAsUser) != 0);
+        }
+        finally { Marshal.ReleaseComObject(link); }
+    }
+
+    // Only what differs from the file is set, so anything it couldn't read whole is left as it was.
+    public static void Write(string path, Info info)
+    {
+        var was = Read(path);
+        var link = (IShellLinkW)new ShellLink();
+        try
+        {
+            ((IPersistFile)link).Load(path, 2 /* read and write */);
+            if (info.Target != was.Target) link.SetPath(info.Target);
+            if (info.Arguments != was.Arguments) link.SetArguments(info.Arguments);
+            if (info.StartIn != was.StartIn) link.SetWorkingDirectory(info.StartIn);
+            if (info.Show != was.Show) link.SetShowCmd(info.Show);
+            if (info.IconFile != was.IconFile || info.IconIndex != was.IconIndex) link.SetIconLocation(info.IconFile, info.IconIndex);
+            if (info.Comment != was.Comment) link.SetDescription(info.Comment);
+            var data = (IShellLinkDataList)link;
+            data.GetFlags(out var flags);
+            data.SetFlags(info.RunAsAdmin ? flags | RunAsUser : flags & ~RunAsUser);
+            ((IPersistFile)link).Save(path, true);
+        }
+        finally { Marshal.ReleaseComObject(link); }
+    }
+
+    private const uint RunAsUser = 0x2000;
+
+    // GetArguments cuts long ones short; the property store has them whole. Null when it can't say.
+    private static string? FullArguments(IShellLinkW link)
+    {
+        if (link is not IPropertyStore store) return null;
+        var key = new PropertyKey { Format = new Guid("436F2667-14E2-4FEB-B30A-146C53B5B674"), Id = 100 };
+        var value = new PropVariant();
+        try
+        {
+            if (store.GetValue(ref key, out value) != 0) return null;
+            return value.Type switch { 0 => "", 31 /* VT_LPWSTR */ => Marshal.PtrToStringUni(value.Pointer) ?? "", _ => null };
+        }
+        catch (COMException) { return null; }
+        finally { PropVariantClear(ref value); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PropertyKey
+    {
+        public Guid Format;
+        public uint Id;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PropVariant
+    {
+        public ushort Type;
+        public ushort Reserved1, Reserved2, Reserved3;
+        public IntPtr Pointer;
+        public IntPtr Extra;
+    }
+
+    [DllImport("ole32.dll")]
+    private static extern int PropVariantClear(ref PropVariant value);
+
+    [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index, out PropertyKey key);
+        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
+        [PreserveSig] int SetValue(ref PropertyKey key, ref PropVariant value);
+        [PreserveSig] int Commit();
+    }
+
+    [ComImport, Guid("45e2b4ae-b1c3-11d0-b92f-00a0c90312e1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLinkDataList
+    {
+        void AddDataBlock(IntPtr block);
+        void CopyDataBlock(uint signature, out IntPtr block);
+        void RemoveDataBlock(uint signature);
+        void GetFlags(out uint flags);
+        void SetFlags(uint flags);
+    }
+
     [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
     private class ShellLink;
 

@@ -38,6 +38,7 @@ public partial class MainWindow : Window
         Everything.Instance = _settings.Search?.EverythingInstance;
         if (_settings.Programs != null) Remember(s => s.MovePrograms());
         if (!_settings.DefaultFavoritesAdded) Remember(s => s.AddDefaultFavorites());
+        if (_settings.Display?.MenuDropdowns != true) Remember(s => s.AddMenuDropdowns());
         if (settingsPath != null) CommandIcons.Folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!, "icons");
         // A settings file that failed to read has no commands; its icons stay until it reads again.
         if (_settings.Commands != null) CommandIcons.Clean(_settings.Commands);
@@ -685,6 +686,7 @@ public partial class MainWindow : Window
             (Key.Tab, false) when none || shift => () => { var other = Other(_active); SetActive(other); other.FocusList(); return Task.CompletedTask; },
             (Key.F3, _) when none => () => { OpenWithWindows(); return Task.CompletedTask; },
             (Key.F4, _) when none => () => { EditCurrent(); return Task.CompletedTask; },
+            (Key.F4, _) when shift => NewFile,
             (Key.F5, _) when none => () => CopyOrMove(move: false),
             (Key.F6, _) when none => () => CopyOrMove(move: true),
             (Key.F5, _) when shift => () => CopyOrMoveAs(move: false),
@@ -706,6 +708,7 @@ public partial class MainWindow : Window
             (Key.C, false) when ctrl => () => ClipboardCopy(cut: false),
             (Key.X, false) when ctrl => () => ClipboardCopy(cut: true),
             (Key.V, false) when ctrl => ClipboardPaste,
+            (Key.Z, false) when ctrl => Undo,
             (Key.C, false) when ctrlShift => () => CopyPaths(),
             (Key.U, _) when ctrl => SwapPanels,
             (Key.OemPlus, _) when ctrl => () => MirrorPanel(),

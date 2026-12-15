@@ -178,6 +178,10 @@ public partial class MainWindow
             (h, p) => h.ClipboardCopy(cut: true)) { Shortcut = "Ctrl+X", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Cut") },
         new("Paste", "Paste", "M 5,4 L 3,4 L 3,18 L 17,18 L 17,4 L 15,4 M 7,2 L 13,2 L 13,6 L 7,6 Z", (h, p) => h.ClipboardPaste())
             { Shortcut = "Ctrl+V", InMenu = s => When(s.Kind is not (LocationKind.Computer or LocationKind.Search), "Paste") },
+        new("Undo", "Undo", "M 4,8 L 12,8 A 5,5 0 0 1 12,18 L 7,18 M 7,5 L 4,8 L 7,11", (h, p) => h.Undo())
+            { Shortcut = "Ctrl+Z", InMenu = s => s.Host.NextUndo is { } what ? new MenuShow($"Undo {what}") : null },
+        new("CopyName", "Copy name", "M 3,15 L 7,5 L 11,15 M 4.5,11 L 9.5,11 M 13,15 L 17,15", (h, p) => h.CopyNames())
+            { InMenu = s => When(!s.Blank && s.Picked && !s.OnDevice, "Copy name") },
         new("CopyPath", "Copy path", "M 3,15 L 7,5 M 9,15 L 13,5 M 15,15 L 17,15", (h, p) => h.CopyPaths())
             { Shortcut = "Ctrl+Shift+C", InMenu = s => When(!s.OnDevice && (s.Kind != LocationKind.Computer || s.Picked), "Copy path") },
         new("Rename", "Rename", "M 2,6 L 18,6 L 18,14 L 2,14 Z M 10,3 L 10,17 M 8,3 L 12,3 M 8,17 L 12,17", (h, p) => h.Rename())
@@ -196,11 +200,27 @@ public partial class MainWindow
             { Shortcut = "F7", InMenu = s => When(s.Kind is LocationKind.Folder or LocationKind.Archive or LocationKind.Device, "New folder") },
         new("NewArchive", "New archive…", "M 3,2 L 17,2 L 17,18 L 3,18 Z M 9,2 L 9,4 M 11,4 L 11,6 M 9,6 L 9,8 M 11,8 L 11,10 M 9,11 L 11,11 L 11,14 L 9,14 Z",
             (h, p) => h.NewArchive()) { Tip = "New empty archive", InMenu = s => When(s.Kind == LocationKind.Folder, "New archive…") },
+        new("NewFile", "New file", "M 4,2 L 12,2 L 16,6 L 16,18 L 4,18 Z M 12,2 L 12,6 L 16,6 M 10,9 L 10,15 M 7,12 L 13,12", (h, p) => h.NewFile())
+            { Shortcut = "Shift+F4", InMenu = s => When(s.Kind == LocationKind.Folder, "New file") },
+        new("MoveToNewFolder", "Move into a new folder…", "M 2,5 L 8,5 L 10,7 L 18,7 L 18,16 L 2,16 Z M 6,11.5 L 13,11.5 M 11,9.5 L 13,11.5 L 11,13.5",
+            (h, p) => h.MoveIntoNewFolder())
+            { Tip = "Put the picked items into a new folder", InMenu = s => When(!s.Blank && s.Picked && s.Kind == LocationKind.Folder, "Move into a new folder…") },
+        new("Touch", "Touch", "M 10,2 A 8,8 0 1 0 10,18 A 8,8 0 1 0 10,2 Z M 10,5 L 10,10 L 13.5,12",
+            (h, p) => h.Touch())
+            { Tip = "Set the modified time of the picked items to now", InMenu = s => When(!s.Blank && s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Touch (modified now)") },
+        new("OpenWith", "Open with…", "M 3,3 L 9,3 L 9,9 L 3,9 Z M 11,3 L 17,3 L 17,9 L 11,9 Z M 3,11 L 9,11 L 9,17 L 3,17 Z M 12,14 L 16,14 M 14,12 L 14,16",
+            Do((h, p) => h.OpenWith()))
+            { Tip = "Pick the program to open it with", InMenu = s => When(!s.Blank && s.Current is { IsFolder: false, IsDrive: false } && s.Kind is LocationKind.Folder or LocationKind.Search && !s.OnDevice, "Open with…") },
         new("CreateShortcut", "Create shortcut", "M 3,3 L 17,3 L 17,17 L 3,17 Z M 7,14 L 7,10 Q 7,7 10,7 L 13,7 M 11,5 L 13,7 L 11,9",
             (h, p) => h.CreateShortcutsBeside(p))
             { Tip = "A shortcut to each picked item, beside it", InMenu = s => When(!s.Blank && s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Create shortcut") },
-        new("Properties", "Properties", "M 10,2 A 8,8 0 1 0 10,18 A 8,8 0 1 0 10,2 Z M 10,9 L 10,14 M 10,6 L 10,6.5", Do((h, p) => h.ShowProperties()))
+        new("WindowsMenu", "More Windows options", "M 3,3 L 17,3 L 17,17 L 3,17 Z M 6,7 L 14,7 M 6,10 L 14,10 M 6,13 L 14,13",
+            Do((h, p) => h.ShowWindowsMenu(p, blank: false, extended: false)))
+            { Tip = "Windows' own right-click menu, with what other programs add (Shift+right-click)", InMenu = s => When(!s.OnDevice && s.Kind is LocationKind.Folder or LocationKind.Search or LocationKind.Computer, "More Windows options") },
+        new("Properties", "Properties", "M 10,2 A 8,8 0 1 0 10,18 A 8,8 0 1 0 10,2 Z M 10,9 L 10,14 M 10,6 L 10,6.5", (h, p) => h.ShowProperties())
             { Shortcut = "Alt+Enter", InMenu = s => When(!s.OnDevice && (s.Kind != LocationKind.Archive || s.Current == null), "Properties") },
+        new("WindowsProperties", "Windows properties", "M 3,3 L 17,3 L 17,17 L 3,17 Z M 3,7 L 17,7 M 10,10 L 10,14", Do((h, p) => h.ShowWindowsProperties()))
+            { InMenu = s => When(!s.OnDevice && (s.Kind != LocationKind.Archive || s.Current == null), "Windows properties") },
         new("CalculateSizes", "Calculate sizes of the picked folders",
             "M 3,17 L 3,11 L 6,11 L 6,17 M 8.5,17 L 8.5,7 L 11.5,7 L 11.5,17 M 14,17 L 14,3 L 17,3 L 17,17 M 1.5,17 L 18.5,17", (h, p) => p.CalculateSizes())
         {

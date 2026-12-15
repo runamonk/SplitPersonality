@@ -602,6 +602,153 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task NewFileMoveIntoAFolderTouchAndUndo()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        left.FocusList();
+
+        // Shift+F4 makes an empty file.
+        Key(window, Avalonia.Input.Key.F4, RawInputModifiers.Shift);
+        var dialog = await DialogOf(window);
+        dialog.FindDescendantOfType<TextBox>()!.Text = "todo.txt";
+        Key(dialog, Avalonia.Input.Key.Enter);
+        await Settle(() => File.Exists(Path.Combine(Left, "todo.txt")) && Names(left).Contains("todo.txt"));
+        Assert.Equal(0, new FileInfo(Path.Combine(Left, "todo.txt")).Length);
+
+        // Touch, then Ctrl+Z puts the old time back.
+        var notes = Path.Combine(Left, "notes.md");
+        var old = new DateTime(2001, 2, 3, 4, 5, 6);
+        File.SetLastWriteTime(notes, old);
+        left.Select("notes.md");
+        await MainWindow.FindCommand("Touch")!.Run(window, left);
+        Assert.True(File.GetLastWriteTime(notes) > DateTime.Now.AddMinutes(-1));
+        Assert.Equal("Undo Touch notes.md", MainWindow.FindCommand("Undo")!.InMenu!(new MenuSpot(window, left, blank: false))?.Label);
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.Z, RawInputModifiers.Control);
+        await Settle(() => File.GetLastWriteTime(notes) == old);
+
+        // Two files into a new folder, and back out with Ctrl+Z; the folder goes too.
+        left.Select("report 2.txt");
+        left.List.SelectedItems!.Add(left.List.ItemsSource!.Cast<FileRow>().Single(r => r.Name == "report 10.txt"));
+        var move = MainWindow.FindCommand("MoveToNewFolder")!.Run(window, left);
+        dialog = await DialogOf(window);
+        dialog.FindDescendantOfType<TextBox>()!.Text = "reports";
+        Key(dialog, Avalonia.Input.Key.Enter);
+        await move;
+        var reports = Path.Combine(Left, "reports");
+        await Settle(() => File.Exists(Path.Combine(reports, "report 2.txt")) && File.Exists(Path.Combine(reports, "report 10.txt")), tries: 200);
+        Assert.False(File.Exists(Path.Combine(Left, "report 2.txt")));
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.Z, RawInputModifiers.Control);
+        await Settle(() => File.Exists(Path.Combine(Left, "report 2.txt")) && File.Exists(Path.Combine(Left, "report 10.txt")) && !Directory.Exists(reports), tries: 200);
+
+        // A rename in other letters only comes back.
+        left.Select("notes.md");
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.F2);
+        dialog = await DialogOf(window);
+        dialog.FindDescendantOfType<TextBox>()!.Text = "Notes.md";
+        Key(dialog, Avalonia.Input.Key.Enter);
+        await Settle(() => Directory.GetFiles(Left, "*.md").Select(Path.GetFileName).Contains("Notes.md"));
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.Z, RawInputModifiers.Control);
+        await Settle(() => Directory.GetFiles(Left, "*.md").Select(Path.GetFileName).Contains("notes.md"));
+
+        // Out of the Recycle Bin and back where it was: that entry, not just anything deleted from there.
+        left.Select("report 10.txt");
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.Delete);
+        var confirm = await DialogOf(window);
+        confirm.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Delete").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        var ten = Path.Combine(Left, "report 10.txt");
+        await Settle(() => !File.Exists(ten), tries: 200);
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.Z, RawInputModifiers.Control);
+        await Settle(() => File.Exists(ten), tries: 200);
+        Assert.Equal("ten", File.ReadAllText(ten));
+    }
+
+    [AvaloniaFact]
+    public async Task CopyNameAndPropertiesChangeDatesAndAttributes()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        left.Select("notes.md");
+        left.List.SelectedItems!.Add(left.List.ItemsSource!.Cast<FileRow>().Single(r => r.Name == "report 2.txt"));
+        await MainWindow.FindCommand("CopyName")!.Run(window, left);
+        var text = await window.Clipboard!.TryGetTextAsync();
+        Assert.Equal(["notes.md", "report 2.txt"], text!.Split(Environment.NewLine).Order().ToArray());
+
+        // Two at once: Modified is shared after setting it, Read-only goes on both.
+        var notes = Path.Combine(Left, "notes.md");
+        var report = Path.Combine(Left, "report 2.txt");
+        File.SetLastWriteTime(notes, new DateTime(2001, 1, 1));
+        var shown = MainWindow.FindCommand("Properties")!.Run(window, left);
+        var dialog = await DialogOf(window);
+        var boxes = dialog.GetVisualDescendants().OfType<TextBox>().ToList();
+        Assert.Equal("Different on each", boxes[1].PlaceholderText);
+        Assert.Equal("", boxes[1].Text);
+        boxes[1].Text = "2020-05-06 07:08:09";
+        var readOnly = dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => (string?)c.Content == "Read-only");
+        readOnly.IsChecked = true;
+        dialog.GetVisualDescendants().OfType<Button>().Single(b => (string?)b.Content == "OK").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await shown;
+        try
+        {
+            foreach (var path in new[] { notes, report })
+            {
+                Assert.Equal(new DateTime(2020, 5, 6, 7, 8, 9), File.GetLastWriteTime(path));
+                Assert.True(File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly));
+            }
+        }
+        finally
+        {
+            foreach (var path in new[] { notes, report }) File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
+        }
+        // Ctrl+Z puts each one's own date back.
+        left.FocusList();
+        Key(window, Avalonia.Input.Key.Z, RawInputModifiers.Control);
+        await Settle(() => File.GetLastWriteTime(notes) == new DateTime(2001, 1, 1));
+        Assert.NotEqual(new DateTime(2020, 5, 6, 7, 8, 9), File.GetLastWriteTime(report));
+        File.SetLastWriteTime(notes, new DateTime(2020, 5, 6, 7, 8, 9));
+
+        // A bad date changes nothing and keeps the window open.
+        left.Select("notes.md");
+        shown = MainWindow.FindCommand("Properties")!.Run(window, left);
+        dialog = await DialogOf(window);
+        dialog.GetVisualDescendants().OfType<TextBox>().ElementAt(1).Text = "soon";
+        dialog.GetVisualDescendants().OfType<Button>().Single(b => (string?)b.Content == "OK").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(dialog, window.OwnedWindows);
+        Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.StartsWith("Modified isn't a date") == true);
+        Assert.Equal(new DateTime(2020, 5, 6, 7, 8, 9), File.GetLastWriteTime(notes));
+        dialog.Close();
+        await shown;
+    }
+
+    [AvaloniaFact]
+    public async Task PropertiesEditAShortcut()
+    {
+        var link = Shortcuts.Create(Path.Combine(Left, "notes.md"), Left);
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        await Settle(() => Names(left).Contains(Path.GetFileName(link)));
+        left.Select(Path.GetFileName(link));
+        var shown = MainWindow.FindCommand("Properties")!.Run(window, left);
+        var dialog = await DialogOf(window);
+        var boxes = dialog.GetVisualDescendants().OfType<TextBox>().ToList();
+        Assert.Contains(boxes, b => string.Equals(b.Text, Path.Combine(Left, "notes.md"), StringComparison.OrdinalIgnoreCase));
+        boxes.Single(b => b.PlaceholderText == "Switches passed to the target").Text = "--fast";
+        dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => (string?)c.Content == "Run as administrator").IsChecked = true;
+        dialog.GetVisualDescendants().OfType<Button>().Single(b => (string?)b.Content == "OK").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await shown;
+        var info = Shortcuts.Read(link);
+        Assert.Equal("--fast", info.Arguments);
+        Assert.True(info.RunAsAdmin);
+    }
+
+    [AvaloniaFact]
     public async Task CreateShortcutMakesOneBesideEachPickedItem()
     {
         var window = await Open();
@@ -902,7 +1049,7 @@ public sealed class WindowTests : IDisposable
     [AvaloniaFact]
     public async Task MovingRowsKeepsThemOnScreen()
     {
-        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group:Cut|Paste", "Rename", "Delete"])));
+        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group:Cut|Paste", "Rename", "Delete"], MenuDropdowns: true)));
         var customizing = window.Customize(menu: true);
         var dialog = (CustomizeDialog)await DialogOf(window);
         void Shown(ListBox list)
@@ -1379,19 +1526,70 @@ public sealed class WindowTests : IDisposable
         string Describe(object? item) => item switch
         {
             Separator => "-",
-            MenuItem { Header: StackPanel row } => string.Join("|", row.Children.OfType<Button>().Select(Label)),
+            // A dropdown is its button and an arrow, shown as "Copy▾".
+            MenuItem { Header: StackPanel row } => string.Join("|", row.Children.Select(c => c is StackPanel pair
+                ? Label(pair.Children.OfType<Button>().First()) + (pair.Children.Count > 1 ? "▾" : "") : Label((Button)c))),
             MenuItem m => (string)m.Header!,
             _ => "?"
         };
         // The extract line only shows for archives. Paste only shows with something on the clipboard, which is the
         // machine's own, so it's left out of the comparison.
-        Assert.Equal(["Copy|Move|Rename|Delete", "-", "New archive…", "Add to archive…", "-", "New folder", "-", "Copy|Copy path|Cut", "-",
-            "Properties", "Customize this menu…"], menu.Items.Select(Describe).Select(d => d.Replace("|Paste", "")).ToList());
+        Assert.Equal(["Copy▾|Move▾|Rename|Delete▾", "Open with…", "-", "New archive…", "Add to archive…", "-", "New folder", "-", "Copy|Copy path|Cut", "-",
+            "More Windows options", "Properties", "Customize this menu…"], menu.Items.Select(Describe).Select(d => d.Replace("|Paste", "")).ToList());
 
-        var copy = ((StackPanel)((MenuItem)menu.Items[0]!).Header!).Children.OfType<Button>().First();
+        var pair = (StackPanel)((StackPanel)((MenuItem)menu.Items[0]!).Header!).Children[0];
+        var arrow = (Button)pair.Children[1];
+        var choices = (MenuFlyout)Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout(arrow)!;
+        Assert.Equal(["Copy to the other panel", "Copy as…"], choices.Items.OfType<MenuItem>().Select(i => (string)i.Header!));
+        var copy = (Button)pair.Children[0];
         copy.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await Settle(() => File.Exists(Path.Combine(Right, "notes.md")));
         Assert.False(menu.IsOpen);
+    }
+
+    [AvaloniaFact]
+    public async Task DropdownsWorkOnTheToolbarAndKeepTheirChoicesTidy()
+    {
+        // Unknown choices go; a choice already used elsewhere goes; one left is a plain item.
+        Assert.Equal(["Split:CopyToOther+CopyAs", "Path"], ToolbarItems.Parse(["Split:CopyToOther+Nope+CopyAs", "CopyToOther"], []));
+        Assert.Equal(["Delete", "Rename"], MenuItems.Parse(["Split:Delete+Gone", "Split:Rename+Delete"], []));
+        Assert.Equal(["Group:Split:CopyToOther+CopyAs|Rename"], MenuItems.Parse(["Group:Split:CopyToOther+CopyAs|Rename|CopyAs"], []));
+
+        var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
+            Display: new DisplaySettings(Toolbar: ["Split:CopyToOther+CopyAs", "Path"])));
+        var left = Panel(window, "LeftPanel");
+        var toolbar = left.FindControl<Grid>("Toolbar")!;
+        var pair = toolbar.Children.OfType<StackPanel>().Single();
+        Assert.Equal(["Copy to the other panel", "More choices for Copy to the other panel"],
+            pair.Children.Select(c => Avalonia.Automation.AutomationProperties.GetName(c)));
+        left.Select("notes.md");
+        var arrow = (Button)pair.Children[1];
+        arrow.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        var choices = (MenuFlyout)Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout(arrow)!;
+        Assert.Equal(["Copy to the other panel", "Copy as…"], choices.Items.OfType<MenuItem>().Select(i => (string)i.Header!));
+        choices.Hide();
+        // The button itself does the first choice.
+        ((Button)pair.Children[0]).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => File.Exists(Path.Combine(Right, "notes.md")));
+
+        // Customize: two picked become one dropdown; Ungroup takes it apart. A ready-made one waits in Available
+        // only while none of its choices are shown.
+        List<string> Tags(ListBox list) => list.Items.OfType<ListBoxItem>().Select(i => (string)i.Tag!).ToList();
+        var customize = new CustomizeDialog(false, ["Back", "Forward", "Path"], []);
+        var shown = customize.FindControl<ListBox>("Shown")!;
+        var available = customize.FindControl<ListBox>("Hidden")!;
+        Assert.Contains("Split:CopyToOther+CopyAs", Tags(available));
+        shown.SelectedItems!.Add(shown.Items[0]);
+        shown.SelectedItems.Add(shown.Items[1]);
+        customize.FindControl<Button>("SplitButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(["Split:Back+Forward", "Path"], Tags(shown));
+        Assert.Equal("Back ▾  Forward", CustomizeDialog.TextOf((ListBoxItem)shown.Items[0]!));
+        customize.FindControl<Button>("UngroupButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(["Back", "Forward", "Path"], Tags(shown));
+        available.SelectedItem = available.Items.OfType<ListBoxItem>().Single(i => (string)i.Tag! == "CopyToOther");
+        customize.FindControl<Button>("AddButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.DoesNotContain("Split:CopyToOther+CopyAs", Tags(available));
+        Assert.Contains("CopyAs", Tags(available));
     }
 
     [AvaloniaFact]
@@ -2512,7 +2710,7 @@ public sealed class WindowTests : IDisposable
             var window = await Open(new AppSettings(ColorTheme: theme, Operations: new OperationSettings(ConfirmCopyMove: false),
                 Commands: [new CustomCommand("bash", "Bash", "cmd.exe /k cd /d {folder}", Label: "cmd", Description: "A prompt in this folder"),
                     new CustomCommand("pad", "Notepad", "notepad.exe {file}")],
-                Display: new DisplaySettings(Toolbar: [.. ToolbarItems.DefaultKeys, "Command:bash", "Command:pad"],
+                Display: new DisplaySettings(Toolbar: [.. ToolbarItems.DefaultKeys, "Command:bash", "Command:pad", MenuItems.ReadySplits[2], MenuItems.ReadySplits[0]],
                     Menu: [.. MenuItems.DefaultKeys, "Separator", "Group:Command:bash|Command:pad|Terminal"])));
             window.Width = 1100;
             window.Height = 620;
