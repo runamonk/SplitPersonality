@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="SplitPersonality.CustomizeDialog"
-        Title="Customize" Width="720" SizeToContent="Height" CanResize="False"
+        Title="Customize" Width="1040" Height="640" MinWidth="760" MinHeight="480"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource AppSurfaceBrush}">
   <Window.Styles>
@@ -18,14 +18,15 @@
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
   </Window.Styles>
-  <StackPanel Margin="{DynamicResource AppDialogMargin}" Spacing="14">
+  <!-- Resizable: the two lists take whatever room the window has. -->
+  <Grid Margin="{DynamicResource AppDialogMargin}" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="14">
     <TextBlock x:Name="Heading" FontSize="23" FontWeight="SemiBold" />
-    <TextBlock x:Name="About" TextWrapping="Wrap" Opacity="0.65" />
-    <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="12">
-      <StackPanel Spacing="6">
+    <TextBlock Grid.Row="1" x:Name="About" TextWrapping="Wrap" Opacity="0.65" />
+    <Grid Grid.Row="2" ColumnDefinitions="3*,Auto,2*" ColumnSpacing="12">
+      <Grid RowDefinitions="Auto,*" RowSpacing="6">
         <TextBlock x:Name="ShownHeading" Classes="heading" />
-        <ListBox x:Name="Shown" Height="360" AutomationProperties.Name="Shown" />
-      </StackPanel>
+        <ListBox Grid.Row="1" x:Name="Shown" AutomationProperties.Name="Shown" />
+      </Grid>
       <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
         <Button x:Name="AddButton" Content="← Add" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="Add_Click" />
         <Button x:Name="RemoveButton" Content="Remove →" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="Remove_Click" />
@@ -41,16 +42,16 @@
                 ToolTip.Tip="Reorder or remove a line's buttons or a dropdown's choices" />
         <Button Content="Reset" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,12,0,0" Click="Reset_Click" />
       </StackPanel>
-      <StackPanel Grid.Column="2" Spacing="6">
+      <Grid Grid.Column="2" RowDefinitions="Auto,Auto,*" RowSpacing="6">
         <TextBlock Classes="heading" Text="AVAILABLE" />
-        <TextBox x:Name="Filter" Watermark="Filter" AutomationProperties.Name="Filter available" />
-        <ListBox x:Name="Hidden" Height="322" AutomationProperties.Name="Available" />
-      </StackPanel>
+        <TextBox Grid.Row="1" x:Name="Filter" Watermark="Filter" AutomationProperties.Name="Filter available" />
+        <ListBox Grid.Row="2" x:Name="Hidden" AutomationProperties.Name="Available" />
+      </Grid>
     </Grid>
-    <TextBlock x:Name="Footnote" TextWrapping="Wrap" Opacity="0.65" />
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+    <TextBlock Grid.Row="3" x:Name="Footnote" TextWrapping="Wrap" Opacity="0.65" />
+    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
       <Button Classes="action quiet" Content="Cancel" IsCancel="True" Click="Cancel_Click" />
       <Button Classes="action primary" Content="Save" Click="Save_Click" />
     </StackPanel>
-  </StackPanel>
+  </Grid>
 </Window>

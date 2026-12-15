@@ -43,9 +43,6 @@ public partial class MainWindow : Window
         Everything.Instance = _settings.Search?.EverythingInstance;
         if (_settings.Programs != null) Remember(s => s.MovePrograms());
         if (!_settings.DefaultFavoritesAdded) Remember(s => s.AddDefaultFavorites());
-        if (_settings.Display?.MenuDropdowns != true) Remember(s => s.AddMenuDropdowns());
-        if (_settings.Display?.MenuPinTab != true) Remember(s => s.AddMenuPinTab());
-        if (_settings.Display?.MenuReadyDropdowns != true) Remember(s => s.AddMenuReadyDropdowns());
         if (settingsPath != null) CommandIcons.Folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!, "icons");
         // A settings file that failed to read has no commands; its icons stay until it reads again.
         if (_settings.Commands != null) CommandIcons.Clean(_settings.Commands);
@@ -357,7 +354,25 @@ public partial class MainWindow : Window
     {
         var display = _settings.Display ?? new();
         var keys = menu ? MenuItems.Parse(display.Menu, _settings.Commands) : ToolbarItems.Parse(display.Toolbar, _settings.Commands);
-        if (await ShowOwnedDialogAsync<string[]?>(new CustomizeDialog(menu, keys, _settings.Commands ?? [], (_settings.Display ?? new()).MenuButtons)) is not { } chosen) return;
+        var dialog = new CustomizeDialog(menu, keys, _settings.Commands ?? [], (_settings.Display ?? new()).MenuButtons);
+        // It opens where it was left, at that size, kept on a screen that's still there.
+        if (_settings.CustomizeWindow is { } was && double.IsFinite(was.Width) && double.IsFinite(was.Height)
+            && (Screens.ScreenFromPoint(new PixelPoint(was.X, was.Y)) ?? Screens.Primary) is { } screen)
+        {
+            var area = screen.WorkingArea;
+            dialog.Width = Math.Clamp(was.Width, dialog.MinWidth, Math.Max(dialog.MinWidth, area.Width / screen.Scaling));
+            dialog.Height = Math.Clamp(was.Height, dialog.MinHeight, Math.Max(dialog.MinHeight, area.Height / screen.Scaling));
+            dialog.WindowStartupLocation = WindowStartupLocation.Manual;
+            dialog.Position = new PixelPoint(
+                Math.Clamp(was.X, area.X, Math.Max(area.X, area.Right - (int)Math.Ceiling(dialog.Width * screen.Scaling))),
+                Math.Clamp(was.Y, area.Y, Math.Max(area.Y, area.Bottom - (int)Math.Ceiling(dialog.Height * screen.Scaling))));
+        }
+        dialog.Closing += (_, _) =>
+        {
+            if (dialog.WindowState == WindowState.Normal)
+                Remember(s => s with { CustomizeWindow = new DialogBounds(dialog.Position.X, dialog.Position.Y, dialog.ClientSize.Width, dialog.ClientSize.Height) });
+        };
+        if (await ShowOwnedDialogAsync<string[]?>(dialog) is not { } chosen) return;
         // Null for the standard layout, so a better standard in a later version reaches everyone who never changed it.
         var saved = chosen.SequenceEqual(menu ? MenuItems.DefaultKeys : ToolbarItems.DefaultKeys) ? null : chosen;
         Remember(s => s with { Display = menu ? (s.Display ?? new()) with { Menu = saved } : (s.Display ?? new()) with { Toolbar = saved } });

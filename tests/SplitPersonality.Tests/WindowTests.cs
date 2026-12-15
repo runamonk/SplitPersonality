@@ -268,7 +268,7 @@ public sealed class WindowTests : IDisposable
         Assert.Equal("F4", palette.Single(i => i.Name == "Copy it").Hint);
     }
 
-    // An ISO opens like an archive; its menu offers Mount in the Extract dropdown, and nothing in it can be deleted.
+    // An ISO opens like an archive; its menu offers Mount (not Unmount), and nothing in it can be deleted.
     [AvaloniaFact]
     public async Task AnIsoOpensLikeAnArchiveAndOffersMount()
     {
@@ -280,12 +280,9 @@ public sealed class WindowTests : IDisposable
         await Settle(() => Names(left).Contains("disc.iso"));
         left.Select("disc.iso");
         var menu = window.ShowContextMenu(left, left.List);
-        var row = menu.Items.OfType<MenuItem>().Select(i => i.Header).OfType<StackPanel>()
-            .SelectMany(p => p.Children.OfType<StackPanel>()).First(p => p.Children.OfType<Button>().Any(b => Avalonia.Automation.AutomationProperties.GetName(b) == "More choices for Extract here"));
-        var arrow = row.Children.OfType<Button>().Last();
-        var choices = (MenuFlyout)Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout(arrow)!;
-        Assert.Contains("Mount", choices.Items.OfType<MenuItem>().Select(i => (string)i.Header!));
-        Assert.DoesNotContain("Unmount", choices.Items.OfType<MenuItem>().Select(i => (string)i.Header!));
+        var buttons = menu.Items.OfType<MenuItem>().Select(i => i.Header).OfType<StackPanel>().SelectMany(p => p.Children.OfType<Button>()).Select(Label).ToList();
+        Assert.Contains("Mount", buttons);
+        Assert.DoesNotContain("Unmount", buttons);
         menu.Close();
 
         left.FocusList();
@@ -959,7 +956,7 @@ public sealed class WindowTests : IDisposable
     public async Task AddingAMenuItemPutsItBelowThePickedOne()
     {
         var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
-            Display: new DisplaySettings(Menu: ["Open", "Edit", "Paste"], MenuPinTab: true, MenuReadyDropdowns: true)));
+            Display: new DisplaySettings(Menu: ["Open", "Edit", "Paste"])));
         var customizing = window.Customize(menu: true);
         var dialog = await DialogOf(window);
         var shown = dialog.FindControl<ListBox>("Shown")!;
@@ -1166,8 +1163,7 @@ public sealed class WindowTests : IDisposable
     [AvaloniaFact]
     public async Task MenuShortcutsAreWrittenOneWay()
     {
-        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Open", "Delete", "Up", "Root", "Mirror"],
-            MenuDropdowns: true, MenuPinTab: true, MenuReadyDropdowns: true)));
+        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Open", "Delete", "Up", "Root", "Mirror"])));
         var left = Panel(window, "LeftPanel");
         left.Select("notes.md");
         var menu = window.ShowContextMenu(left, left.List);
@@ -1194,12 +1190,23 @@ public sealed class WindowTests : IDisposable
         Assert.Null(CustomCommands.ParseKeys("Ctrl+Nope"));
     }
 
+    // Customize offers no ready-made dropdowns, for the menu or the toolbar; their choices are there one by one.
+    [Fact]
+    public void NoReadyMadeDropdownsAreOffered()
+    {
+        foreach (var all in new[] { MenuItems.All, ToolbarItems.All })
+        {
+            Assert.DoesNotContain(all, MenuItems.IsSplit);
+            Assert.Contains("Open", all);
+            Assert.Contains("CopyAs", all);
+        }
+    }
+
     // Commands about the folder or the panel stay out of a file's menu; blank space and an empty pick still have them.
     [AvaloniaFact]
     public async Task FolderCommandsOnlyShowForTheFolder()
     {
-        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Rename", "Refresh", "SelectAll", "NewFolder", "Undo"],
-            MenuDropdowns: true, MenuPinTab: true, MenuReadyDropdowns: true)));
+        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Rename", "Refresh", "SelectAll", "NewFolder", "Paste", "Undo"])));
         var left = Panel(window, "LeftPanel");
         List<string> Labels(ContextMenu m) => m.Items.OfType<MenuItem>().Select(i => i.Header as string).OfType<string>().ToList();
         left.Select("notes.md");
@@ -1208,8 +1215,36 @@ public sealed class WindowTests : IDisposable
         menu.Close();
         left.List.SelectedItems.Clear();
         menu = window.ShowContextMenu(left, left.List, blank: true);
-        Assert.Equal(["Refresh", "Select all", "New folder"], Labels(menu).Where(l => l != "Customize this menu…"));
+        Assert.Equal(["Refresh", "Select all", "New folder", "Paste"], Labels(menu).Where(l => l != "Customize this menu…"));
         menu.Close();
+    }
+
+    // Customize can be resized, and opens again where it was left and at that size. That's this PC's, not exported.
+    [AvaloniaFact]
+    public async Task CustomizeRemembersItsSizeAndPlace()
+    {
+        var window = await Open();
+        var customizing = window.Customize(menu: true);
+        var dialog = await DialogOf(window);
+        Assert.True(dialog.CanResize);
+        dialog.Width = 900;
+        dialog.Height = 560;
+        dialog.Position = new PixelPoint(120, 80);
+        await Settle(() => dialog.ClientSize.Width == 900);
+        dialog.Close();
+        await customizing;
+        Assert.Equal(new DialogBounds(120, 80, 900, 560), window.Settings.CustomizeWindow);
+
+        customizing = window.Customize(menu: false);
+        dialog = await DialogOf(window);
+        await Settle(() => dialog.ClientSize.Width > 0);
+        Assert.Equal(900, dialog.Width);
+        Assert.Equal(560, dialog.Height);
+        Assert.Equal(new PixelPoint(120, 80), dialog.Position);
+        dialog.Close();
+        await customizing;
+
+        Assert.DoesNotContain("CustomizeWindow\":{", SettingsTransfer.Export(window.Settings, new SettingsParts(), "{}").Replace(" ", ""));
     }
 
     [AvaloniaFact]
@@ -1252,7 +1287,7 @@ public sealed class WindowTests : IDisposable
     [AvaloniaFact]
     public async Task MovingRowsKeepsThemOnScreen()
     {
-        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group:Cut|Paste", "Rename", "Delete"], MenuDropdowns: true, MenuReadyDropdowns: true)));
+        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group:Cut|Paste", "Rename", "Delete"])));
         var customizing = window.Customize(menu: true);
         var dialog = (CustomizeDialog)await DialogOf(window);
         void Shown(ListBox list)
@@ -1304,7 +1339,7 @@ public sealed class WindowTests : IDisposable
         Assert.Null(MenuItems.LookOf(MenuItems.Group(["Copy"], null)));
 
         // Side by side in the menu: one group icons only, one with no look of its own (icons and labels).
-        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group[Icons]:Copy|Cut", "Group:Paste|CopyPath"], MenuPinTab: true, MenuReadyDropdowns: true)));
+        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group[Icons]:Copy|Cut", "Group:Paste|CopyPath"])));
         var left = Panel(window, "LeftPanel");
         left.Select("photos");
         var menu = window.ShowContextMenu(left, left.List);
@@ -1312,7 +1347,8 @@ public sealed class WindowTests : IDisposable
         Button First(MenuItem row) => row.GetLogicalDescendants().OfType<Button>().First();
         Assert.Null(Label(First(rows[0])));
         Assert.True(First(rows[0]).GetLogicalDescendants().OfType<Avalonia.Controls.Shapes.Path>().Any());
-        Assert.Equal("Paste", Label(First(rows[1])));
+        // Paste is about the folder, so on a picked row the group starts with Copy path.
+        Assert.Equal("Copy path", Label(First(rows[1])));
         Assert.True(First(rows[1]).GetLogicalDescendants().OfType<Avalonia.Controls.Shapes.Path>().Any());
         menu.Close();
 
@@ -1796,26 +1832,23 @@ public sealed class WindowTests : IDisposable
             MenuItem m => (string)m.Header!,
             _ => "?"
         };
-        // The extract line only shows for archives. Paste only shows with something on the clipboard, which is the
-        // machine's own, so it's left out of the comparison.
-        // New folder, file and archive are about the folder, so on a file only Move into a new folder is left.
-        Assert.Equal(["Copy▾|Move▾|Rename|Delete▾", "Open▾", "-", "Add to archive…", "-", "Move into a new folder", "-", "Copy|Copy path▾|Cut", "-",
-            "Properties▾", "Customize this menu…"], menu.Items.Select(Describe).Select(d => d.Replace("|Paste", "")).ToList());
-        menu.Close();
-        var blank = window.ShowContextMenu(left, left.List, blank: true);
-        Assert.Contains("New folder▾", blank.Items.Select(Describe));
-        blank.Close();
-        left.Select("notes.md");
-        menu = window.ShowContextMenu(left, left.List);
-
+        // Mount, Unmount, Extract and Run as administrator only show for what they fit, and Pin tab and the New line
+        // are about the folder. Paste only shows with something on the clipboard, which is the machine's own, so it's
+        // left out of the comparison.
+        Assert.Equal(["Open▾", "Archive", "Copy as|Move as|Rename|Delete", "-", "Copy path|Copy name", "-", "Copy|Cut", "-",
+            "Calculate sizes (all 1 folder)", "Properties▾", "-", "Customize this menu…"], menu.Items.Select(Describe).Select(d => d.Replace("|Paste", "")).ToList());
         var pair = (StackPanel)((StackPanel)((MenuItem)menu.Items[0]!).Header!).Children[0];
-        var arrow = (Button)pair.Children[1];
-        var choices = (MenuFlyout)Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout(arrow)!;
-        Assert.Equal(["Copy to the other panel", "Copy as…"], choices.Items.OfType<MenuItem>().Select(i => (string)i.Header!));
-        var copy = (Button)pair.Children[0];
-        copy.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        await Settle(() => File.Exists(Path.Combine(Right, "notes.md")));
-        Assert.False(menu.IsOpen);
+        var choices = (MenuFlyout)Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout((Button)pair.Children[1])!;
+        Assert.Contains("Open with…", choices.Items.OfType<MenuItem>().Select(i => (string)i.Header!));
+        var copyPath = menu.Items.OfType<MenuItem>().Select(i => i.Header).OfType<StackPanel>().SelectMany(p => p.Children.OfType<Button>()).First(b => Label(b) == "Copy path");
+        copyPath.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Settle(() => !menu.IsOpen);
+        Assert.Equal(Path.Combine(Left, "notes.md"), await window.Clipboard!.TryGetTextAsync());
+
+        left.List.SelectedItems.Clear();
+        var blank = window.ShowContextMenu(left, left.List, blank: true);
+        Assert.Equal(["Pin tab", "New folder|New file|New archive"], blank.Items.Select(Describe).Take(2));
+        blank.Close();
     }
 
     // Only the name picks a row; beside it is the folder: a click clears the selection, a right-click doesn't pick
@@ -1944,11 +1977,10 @@ public sealed class WindowTests : IDisposable
     public void SavingSettingsKeepsTheMenuUpgraded()
     {
         AppSettings? saved = null;
-        var dialog = new SettingsDialog(new AppSettings(Display: new DisplaySettings(Menu: ["Rename"], MenuDropdowns: true, PickByName: false)), apply: s => saved = s);
+        var dialog = new SettingsDialog(new AppSettings(Display: new DisplaySettings(Menu: ["Rename"], PickByName: false)), apply: s => saved = s);
         dialog.Show();
         dialog.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == "Apply").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Assert.True(saved!.Display!.MenuDropdowns);
-        Assert.False(saved.Display.PickByName);
+        Assert.False(saved!.Display!.PickByName);
         dialog.Close();
     }
 
@@ -1979,13 +2011,13 @@ public sealed class WindowTests : IDisposable
         ((Button)pair.Children[0]).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await Settle(() => File.Exists(Path.Combine(Right, "notes.md")));
 
-        // Customize: two picked become one dropdown; Ungroup takes it apart. A ready-made one waits in Available
-        // while no dropdown has its choices; a command waits until it's used on its own, even while in a dropdown.
+        // Customize: two picked become one dropdown; Ungroup takes it apart. No ready-made ones are offered: the user
+        // combines their own. A command waits in Available until it's used on its own, even while in a dropdown.
         List<string> Tags(ListBox list) => list.Items.OfType<ListBoxItem>().Select(i => (string)i.Tag!).ToList();
         var customize = new CustomizeDialog(false, ["Back", "Forward", "Path"], []);
         var shown = customize.FindControl<ListBox>("Shown")!;
         var available = customize.FindControl<ListBox>("Hidden")!;
-        Assert.Contains("Split:CopyToOther+CopyAs", Tags(available));
+        Assert.DoesNotContain(Tags(available), MenuItems.IsSplit);
         shown.SelectedItems!.Add(shown.Items[0]);
         shown.SelectedItems.Add(shown.Items[1]);
         customize.FindControl<Button>("SplitButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -1996,10 +2028,6 @@ public sealed class WindowTests : IDisposable
         available.SelectedItem = available.Items.OfType<ListBoxItem>().Single(i => (string)i.Tag! == "CopyToOther");
         customize.FindControl<Button>("AddButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.DoesNotContain("CopyToOther", Tags(available));
-        Assert.Contains("Split:CopyToOther+CopyAs", Tags(available));
-        available.SelectedItem = available.Items.OfType<ListBoxItem>().Single(i => (string)i.Tag! == "Split:CopyToOther+CopyAs");
-        customize.FindControl<Button>("AddButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Assert.DoesNotContain("Split:CopyToOther+CopyAs", Tags(available));
         Assert.Contains("CopyAs", Tags(available));
 
         // The filter box narrows Available to matching names, and lets go of a pick it hides.
@@ -2045,7 +2073,7 @@ public sealed class WindowTests : IDisposable
     public async Task MenuItemsGroupAndUngroupInTheirWindow()
     {
         var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
-            Commands: [new CustomCommand("abc", "Echo", "cmd")], Display: new DisplaySettings(Menu: ["Open", "Command:abc", "Edit", "Paste"], MenuPinTab: true, MenuReadyDropdowns: true)));
+            Commands: [new CustomCommand("abc", "Echo", "cmd")], Display: new DisplaySettings(Menu: ["Open", "Command:abc", "Edit", "Paste"])));
         var customizing = window.Customize(menu: true);
         var dialog = await DialogOf(window);
         var shown = dialog.FindControl<ListBox>("Shown")!;
@@ -2774,7 +2802,7 @@ public sealed class WindowTests : IDisposable
         Archives.Create(Path.Combine(sub, "single.zip"), [Path.Combine(Left, "report 10.txt")], new ArchiveOptions(), new Operation());
         // Menus saved with the commands that were folded in get the two that are left.
         var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false),
-            Display: new DisplaySettings(Menu: ["ExtractHere", "ExtractToFolder", "ExtractToOther", "ExtractToOtherFolders", "ExtractAll"], MenuReadyDropdowns: true)));
+            Display: new DisplaySettings(Menu: ["ExtractHere", "ExtractToFolder", "ExtractToOther", "ExtractToOtherFolders", "ExtractAll"])));
         var panel = await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "*.zip");
         Assert.Equal(["one.zip", "pack.zip", "single.zip", "two.zip"], Names(panel).Order());
         panel.SelectAll();
@@ -2802,7 +2830,7 @@ public sealed class WindowTests : IDisposable
 
         // Other things that work on files anywhere on disk show here too.
         window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false),
-            Display: new DisplaySettings(Menu: ["CopyAs", "MoveAs", "Open", "Explorer", "Terminal", "AddToArchive"], MenuReadyDropdowns: true)));
+            Display: new DisplaySettings(Menu: ["CopyAs", "MoveAs", "Open", "Explorer", "Terminal", "AddToArchive"])));
         panel = await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "two.zip");
         panel.SelectAll();
         menu = window.ShowContextMenu(panel, panel.List);
@@ -3132,7 +3160,7 @@ public sealed class WindowTests : IDisposable
             var window = await Open(new AppSettings(ColorTheme: theme, Operations: new OperationSettings(ConfirmCopyMove: false),
                 Commands: [new CustomCommand("bash", "Bash", "cmd.exe /k cd /d {folder}", Label: "cmd", Description: "A prompt in this folder"),
                     new CustomCommand("pad", "Notepad", "notepad.exe {file}")],
-                Display: new DisplaySettings(Toolbar: [.. ToolbarItems.DefaultKeys, "Command:bash", "Command:pad", MenuItems.ReadySplits[2], MenuItems.ReadySplits[0]],
+                Display: new DisplaySettings(Toolbar: [.. ToolbarItems.DefaultKeys, "Command:bash", "Command:pad", MenuItems.Split(["NewFolder", "NewFile", "MoveToNewFolder", "NewArchive"]), MenuItems.Split(["CopyToOther", "CopyAs"])],
                     Menu: [.. MenuItems.DefaultKeys, "Separator", "Group:Command:bash|Command:pad|Terminal"])));
             window.Width = 1100;
             window.Height = 620;

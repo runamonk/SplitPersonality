@@ -12,7 +12,7 @@ internal static class MenuItems
     public const string Separator = "Separator";
 
     // Every built-in choice, in the list's order.
-    public static IEnumerable<string> All => MainWindow.Commands.Select(c => c.Key).Append(Separator).Concat(ReadySplits);
+    public static IEnumerable<string> All => MainWindow.Commands.Select(c => c.Key).Append(Separator);
 
     public static string Group(IEnumerable<string> keys, ButtonLook? look = null) =>
         (look is { } own ? $"{LookedPrefix}{own}]:" : GroupPrefix) + string.Join("|", keys);
@@ -33,19 +33,6 @@ internal static class MenuItems
     // Every command an entry holds, through its lines and dropdowns.
     public static IEnumerable<string> Leaves(string key) => Members(key).SelectMany(Choices);
 
-    // Ready-made dropdowns, offered in Customize.
-    public static readonly string[] ReadySplits =
-    [
-        Split(["CopyToOther", "CopyAs"]),
-        Split(["MoveToOther", "MoveAs"]),
-        Split(["NewFolder", "NewFile", "MoveToNewFolder", "NewArchive"]),
-        Split(["Delete", "DeletePermanently"]),
-        Split(["ExtractHere", "ExtractToOther", "MountImage", "UnmountImage"]),
-        Split(["Properties", "WindowsProperties", "WindowsMenu"]),
-        Split(["Open", "OpenWith", "RunPowerShell", "RunAsAdmin", "OpenInNewTab", "OpenInNewWindow", "OpenInOtherPanel"]),
-        Split(["CopyPath", "CopyName"])
-    ];
-
     // A dropdown's choices that are known and not used elsewhere. One left is a plain item; none is nothing.
     public static string? CleanSplit(string key, Func<string, string?> known, ISet<string>? used)
     {
@@ -62,13 +49,16 @@ internal static class MenuItems
     // Only what can be used shows, so the extract line appears for archives and stays out of the way otherwise.
     public static readonly string[] DefaultKeys =
     [
-        Group([Split(["CopyToOther", "CopyAs"]), Split(["MoveToOther", "MoveAs"]), "Rename", Split(["Delete", "DeletePermanently"])]),
-        Split(["Open", "OpenWith", "RunPowerShell", "RunAsAdmin", "OpenInNewTab", "OpenInNewWindow", "OpenInOtherPanel"]),
-        Split(["ExtractHere", "ExtractToOther", "MountImage", "UnmountImage"]), "Separator",
-        "AddToArchive", "Separator",
-        Split(["NewFolder", "NewFile", "MoveToNewFolder", "NewArchive"]), "PinTab", "Separator",
-        Group(["Copy", Split(["CopyPath", "CopyName"]), "Cut", "Paste"]), "Separator",
-        Split(["Properties", "WindowsProperties", "WindowsMenu"]), "Customize"
+        "PinTab",
+        Group([Split(["Open", "OpenWith", "RunPowerShell", "OpenInNewTab", "OpenInNewWindow", "OpenInOtherPanel"]), "RunAsAdmin"]),
+        Group(["MountImage", "UnmountImage", "AddToArchive", "ExtractHere"]),
+        Group(["NewFolder", "NewFile", "NewArchive"]),
+        Group(["CopyAs", "MoveAs", "Rename", "Delete"]), "Separator",
+        Group(["CopyPath", "CopyName"]), "Separator",
+        Group(["Copy", "Cut", "Paste"]), "Separator",
+        "CalculateSizes",
+        Split(["Properties", "WindowsProperties", "WindowsMenu"]), "Separator",
+        "Customize"
     ];
 
     // Like the toolbar: unknown names and deleted commands are dropped. Separators can repeat; nothing else can,
