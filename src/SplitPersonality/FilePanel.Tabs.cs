@@ -386,23 +386,28 @@ public partial class FilePanel
                 e.Pointer.Capture(face);
             }
         };
+        // While dragging, the tab follows the mouse and where its leading edge is decides where it goes.
+        var edge = 0.0;
         face.PointerMoved += (_, e) =>
         {
             if (pressed is not { } from) return;
             var at = e.GetPosition(strip);
             if (!dragging && Math.Abs(upright ? at.Y - from.Y : at.X - from.X) < 6) return;
+            if (!dragging)
+            {
+                // Picked up: drawn above the others, and solid so they don't show through it.
+                shown.ZIndex = 1;
+                if (!showing) { face.Bind(Border.BackgroundProperty, new Dynamic("AppSelectionBrush")); face.Opacity = 1; }
+            }
             dragging = true;
-            shown.Opacity = 0.5;
-            ShowDropMarker(tab, strip, upright ? at.Y : at.X, upright);
+            edge = SlideTabs(tab, strip, upright ? at.Y - from.Y : at.X - from.X, upright);
         };
-        face.PointerCaptureLost += (_, _) => Avalonia.Controls.Primitives.AdornerLayer.SetAdorner(strip, null);
         face.PointerReleased += async (_, e) =>
         {
             if (pressed == null) return;
             pressed = null;
             e.Pointer.Capture(null);
-            Avalonia.Controls.Primitives.AdornerLayer.SetAdorner(strip, null);
-            if (dragging) MoveTab(tab, strip, upright ? e.GetPosition(strip).Y : e.GetPosition(strip).X, upright);
+            if (dragging) MoveTab(tab, strip, edge, upright);
             else
             {
                 // In the shared bar a tab is outside its panel, so picking it says which panel is in use.
@@ -411,7 +416,13 @@ public partial class FilePanel
                 FocusList();
             }
         };
-        face.PointerCaptureLost += (_, _) => { pressed = null; shown.Opacity = 1; };
+        face.PointerCaptureLost += (_, _) =>
+        {
+            // A drag that's cut off puts everything back where it was.
+            if (pressed == null || !dragging) { pressed = null; return; }
+            pressed = null;
+            UpdateTabs();
+        };
         // Files dropped on a tab go into its folder, the same as dropping them on its list.
         var place = showing ? Location : tab.Location;
         var folder = place.Kind == LocationKind.Folder ? place.Path : null;
@@ -478,34 +489,30 @@ public partial class FilePanel
         return tab.Pinned ? Math.Min(index, pinned) : Math.Max(index, pinned);
     }
 
-    // A line with an arrow in the gap the dragged tab would drop into; none where it wouldn't move.
-    private void ShowDropMarker(PanelTab tab, StackPanel strip, double at, bool upright)
+    // Moves the dragged tab by how far the mouse has gone, kept among the tabs of its kind (pinned or not), and
+    // slides the tabs it has passed over to make its gap. A tab is passed once the dragged one's leading edge is past
+    // its middle, so a wide tab can still get past a narrow one at the ends. Returns where that edge is.
+    private double SlideTabs(PanelTab tab, StackPanel strip, double moved, bool upright)
     {
-        var others = _tabs.Where(t => t != tab).ToList();
-        var index = DropIndex(tab, strip, at, upright);
-        if (index == _tabs.IndexOf(tab)) { Avalonia.Controls.Primitives.AdornerLayer.SetAdorner(strip, null); return; }
-        // The gap's middle: just before the tab it goes in front of, or just after the last one.
-        var spot = index < others.Count
-            ? (strip.Children[_tabs.IndexOf(others[index])].Bounds is var before && upright ? before.Y : before.X) - strip.Spacing / 2
-            : (strip.Children[_tabs.IndexOf(others[^1])].Bounds is var after && upright ? after.Bottom : after.Right) + strip.Spacing / 2;
-        var arrow = new Avalonia.Controls.Shapes.Path
+        var from = _tabs.IndexOf(tab);
+        double Start(Rect b) => upright ? b.Y : b.X;
+        double End(Rect b) => upright ? b.Bottom : b.Right;
+        var own = strip.Children[from].Bounds;
+        var pinned = PinnedCount;
+        int first = tab.Pinned ? 0 : pinned, last = tab.Pinned ? pinned - 1 : _tabs.Count - 1;
+        moved = Math.Clamp(moved, Start(strip.Children[first].Bounds) - Start(own), End(strip.Children[last].Bounds) - End(own));
+        var edge = (moved >= 0 ? End(own) : Start(own)) + moved;
+        var to = DropIndex(tab, strip, edge, upright);
+        var gap = (upright ? own.Height : own.Width) + strip.Spacing;
+        for (var i = 0; i < _tabs.Count; i++)
         {
-            Data = Geometry.Parse(upright ? "M 0,0 L 7,6 L 0,12 Z" : "M 0,0 L 12,0 L 6,7 Z"),
-            [!Avalonia.Controls.Shapes.Shape.FillProperty] = new Dynamic("AppAccentBrush")
-        };
-        var line = new Border { [!Border.BackgroundProperty] = new Dynamic("AppAccentBrush") };
-        var marker = new Canvas { IsHitTestVisible = false, Children = { line, arrow } };
-        if (upright)
-        {
-            line.Width = strip.Bounds.Width; line.Height = 3;
-            Canvas.SetTop(line, spot - 1.5); Canvas.SetTop(arrow, spot - 6);
+            var shift = i == from ? moved
+                : i < from && i >= to ? gap // passed going back: moves up one
+                : i > from && i <= to ? -gap // passed going on: moves back one
+                : 0;
+            strip.Children[i].RenderTransform = shift == 0 ? null : upright ? new TranslateTransform(0, shift) : new TranslateTransform(shift, 0);
         }
-        else
-        {
-            line.Width = 3; line.Height = strip.Bounds.Height;
-            Canvas.SetLeft(line, spot - 1.5); Canvas.SetLeft(arrow, spot - 6);
-        }
-        Avalonia.Controls.Primitives.AdornerLayer.SetAdorner(strip, marker);
+        return edge;
     }
 
     // Puts a dragged tab where it was let go.
