@@ -196,6 +196,9 @@ public partial class MainWindow
             { Shortcut = "F7", InMenu = s => When(s.Kind is LocationKind.Folder or LocationKind.Archive or LocationKind.Device, "New folder") },
         new("NewArchive", "New archive…", "M 3,2 L 17,2 L 17,18 L 3,18 Z M 9,2 L 9,4 M 11,4 L 11,6 M 9,6 L 9,8 M 11,8 L 11,10 M 9,11 L 11,11 L 11,14 L 9,14 Z",
             (h, p) => h.NewArchive()) { Tip = "New empty archive", InMenu = s => When(s.Kind == LocationKind.Folder, "New archive…") },
+        new("CreateShortcut", "Create shortcut", "M 3,3 L 17,3 L 17,17 L 3,17 Z M 7,14 L 7,10 Q 7,7 10,7 L 13,7 M 11,5 L 13,7 L 11,9",
+            (h, p) => h.CreateShortcutsBeside(p))
+            { Tip = "A shortcut to each picked item, beside it", InMenu = s => When(!s.Blank && s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Create shortcut") },
         new("Properties", "Properties", "M 10,2 A 8,8 0 1 0 10,18 A 8,8 0 1 0 10,2 Z M 10,9 L 10,14 M 10,6 L 10,6.5", Do((h, p) => h.ShowProperties()))
             { Shortcut = "Alt+Enter", InMenu = s => When(!s.OnDevice && (s.Kind != LocationKind.Archive || s.Current == null), "Properties") },
         new("CalculateSizes", "Calculate sizes of the picked folders",

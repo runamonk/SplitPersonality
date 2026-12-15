@@ -602,6 +602,20 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task CreateShortcutMakesOneBesideEachPickedItem()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var command = MainWindow.FindCommand("CreateShortcut")!;
+        left.Select("report 2.txt");
+        Assert.Equal("Create shortcut", command.InMenu!(new MenuSpot(window, left, blank: false))?.Label);
+        Assert.Null(command.InMenu(new MenuSpot(window, left, blank: true)));
+        left.List.SelectedItems!.Add(left.List.ItemsSource!.Cast<FileRow>().Single(r => r.Name == "photos"));
+        await command.Run(window, left);
+        await Settle(() => File.Exists(Path.Combine(Left, "report 2.txt - Shortcut.lnk")) && File.Exists(Path.Combine(Left, "photos - Shortcut.lnk")), tries: 200);
+    }
+
+    [AvaloniaFact]
     public async Task OnBlankSpaceOrATabTheFileCodesMeanTheFolder()
     {
         // Leaves an empty file in the other panel named after whatever {name} stands for.

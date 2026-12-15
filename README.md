@@ -83,6 +83,7 @@ had last time (or the fixed folders set in Settings), then your home folder.
   Network and removable drives have no Recycle Bin, so deleting there says it's for good and always asks.
 - Copies show their speed and the time left once they've run a second.
 - Drag and drop between panels and to or from Explorer. Ctrl copies, Shift moves; a plain drop asks: copy, move or create a shortcut here (named like Explorer's, "name - Shortcut.lnk").
+  The **Create shortcut** command, which you can add to the toolbar or menu, makes one beside each picked item.
   When everything dropped on a folder is an archive, that menu can also extract it here or into its own folder.
   Copying one item into the folder it's already in asks what to call the copy.
 - Symbolic links (to files or folders) and junctions are copied and moved as links, never as what they lead to.
