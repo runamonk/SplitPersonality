@@ -269,6 +269,26 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task ClosingATabGoesBackToTheOneUsedBefore()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        await left.NewTab(Location.Folder(Right));
+        await left.NewTab(Location.Folder(Path.Combine(Left, "photos")));
+        await Settle(() => left.TabCount == 3 && left.ShowingTab == 2);
+
+        // Used: 0, then 2. Closing 2 goes back to 0, not to its neighbour 1.
+        await left.SwitchTab(0);
+        await left.SwitchTab(2);
+        await left.CloseTab();
+        await Settle(() => left.TabCount == 2 && left.ShowingTab == 0 && left.Location.Path == Left);
+
+        // Closing that goes back to the one used before it.
+        await left.CloseTab();
+        await Settle(() => left.TabCount == 1 && left.Location.Path == Right);
+    }
+
+    [AvaloniaFact]
     public async Task CtrlEnterOpensPickedFoldersInNewTabs()
     {
         foreach (var name in new[] { "a", "b", "c" }) Directory.CreateDirectory(Path.Combine(Left, name));

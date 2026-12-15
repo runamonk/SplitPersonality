@@ -27,6 +27,8 @@ public partial class FilePanel
 {
     private List<PanelTab> _tabs;
     private PanelTab _tab;
+    // Tabs in the order they were last shown, latest last, so closing one goes back to the one before.
+    private readonly List<PanelTab> _used = [];
 
     internal int TabCount => _tabs.Count;
     internal int ShowingTab => _tabs.IndexOf(_tab);
@@ -86,7 +88,7 @@ public partial class FilePanel
         // A search still running in a closed tab has nobody to show its results to.
         if (tab != _tab) tab.Location.Search?.Stop();
         else Location.Search?.Stop();
-        if (tab == _tab) await ShowTab(_tabs[Math.Min(index, _tabs.Count - 1)], save: false);
+        if (tab == _tab) await ShowTab(LastUsed(index), save: false);
         else UpdateTabs();
     }
 
@@ -103,7 +105,7 @@ public partial class FilePanel
         }
         var index = _tabs.IndexOf(tab);
         _tabs.Remove(tab);
-        if (tab == _tab) await ShowTab(_tabs[Math.Min(index, _tabs.Count - 1)], save: false);
+        if (tab == _tab) await ShowTab(LastUsed(index), save: false);
         else UpdateTabs();
         await other.TakeTab(tab);
     }
@@ -147,9 +149,21 @@ public partial class FilePanel
 
     internal Task SwitchTab(int index) => index >= 0 && index < _tabs.Count && _tabs[index] != _tab ? ShowTab(_tabs[index]) : Task.CompletedTask;
 
+    private PanelTab LastUsed(int index)
+    {
+        _used.RemoveAll(t => !_tabs.Contains(t));
+        return _used.Count > 0 ? _used[^1] : _tabs[Math.Min(index, _tabs.Count - 1)];
+    }
+
     private async Task ShowTab(PanelTab tab, bool save = true, string? select = null)
     {
         if (save) SaveTab();
+        if (_tab != null && _tab != tab)
+        {
+            _used.Remove(_tab);
+            _used.Add(_tab);
+        }
+        _used.Remove(tab);
         _tab = tab;
         _back = tab.Back;
         _forward = tab.Forward;
