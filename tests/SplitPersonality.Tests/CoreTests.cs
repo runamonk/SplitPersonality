@@ -20,6 +20,72 @@ public sealed class CoreTests : IDisposable
 
     private string Folder(string relative) => Directory.CreateDirectory(Path.Combine(_root, relative)).FullName;
 
+    // A file another program has open is asked about: Skip all leaves every busy one and does the rest, Try again
+    // gets it once it's free, and Stop ends the job. Recycle Bin and permanent delete alike, and copy and move.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BusyFilesCanBeSkippedOrTriedAgain(bool recycle)
+    {
+        var paths = new[] { Write("a.txt"), Write("busy1.txt"), Write("b.txt"), Write("busy2.txt") };
+        var asked = new List<string>();
+        using (new FileStream(paths[1], FileMode.Open, FileAccess.Read, FileShare.None))
+        using (new FileStream(paths[3], FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var op = new Operation { AskTrouble = (name, _) => { asked.Add(name); return new TroubleAnswer(TroubleChoice.Skip, ForAll: true); } };
+            FileOperations.Delete(paths, recycle, op);
+            Assert.Equal(["busy1.txt"], asked);
+            Assert.Equal(2, op.Skipped);
+        }
+        Assert.Equal([false, true, false, true], paths.Select(File.Exists));
+
+        // Try again: the file is let go while the question is up.
+        var held = new FileStream(paths[1], FileMode.Open, FileAccess.Read, FileShare.None);
+        var retry = new Operation { AskTrouble = (_, _) => { held.Dispose(); return new TroubleAnswer(TroubleChoice.Retry); } };
+        FileOperations.Delete([paths[1]], recycle, retry);
+        Assert.False(File.Exists(paths[1]));
+
+        using (new FileStream(paths[3], FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var stop = new Operation { AskTrouble = (_, _) => new TroubleAnswer(TroubleChoice.Cancel) };
+            Assert.ThrowsAny<OperationCanceledException>(() => FileOperations.Delete([paths[3]], recycle, stop));
+            // Nobody to ask: it stops with the error, as before.
+            Assert.ThrowsAny<IOException>(() => FileOperations.Delete([paths[3]], recycle, new Operation()));
+        }
+        Assert.True(File.Exists(paths[3]));
+    }
+
+    [Fact]
+    public void CopyAndMoveSkipBusyFilesAndCarryOn()
+    {
+        var tree = Folder("tree");
+        var one = Write(@"tree\one.txt", "1");
+        var busy = Write(@"tree\busy.txt", "busy");
+        var two = Write(@"tree\two.txt", "2");
+        var copies = Folder("copies");
+        var moved = Folder("moved");
+        using (new FileStream(busy, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var copy = new Operation { AskTrouble = (_, _) => new TroubleAnswer(TroubleChoice.Skip) };
+            FileOperations.Copy([tree], copies, copy);
+            Assert.Equal(1, copy.Skipped);
+            Assert.True(File.Exists(Path.Combine(copies, "tree", "one.txt")));
+            Assert.True(File.Exists(Path.Combine(copies, "tree", "two.txt")));
+            Assert.False(File.Exists(Path.Combine(copies, "tree", "busy.txt")));
+            Assert.Empty(Directory.GetFiles(Path.Combine(copies, "tree"), "*.tmp*"));
+
+            // The folder can't be renamed whole with something in it busy, so it goes file by file.
+            var move = new Operation { AskTrouble = (_, _) => new TroubleAnswer(TroubleChoice.Skip) };
+            FileOperations.Move([tree], moved, move);
+            Assert.Equal(1, move.Skipped);
+            Assert.True(File.Exists(Path.Combine(moved, "tree", "one.txt")));
+            Assert.True(File.Exists(Path.Combine(moved, "tree", "two.txt")));
+            Assert.True(File.Exists(busy));
+            Assert.False(File.Exists(one));
+            Assert.False(File.Exists(two));
+        }
+    }
+
     [Theory]
     [InlineData("", "notes.txt", true)]
     [InlineData("note", "Notes.txt", true)]

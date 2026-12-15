@@ -112,7 +112,7 @@ public partial class MainWindow
             if (fraction >= 0) bar.Value = fraction * 100;
         };
         refresh.Start();
-        var op = new Operation(Operations.Conflicts, AskConflict, progress, cancel.Token);
+        var op = new Operation(Operations.Conflicts, AskConflict, progress, cancel.Token) { AskTrouble = AskTrouble };
         // Holds the job at its next piece; the strip says so, since no progress comes while it waits.
         pause.Click += (_, _) =>
         {
@@ -160,6 +160,41 @@ public partial class MainWindow
     {
         if (_closed) return new ConflictAnswer(ConflictChoice.Cancel);
         return Dispatcher.UIThread.InvokeAsync(() => ShowConflict(conflict)).GetAwaiter().GetResult();
+    }
+
+    // An item that can't be done right now, such as a file in use. Called on the worker thread.
+    private TroubleAnswer AskTrouble(string name, string why)
+    {
+        if (_closed) return new TroubleAnswer(TroubleChoice.Cancel);
+        return Dispatcher.UIThread.InvokeAsync(() => ShowTrouble(name, why)).GetAwaiter().GetResult();
+    }
+
+    private async Task<TroubleAnswer> ShowTrouble(string name, string why)
+    {
+        var dialog = Dialog("Couldn't do this one");
+        dialog.Width = 520;
+        Button Choice(string text, TroubleAnswer answer, bool primary = false)
+        {
+            var button = new Button { Content = text, Classes = { "action" } };
+            if (primary) button.Classes.Add("primary");
+            button.Click += (_, _) => dialog.Close(answer);
+            return button;
+        }
+        var retry = Choice("Try again", new TroubleAnswer(TroubleChoice.Retry), primary: true);
+        dialog.Content = new StackPanel { [!MarginProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppDialogMargin"), Spacing = 14, Children =
+        {
+            new TextBlock { Text = "Couldn't do this one", FontSize = 23, FontWeight = FontWeight.SemiBold },
+            new TextBlock { Text = name, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = why, TextWrapping = TextWrapping.Wrap },
+            new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children =
+            {
+                Choice("Stop", new TroubleAnswer(TroubleChoice.Cancel)), Choice("Skip", new TroubleAnswer(TroubleChoice.Skip)),
+                Choice("Skip all like this", new TroubleAnswer(TroubleChoice.Skip, ForAll: true)), retry
+            }}
+        }};
+        dialog.Opened += (_, _) => retry.Focus();
+        // Escape stops the job, the same as Stop.
+        return await ShowOwnedDialogAsync<TroubleAnswer?>(dialog) ?? new TroubleAnswer(TroubleChoice.Cancel);
     }
 
     private async Task<ConflictAnswer> ShowConflict(ConflictInfo conflict)
