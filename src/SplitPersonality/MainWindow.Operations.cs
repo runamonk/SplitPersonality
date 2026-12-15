@@ -755,6 +755,20 @@ public partial class MainWindow
         if (panel.Location.Kind == LocationKind.Search) await panel.Refresh();
     }
 
+    // The kinds Windows offers Run as administrator for; a shortcut goes by what it points at, so it's offered too.
+    private static readonly HashSet<string> Runnable = new(StringComparer.OrdinalIgnoreCase) { ".exe", ".com", ".bat", ".cmd", ".msi", ".msc", ".lnk" };
+
+    internal static bool CanRunAsAdmin(string path) => Runnable.Contains(Path.GetExtension(path));
+
+    private void RunElevated()
+    {
+        if (_active.Current is not { IsFolder: false, IsDrive: false } entry || !CanRunAsAdmin(entry.Path)) return;
+        if (_active.Location.Kind is not (LocationKind.Folder or LocationKind.Search)) return;
+        try { Process.Start(new ProcessStartInfo(entry.Path) { UseShellExecute = true, Verb = "runas", WorkingDirectory = Path.GetDirectoryName(entry.Path) ?? "" })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == Cancelled) { StatusText.Text = $"{entry.Name} wasn't run"; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice($"Can't run {entry.Name}: {e.Message}"); }
+    }
+
     // Windows' own Open with, to pick the program.
     private void OpenWith()
     {

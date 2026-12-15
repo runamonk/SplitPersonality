@@ -225,6 +225,10 @@ public partial class MainWindow
         new("OpenWith", "Open with…", "M 3,3 L 9,3 L 9,9 L 3,9 Z M 11,3 L 17,3 L 17,9 L 11,9 Z M 3,11 L 9,11 L 9,17 L 3,17 Z M 12,14 L 16,14 M 14,12 L 14,16",
             Do((h, p) => h.OpenWith()))
             { Tip = "Pick the program to open it with", InMenu = s => When(!s.Blank && s.Current is { IsFolder: false, IsDrive: false } && s.Kind is LocationKind.Folder or LocationKind.Search && !s.OnDevice, "Open with…") },
+        new("RunAsAdmin", "Run as administrator", "M 10,2 L 17,5 L 17,10 Q 17,15 10,18 Q 3,15 3,10 L 3,5 Z M 10,6 L 10,11 M 10,13.5 L 10,14",
+            Do((h, p) => h.RunElevated()))
+            { Tip = "Run the program with administrator rights", InMenu = s => When(!s.Blank && s.Current is { IsFolder: false, IsDrive: false } c && MainWindow.CanRunAsAdmin(c.Path)
+                && s.Kind is LocationKind.Folder or LocationKind.Search && !s.OnDevice, "Run as administrator") },
         new("CreateShortcut", "Create shortcut", "M 3,3 L 17,3 L 17,17 L 3,17 Z M 7,14 L 7,10 Q 7,7 10,7 L 13,7 M 11,5 L 13,7 L 11,9",
             (h, p) => h.CreateShortcutsBeside(p))
             { Tip = "A shortcut to each picked item, beside it", InMenu = s => When(!s.Blank && s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Create shortcut") },

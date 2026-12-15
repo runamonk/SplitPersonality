@@ -865,7 +865,7 @@ public sealed class WindowTests : IDisposable
     public async Task AddingAMenuItemPutsItBelowThePickedOne()
     {
         var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
-            Display: new DisplaySettings(Menu: ["Open", "Edit", "Paste"], MenuPinTab: true)));
+            Display: new DisplaySettings(Menu: ["Open", "Edit", "Paste"], MenuPinTab: true, MenuMoreDropdowns: true)));
         var customizing = window.Customize(menu: true);
         var dialog = await DialogOf(window);
         var shown = dialog.FindControl<ListBox>("Shown")!;
@@ -1106,7 +1106,7 @@ public sealed class WindowTests : IDisposable
     [AvaloniaFact]
     public async Task MovingRowsKeepsThemOnScreen()
     {
-        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group:Cut|Paste", "Rename", "Delete"], MenuDropdowns: true)));
+        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group:Cut|Paste", "Rename", "Delete"], MenuDropdowns: true, MenuMoreDropdowns: true)));
         var customizing = window.Customize(menu: true);
         var dialog = (CustomizeDialog)await DialogOf(window);
         void Shown(ListBox list)
@@ -1158,7 +1158,7 @@ public sealed class WindowTests : IDisposable
         Assert.Null(MenuItems.LookOf(MenuItems.Group(["Copy"], null)));
 
         // Side by side in the menu: one group icons only, one with no look of its own (icons and labels).
-        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group[Icons]:Copy|Cut", "Group:Paste|CopyPath"], MenuPinTab: true)));
+        var window = await Open(new AppSettings(Display: new DisplaySettings(Menu: ["Group[Icons]:Copy|Cut", "Group:Paste|CopyPath"], MenuPinTab: true, MenuMoreDropdowns: true)));
         var left = Panel(window, "LeftPanel");
         left.Select("photos");
         var menu = window.ShowContextMenu(left, left.List);
@@ -1652,8 +1652,8 @@ public sealed class WindowTests : IDisposable
         };
         // The extract line only shows for archives. Paste only shows with something on the clipboard, which is the
         // machine's own, so it's left out of the comparison.
-        Assert.Equal(["Copy▾|Move▾|Rename|Delete▾", "Open with…", "-", "New archive…", "Add to archive…", "-", "New folder", "-", "Copy|Copy path|Cut", "-",
-            "More Windows options", "Properties", "Customize this menu…"], menu.Items.Select(Describe).Select(d => d.Replace("|Paste", "")).ToList());
+        Assert.Equal(["Copy▾|Move▾|Rename|Delete▾", "Open▾", "-", "Add to archive…", "-", "New folder▾", "-", "Copy|Copy path▾|Cut", "-",
+            "Properties▾", "Customize this menu…"], menu.Items.Select(Describe).Select(d => d.Replace("|Paste", "")).ToList());
 
         var pair = (StackPanel)((StackPanel)((MenuItem)menu.Items[0]!).Header!).Children[0];
         var arrow = (Button)pair.Children[1];
@@ -1875,7 +1875,7 @@ public sealed class WindowTests : IDisposable
     public async Task MenuItemsGroupAndUngroupInTheirWindow()
     {
         var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
-            Commands: [new CustomCommand("abc", "Echo", "cmd")], Display: new DisplaySettings(Menu: ["Open", "Command:abc", "Edit", "Paste"], MenuPinTab: true)));
+            Commands: [new CustomCommand("abc", "Echo", "cmd")], Display: new DisplaySettings(Menu: ["Open", "Command:abc", "Edit", "Paste"], MenuPinTab: true, MenuMoreDropdowns: true)));
         var customizing = window.Customize(menu: true);
         var dialog = await DialogOf(window);
         var shown = dialog.FindControl<ListBox>("Shown")!;
@@ -2604,7 +2604,7 @@ public sealed class WindowTests : IDisposable
         Archives.Create(Path.Combine(sub, "single.zip"), [Path.Combine(Left, "report 10.txt")], new ArchiveOptions(), new Operation());
         // Menus saved with the commands that were folded in get the two that are left.
         var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false),
-            Display: new DisplaySettings(Menu: ["ExtractHere", "ExtractToFolder", "ExtractToOther", "ExtractToOtherFolders", "ExtractAll"])));
+            Display: new DisplaySettings(Menu: ["ExtractHere", "ExtractToFolder", "ExtractToOther", "ExtractToOtherFolders", "ExtractAll"], MenuMoreDropdowns: true)));
         var panel = await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "*.zip");
         Assert.Equal(["one.zip", "pack.zip", "single.zip", "two.zip"], Names(panel).Order());
         panel.SelectAll();
@@ -2632,7 +2632,7 @@ public sealed class WindowTests : IDisposable
 
         // Other things that work on files anywhere on disk show here too.
         window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false),
-            Display: new DisplaySettings(Menu: ["CopyAs", "MoveAs", "Open", "Explorer", "Terminal", "AddToArchive"])));
+            Display: new DisplaySettings(Menu: ["CopyAs", "MoveAs", "Open", "Explorer", "Terminal", "AddToArchive"], MenuMoreDropdowns: true)));
         panel = await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "two.zip");
         panel.SelectAll();
         menu = window.ShowContextMenu(panel, panel.List);
