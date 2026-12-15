@@ -66,8 +66,9 @@ internal static class SettingsTransfer
             FavoriteNames = parts.Favorites ? settings.FavoriteNames : current.FavoriteNames,
             Commands = parts.Commands ? settings.Commands : current.Commands
         };
-        // An export from before commands had shortcuts may still have an editor and terminal.
-        return (merged.MovePrograms(), themes, parts, parts.Commands ? file.Icons : null);
+        // An export from before commands had shortcuts may still have an editor and terminal, and one from before
+        // dropdowns a menu without them.
+        return (merged.MovePrograms().AddMenuDropdowns(), themes, parts, parts.Commands ? file.Icons : null);
     }
 
     // Settings with the PC-only state taken from another set of settings. New state fields go here.

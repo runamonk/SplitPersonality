@@ -632,7 +632,8 @@ public partial class FilePanel : UserControl
         {
             var column = Toolbar.ColumnDefinitions.Count;
             Toolbar.ColumnDefinitions.Add(new ColumnDefinition(key == ToolbarItems.Path ? GridLength.Star : GridLength.Auto));
-            Control control = key == ToolbarItems.Path ? PathBox : MainWindow.FindCommand(key) is { } builtIn ? ToolButton(builtIn) : CommandButton(CustomCommands.Find(key, commands)!);
+            Control control = key == ToolbarItems.Path ? PathBox : MenuItems.IsSplit(key) ? SplitTool(key)
+                : MainWindow.FindCommand(key) is { } builtIn ? ToolButton(builtIn) : CommandButton(CustomCommands.Find(key, commands)!);
             Grid.SetColumn(control, column);
             if (control == PathBox) Grid.SetColumn(PathLabel, column);
             if (control != PathBox) Toolbar.Children.Add(control);
@@ -670,6 +671,44 @@ public partial class FilePanel : UserControl
             if (Host != null) await Host.Run(() => ToolClicked(item, button));
         };
         return button;
+    }
+
+    // A dropdown: its first choice's button, and an arrow beside it listing every choice.
+    private StackPanel SplitTool(string key)
+    {
+        var commands = Host?.Settings.Commands;
+        var choices = MenuItems.Choices(key);
+        Button Face(string choice) => MainWindow.FindCommand(choice) is { } builtIn ? ToolButton(builtIn) : CommandButton(CustomCommands.Find(choice, commands)!);
+        var face = Face(choices[0]);
+        var chevron = new Shape { Width = 8, Height = 5, Stretch = Stretch.Uniform, StrokeThickness = 1.5, StrokeJoin = PenLineJoin.Round, Data = Geometry.Parse("M 0,0 L 4,4 L 8,0") };
+        var arrow = new Button { Classes = { "quiet" }, Content = chevron, Padding = new Thickness(3, 5), MinWidth = 14,
+            [!HeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppToolSize") };
+        chevron[!Shape.StrokeProperty] = arrow[!Button.ForegroundProperty];
+        var names = choices.Select(c => ToolbarItems.Name(c, commands)).ToList();
+        ToolTip.SetTip(arrow, "More: " + string.Join(", ", names.Skip(1)));
+        AutomationProperties.SetName(arrow, $"More choices for {names[0]}");
+        arrow.Click += (_, _) =>
+        {
+            var flyout = new MenuFlyout();
+            foreach (var choice in choices)
+            {
+                var item = new MenuItem { Header = ToolbarItems.Name(choice, commands) };
+                if (MainWindow.FindCommand(choice) is { } builtIn)
+                {
+                    if (builtIn.Icon.Length > 0) item.Icon = MainWindow.Glyph(builtIn.Icon);
+                    item.Click += async (_, _) => { if (Host != null) await Host.Run(() => ToolClicked(builtIn, face)); };
+                }
+                else if (CustomCommands.Find(choice, Host?.Settings.Commands) is { } command)
+                {
+                    if (CommandIcons.View(command) is { } icon) item.Icon = icon;
+                    item.Click += (_, _) => Host?.RunCommand(command, this, elevate: MainWindow.ShiftHeld());
+                }
+                flyout.Items.Add(item);
+            }
+            FlyoutBase.SetAttachedFlyout(arrow, flyout);
+            flyout.ShowAt(arrow);
+        };
+        return new StackPanel { Orientation = Orientation.Horizontal, Children = { face, arrow } };
     }
 
     // The program's own icon, with the label beside it when there is one. No icon and no label shows the name.
@@ -1254,7 +1293,10 @@ public partial class FilePanel : UserControl
             return;
         }
         // A click that lands on no row is about the folder itself; the keyboard's menu key is about the selection.
-        var blank = RowAt(e.Source) == null && e.TryGetPosition(List, out _);
+        var mouse = e.TryGetPosition(List, out _);
+        var blank = RowAt(e.Source) == null && mouse;
+        // Shift+right-click is Windows' own menu, as in Explorer.
+        if (mouse && MainWindow.ShiftHeld() && Host != null && Host.ShowWindowsMenu(this, blank, extended: true)) return;
         Host?.ShowContextMenu(this, List, blank);
     }
 

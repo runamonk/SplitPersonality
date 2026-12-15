@@ -51,6 +51,31 @@ public class SettingsTransferTests
         Assert.Equal(new DateTime(2026, 6, 1), settings.Updates.LastCheckUtc);
     }
 
+    // A menu customized before dropdowns gets Copy, Move and Delete as dropdowns once, in lines and out of them.
+    // One whose partner is already in the menu stays as it is, and a dropdown taken apart later stays apart.
+    [Fact]
+    public void ACustomizedMenuGetsTheDropdownsOnce()
+    {
+        var old = new AppSettings(Display: new DisplaySettings(Menu: ["Group:CopyToOther|Rename|Delete", "MoveToOther", "MoveAs", "Separator"]));
+        var upgraded = old.AddMenuDropdowns();
+        Assert.Equal(["Group:Split:CopyToOther+CopyAs|Rename|Split:Delete+DeletePermanently", "MoveToOther", "MoveAs", "Separator"], upgraded.Display!.Menu!);
+        Assert.True(upgraded.Display.MenuDropdowns);
+        var apart = upgraded with { Display = upgraded.Display with { Menu = ["CopyToOther", "CopyAs"] } };
+        Assert.Equal(["CopyToOther", "CopyAs"], apart.AddMenuDropdowns().Display!.Menu!);
+        Assert.Equal(["Group:Split:CopyToOther+CopyAs|Split:MoveToOther+MoveAs|Rename"],
+            new AppSettings(Display: new DisplaySettings(Menu: ["CopyMoveRename"])).AddMenuDropdowns().Display!.Menu!);
+        // A partner the menu would drop anyway (sixth in a line) doesn't stop it.
+        Assert.Equal(["Split:CopyToOther+CopyAs", "Group:Copy|Cut|Paste|Rename|Properties"],
+            new AppSettings(Display: new DisplaySettings(Menu: ["CopyToOther", "Group:Copy|Cut|Paste|Rename|Properties|CopyAs"])).AddMenuDropdowns().Display!.Menu!);
+        // The standard menu already has them; it's only marked.
+        Assert.Null(new AppSettings().AddMenuDropdowns().Display!.Menu);
+
+        // An export from before dropdowns gets them when it comes in.
+        var json = SettingsTransfer.Export(old, new SettingsParts(), Themes);
+        var (imported, _, _, _) = SettingsTransfer.Import(json, Here());
+        Assert.Equal(upgraded.Display.Menu, imported.Display!.Menu!);
+    }
+
     [Fact]
     public void PartsLeftOutKeepWhatThisPCHas()
     {

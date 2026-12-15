@@ -69,6 +69,26 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
             : FavoriteList.Append(path).ToArray()
     };
 
+    // Copy, Move and Delete got dropdowns (Copy as…, Move as…, Delete permanently). A menu customized before then
+    // gets them once, wherever those items are; one whose partner is already in the menu elsewhere is left alone.
+    // Marked done after, so a dropdown taken apart later stays apart.
+    public AppSettings AddMenuDropdowns()
+    {
+        var display = Display ?? new DisplaySettings();
+        if (display.MenuDropdowns) return this;
+        if (display.Menu is not { } menu) return this with { Display = display with { MenuDropdowns = true } };
+        (string Key, string Partner)[] pairs = [("CopyToOther", "CopyAs"), ("MoveToOther", "MoveAs"), ("Delete", "DeletePermanently")];
+        // The menu as it shows, renamed and tidied, so something it would drop doesn't count as there.
+        var keys = MenuItems.Parse(menu, Commands);
+        var used = keys.SelectMany(MenuItems.Leaves).ToHashSet();
+        string Replace(string key)
+        {
+            if (MenuItems.IsGroup(key)) return MenuItems.Group(MenuItems.Members(key).Select(Replace), MenuItems.LookOf(key));
+            return pairs.FirstOrDefault(p => p.Key == key) is { Key: not null } pair && !used.Contains(pair.Partner) ? MenuItems.Split([key, pair.Partner]) : key;
+        }
+        return this with { Display = display with { Menu = keys.Select(Replace).ToArray(), MenuDropdowns = true } };
+    }
+
     // Settings > Programs used to pick F4's editor and the terminal. Now those are the user's own commands:
     // the editor on F4, and both in place of the built-in Edit and Terminal on the toolbar and in the menu.
     public AppSettings MovePrograms()
@@ -97,7 +117,8 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     // Null lists are the standard ones, which have neither Edit nor Terminal.
     private static DisplaySettings? Swap(DisplaySettings? display, string from, string to)
     {
-        string Replace(string key) => MenuItems.IsGroup(key) ? MenuItems.Group(MenuItems.Members(key).Select(Replace), MenuItems.LookOf(key)) : key == from ? to : key;
+        string Replace(string key) => MenuItems.IsGroup(key) ? MenuItems.Group(MenuItems.Members(key).Select(Replace), MenuItems.LookOf(key))
+            : MenuItems.IsSplit(key) ? MenuItems.Split(MenuItems.Choices(key).Select(Replace)) : key == from ? to : key;
         return display == null ? null : display with { Toolbar = display.Toolbar?.Select(Replace).ToArray(), Menu = display.Menu?.Select(Replace).ToArray() };
     }
 
@@ -137,7 +158,8 @@ internal sealed record DisplaySettings(bool ShowHidden = false, bool ShowSystem 
     int ConfirmTabsOver = 10, Density Density = Density.Comfortable,
     // Columns turned off from the header's right-click menu: in folders, and in search results (null: Type).
     // MenuButtons is the look of a menu group that hasn't one of its own; it was once set for all of them in Settings.
-    string[]? HiddenColumns = null, string[]? HiddenResultColumns = null, ButtonLook MenuButtons = ButtonLook.Both);
+    // MenuDropdowns: the menu has had Copy, Move and Delete turned into dropdowns once (AddMenuDropdowns).
+    string[]? HiddenColumns = null, string[]? HiddenResultColumns = null, ButtonLook MenuButtons = ButtonLook.Both, bool MenuDropdowns = false);
 
 internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecycleBin = true, bool ConfirmCopyMove = false,
     ConflictMode Conflicts = ConflictMode.Ask);
