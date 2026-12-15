@@ -602,6 +602,30 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task OnBlankSpaceOrATabTheFileCodesMeanTheFolder()
+    {
+        // Leaves an empty file in the other panel named after whatever {name} stands for.
+        var command = new CustomCommand("abc", "Mark", "cmd.exe /c type nul > {other}\\{name}.marker");
+        var window = await Open(new AppSettings(Commands: [command]));
+        var left = Panel(window, "LeftPanel");
+        left.Select("notes.md");
+        window.RunCommand(command, left, forFolder: true);
+        await Settle(() => File.Exists(Path.Combine(Right, Path.GetFileName(Left) + ".marker")), tries: 200);
+        Assert.False(File.Exists(Path.Combine(Right, "notes.md.marker")));
+
+        window.RunCommand(command, left, place: Location.Folder(Path.Combine(Left, "photos")));
+        await Settle(() => File.Exists(Path.Combine(Right, "photos.marker")), tries: 200);
+
+        // A tab's menu lists the commands too.
+        await left.NewTab(null);
+        await Settle(() => TabFaces(left).Count == 2);
+        var tab = TabFaces(left)[0];
+        tab.ContextMenu!.Open(tab);
+        Assert.Contains(tab.ContextMenu.Items.OfType<MenuItem>(), i => (string?)i.Header == "Mark");
+        tab.ContextMenu.Close();
+    }
+
+    [AvaloniaFact]
     public async Task EachRunsTheCommandOncePerPickedItem()
     {
         // Copies each picked file to the other panel under a new name made from its own.
@@ -820,7 +844,7 @@ public sealed class WindowTests : IDisposable
 
         // A plain drop asks, the same as on the list.
         Drop(TabFaces(right)[0], KeyModifiers.None);
-        Assert.Equal(["Copy here", "Move here", "Cancel"], right.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        Assert.Equal(["Copy here", "Move here", "Create shortcut here", "Cancel"], right.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
         right.DropMenu.Items.OfType<MenuItem>().Single(i => i.Header as string == "Cancel")
             .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
     }
@@ -1095,11 +1119,21 @@ public sealed class WindowTests : IDisposable
 
         // Cancel leaves it where it is.
         Drop(KeyModifiers.None);
-        Assert.Equal(["Copy here", "Move here", "Cancel"], right.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        Assert.Equal(["Copy here", "Move here", "Create shortcut here", "Cancel"], right.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
         Choice("Cancel").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         await Settle(() => true);
         Assert.True(File.Exists(report));
         Assert.False(File.Exists(Path.Combine(Right, "report 2.txt")));
+
+        // A shortcut, named the way Explorer names them, and a second one doesn't replace the first.
+        for (var i = 0; i < 2; i++)
+        {
+            Drop(KeyModifiers.None);
+            Choice("Create shortcut here").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        }
+        await Settle(() => File.Exists(Path.Combine(Right, "report 2.txt - Shortcut.lnk")) && File.Exists(Path.Combine(Right, "report 2.txt - Shortcut (2).lnk")), tries: 200);
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+        Assert.Equal(report, (string)shell.CreateShortcut(Path.Combine(Right, "report 2.txt - Shortcut.lnk")).TargetPath, ignoreCase: true);
 
         Drop(KeyModifiers.None);
         Choice("Move here").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
@@ -1124,7 +1158,7 @@ public sealed class WindowTests : IDisposable
         data.Add(DataTransferItem.CreateFile(file!));
         left.List.RaiseEvent(new DragEventArgs(DragDrop.DropEvent, data, left.List, new Point(5, 5), KeyModifiers.None));
         // Moving it where it already is would do nothing, so that isn't offered.
-        Assert.Equal(["Copy here", "Cancel"], left.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        Assert.Equal(["Copy here", "Create shortcut here", "Cancel"], left.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
         left.DropMenu!.Items.OfType<MenuItem>().Single(i => i.Header as string == "Copy here")
             .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
 
@@ -1160,7 +1194,7 @@ public sealed class WindowTests : IDisposable
             .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
 
         Drop();
-        Assert.Equal(["Copy here", "Move here", "Extract here", "Extract to \"pack\\\"", "Cancel"],
+        Assert.Equal(["Copy here", "Move here", "Create shortcut here", "Extract here", "Extract to \"pack\\\"", "Cancel"],
             right.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
         Pick("Extract to \"pack\\\"");
         await Settle(() => File.Exists(Path.Combine(Right, "pack", "notes.md")), tries: 200);
@@ -1176,7 +1210,7 @@ public sealed class WindowTests : IDisposable
         var plain = new DataTransfer();
         plain.Add(DataTransferItem.CreateFile(report!));
         right.List.RaiseEvent(new DragEventArgs(DragDrop.DropEvent, plain, right.List, new Point(5, 5), KeyModifiers.None));
-        Assert.Equal(["Copy here", "Move here", "Cancel"], right.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        Assert.Equal(["Copy here", "Move here", "Create shortcut here", "Cancel"], right.DropMenu!.Items.OfType<MenuItem>().Select(i => i.Header as string));
         Pick("Cancel");
     }
 

@@ -688,7 +688,7 @@ public partial class FilePanel : UserControl
         button.Content = content;
         ToolTip.SetTip(button, command.Description is { Length: > 0 } about ? $"{command.Name}: {about}" : command.Name);
         AutomationProperties.SetName(button, command.Name);
-        button.Click += (_, _) => Host?.RunCommand(command, this);
+        button.Click += (_, _) => Host?.RunCommand(command, this, elevate: MainWindow.ShiftHeld());
         return button;
     }
 
@@ -1310,8 +1310,14 @@ public partial class FilePanel : UserControl
             var extractable = place.Kind == LocationKind.Folder && sources.All(s => ArchiveFormats.IsArchive(s) && File.Exists(s)) ? sources : null;
             // Moving things into the folder they're already in does nothing, so it isn't offered.
             var canMove = place.Kind != LocationKind.Folder || !sources.All(s => PathRules.AreEqual(Path.GetDirectoryName(s) ?? "", folder!));
-            var choice = await AskCopyOrMove(anchor, e.GetPosition(anchor), place.Kind == LocationKind.Archive, extractable, canMove);
+            var choice = await AskCopyOrMove(anchor, e.GetPosition(anchor), place.Kind == LocationKind.Archive, extractable, canMove,
+                canLink: place.Kind == LocationKind.Folder);
             if (choice == null) return;
+            if (choice == DropChoice.Shortcut)
+            {
+                await Host.Run(() => Host.CreateShortcuts(sources, folder!));
+                return;
+            }
             if (choice is DropChoice.ExtractHere or DropChoice.ExtractToFolder)
             {
                 await Host.Run(() => Host.ExtractArchiveFiles(sources, folder!, ownFolder: choice == DropChoice.ExtractToFolder));
@@ -1343,10 +1349,10 @@ public partial class FilePanel : UserControl
         await Host.Transfer(sources, folder!, move, confirm: false);
     }
 
-    private enum DropChoice { Copy, Move, ExtractHere, ExtractToFolder }
+    private enum DropChoice { Copy, Move, Shortcut, ExtractHere, ExtractToFolder }
 
     // Null when the menu is dismissed. Extract choices show only when archives are given.
-    private Task<DropChoice?> AskCopyOrMove(Control anchor, Point at, bool archive, IReadOnlyList<string>? archives, bool canMove)
+    private Task<DropChoice?> AskCopyOrMove(Control anchor, Point at, bool archive, IReadOnlyList<string>? archives, bool canMove, bool canLink)
     {
         var answer = new TaskCompletionSource<DropChoice?>();
         var menu = new ContextMenu
@@ -1365,6 +1371,7 @@ public partial class FilePanel : UserControl
         }
         menu.Items.Add(Choice(archive ? "Add to the archive" : "Copy here", DropChoice.Copy));
         if (canMove) menu.Items.Add(Choice(archive ? "Move into the archive" : "Move here", DropChoice.Move));
+        if (canLink) menu.Items.Add(Choice("Create shortcut here", DropChoice.Shortcut));
         menu.Items.Add(new Separator());
         if (archives != null)
         {

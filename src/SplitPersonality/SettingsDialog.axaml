@@ -132,6 +132,8 @@
               <Button Grid.Column="1" Content="Clear" Click="ClearShortcut_Click" />
               <TextBlock x:Name="ShortcutNote" Grid.Column="2" VerticalAlignment="Center" TextWrapping="Wrap" Opacity="0.65" />
             </Grid>
+            <CheckBox x:Name="CommandAdmin" Content="Run as administrator"
+                      ToolTip.Tip="Windows asks first, every time. Holding Shift while clicking any command does this once." />
             <TextBlock Classes="heading" Text="ICON" Margin="0,6,0,0" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Border Width="32" Height="32" VerticalAlignment="Center">

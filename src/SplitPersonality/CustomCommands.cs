@@ -8,9 +8,9 @@ namespace SplitPersonality;
 // A program the user runs from a toolbar button, the right-click menu or its shortcut. Label is the button's text;
 // empty shows only the icon. Shortcut is a key gesture ("F4", "Ctrl+Shift+E"); one a built-in command has, it takes over.
 // IconFile null shows the program's own icon; otherwise an exe or dll (with IconIndex) or an image, which is a copy
-// kept with the settings (see CommandIcons).
+// kept with the settings (see CommandIcons). RunAsAdmin asks Windows to elevate it every time.
 internal sealed record CustomCommand(string Id, string Name, string Command, string? Label = null, string? Description = null,
-    string? Shortcut = null, string? IconFile = null, int IconIndex = 0);
+    string? Shortcut = null, string? IconFile = null, int IconIndex = 0, bool RunAsAdmin = false);
 
 // What the codes stand for when a command runs. Null when there's nothing on disk to point at.
 internal sealed record CommandContext(string? Folder, string? OtherFolder, string? File, IReadOnlyList<string> Files, string? OtherFile = null);
@@ -41,7 +41,8 @@ internal static partial class CustomCommands
     ];
 
     public const string Help = "Right-click the command to put in a code: the folder, the file under the cursor, everything picked, the other panel. " +
-        "Paths with spaces get quotes. Directory Opus's {sourcepath}, {destpath} and {filepath} work too.";
+        "Paths with spaces get quotes. Directory Opus's {sourcepath}, {destpath} and {filepath} work too. " +
+        "Run from blank space or a tab's menu, the file codes stand for the folder itself. Hold Shift when clicking to run it as administrator.";
 
     // Fills in the codes. Line is null when a code has nothing to stand for here, and Missing says what was needed.
     public static (string? Line, string? Missing) Expand(string command, CommandContext context)
