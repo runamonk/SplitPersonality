@@ -257,8 +257,8 @@ Settings can include files too, change the result limit and exclude folders.
 
 - F9 (or Settings > General > Show a single panel) shows one panel instead of two. The other keeps its tabs, out of
   sight; Tab swaps to it, and F9 again brings both back. It stays the way you left it.
-- With one panel, F5/F6 ask where to (as Copy as and Move as do), and menu items aimed at the other panel stay out of
-  the way. Drag files between windows instead.
+- With one panel, F5/F6 ask where to (as Copy as and Move as do), and menu items and toolbar buttons aimed at the
+  other panel (Swap, Same folder, Open there, Extract there) stay out of the way. Drag files between windows instead.
 - Ctrl+N opens another window in single pane on this folder, even when only one copy is allowed. Only the first
   window saves its tabs, layout and size, so a second one closing doesn't overwrite them, and folders sent from
   Explorer or the taskbar go to the first window.

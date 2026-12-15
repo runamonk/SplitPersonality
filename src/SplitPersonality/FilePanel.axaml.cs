@@ -632,8 +632,16 @@ public partial class FilePanel : UserControl
         _favoriteIcon = null;
         _driveText = null;
         var commands = Host?.Settings.Commands;
-        foreach (var key in ToolbarItems.Parse(Host?.Settings.Display?.Toolbar, commands))
+        foreach (var item in ToolbarItems.Parse(Host?.Settings.Display?.Toolbar, commands))
         {
+            // In single pane, buttons aimed at the other panel go until both are back.
+            var key = item;
+            if (Host?.SinglePane == true)
+            {
+                var left = MenuItems.Leaves(key).Where(k => !OtherPanelOnly.Contains(k)).ToList();
+                if (left.Count == 0) continue;
+                if (MenuItems.IsSplit(key)) key = left.Count == 1 ? left[0] : MenuItems.Split(left);
+            }
             var column = Toolbar.ColumnDefinitions.Count;
             Toolbar.ColumnDefinitions.Add(new ColumnDefinition(key == ToolbarItems.Path ? GridLength.Star : GridLength.Auto));
             Control control = key == ToolbarItems.Path ? PathBox : MenuItems.IsSplit(key) ? SplitTool(key)
@@ -646,6 +654,9 @@ public partial class FilePanel : UserControl
         UpdateFavorite();
         UpdateDrive();
     }
+
+    // Commands that only make sense with the other panel in view.
+    internal static readonly HashSet<string> OtherPanelOnly = ["Swap", "Mirror", "OpenInOtherPanel", "ExtractToOther"];
 
     private Button ToolButton(AppCommand item)
     {
