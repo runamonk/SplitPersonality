@@ -565,6 +565,17 @@ public partial class MainWindow
         if (last != null) await RefreshShowing(folder, Path.GetFileName(last));
     }
 
+    // A shortcut to each picked item, in the folder it's in, the way Explorer's Create shortcut does.
+    internal async Task CreateShortcutsBeside(FilePanel panel)
+    {
+        if (panel.Location.Kind is not (LocationKind.Folder or LocationKind.Search)) { ShowNotice("Shortcuts are made in a folder on disk."); return; }
+        var picked = panel.SelectedEntries.Select(e => e.Path).ToList();
+        if (picked.Count == 0) { ShowNotice("Pick something to make a shortcut to."); return; }
+        // Results come from many folders; each gets its shortcut beside it.
+        foreach (var group in picked.GroupBy(p => Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(p)) ?? "", StringComparer.OrdinalIgnoreCase))
+            if (group.Key.Length > 0) await CreateShortcuts(group.ToList(), group.Key);
+    }
+
     internal async Task<bool> ExtractArchiveFiles(IReadOnlyList<string> archives, string folder, bool ownFolder)
     {
         foreach (var archive in archives)
