@@ -34,7 +34,7 @@ had last time (or the fixed folders set in Settings), then your home folder.
 - Tabs, when you want them. A panel shows no tabs until it has two: Ctrl+T, the toolbar's new tab button,
   or "Open in a new tab" on a folder's right-click menu. Ctrl+Enter opens every picked folder in new tabs after this one,
   staying where you are; past 10 at once it asks first (Settings > Panels, 0 never asks). Each tab keeps its own folder, history and sort.
-  Click a tab to pick it, drag it along the strip to move it, middle-click or Ctrl+W to close it, Ctrl+Tab to move
+  Click a tab to pick it, drag it along the strip to move it, middle-click or Ctrl+W to close it (the tab you used before it comes back), Ctrl+Tab to move
   between them. Right-click a tab to move it to the other panel, history and all. Files dropped on a tab go into its folder, the same as dropping them on its list. They go above the list,
   below it, or between the panels on one shared bar, written up and down (Settings > Panels). Tabs are remembered, and swap with their panel.
   Pin a tab from its right-click menu, or right-click blank space in the list (handy with one tab), to keep it on its folder: it moves to the front with
