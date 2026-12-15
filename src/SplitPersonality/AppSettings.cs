@@ -17,7 +17,7 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     ArchiveSettings? Archives = null, QuickOpenSettings? QuickOpen = null, ProgramSettings? Programs = null,
     string[]? Favorites = null, string[]? RecentFolders = null, CustomCommand[]? Commands = null, bool DefaultFavoritesAdded = false,
     SearchSettings? Search = null, string[]? RecentNames = null, string[]? RecentTexts = null,
-    Dictionary<string, string>? FavoriteNames = null)
+    Dictionary<string, string>? FavoriteNames = null, DialogBounds? CustomizeWindow = null)
 {
     // The quick-open list keeps this many recent folders.
     public const int RecentLimit = 20;
@@ -68,77 +68,6 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
             ? FavoriteList.Where(f => !PathRules.AreEqual(KnownFolders.Resolve(f), path)).ToArray()
             : FavoriteList.Append(path).ToArray()
     };
-
-    // Copy, Move and Delete got dropdowns (Copy as…, Move as…, Delete permanently). A menu customized before then
-    // gets them once, wherever those items are; one whose partner is already in the menu elsewhere is left alone.
-    // Marked done after, so a dropdown taken apart later stays apart.
-    public AppSettings AddMenuDropdowns()
-    {
-        var display = Display ?? new DisplaySettings();
-        if (display.MenuDropdowns) return this;
-        if (display.Menu is not { } menu) return this with { Display = display with { MenuDropdowns = true } };
-        (string Key, string Partner)[] pairs = [("CopyToOther", "CopyAs"), ("MoveToOther", "MoveAs"), ("Delete", "DeletePermanently")];
-        // The menu as it shows, renamed and tidied, so something it would drop doesn't count as there.
-        var keys = MenuItems.Parse(menu, Commands);
-        var used = keys.SelectMany(MenuItems.Leaves).ToHashSet();
-        string Replace(string key)
-        {
-            if (MenuItems.IsGroup(key)) return MenuItems.Group(MenuItems.Members(key).Select(Replace), MenuItems.LookOf(key));
-            return pairs.FirstOrDefault(p => p.Key == key) is { Key: not null } pair && !used.Contains(pair.Partner) ? MenuItems.Split([key, pair.Partner]) : key;
-        }
-        return this with { Display = display with { Menu = keys.Select(Replace).ToArray(), MenuDropdowns = true } };
-    }
-
-    // Pin tab came later; a customized menu gets it once, after New folder (or at the end), unless it's there already.
-    public AppSettings AddMenuPinTab()
-    {
-        var display = Display ?? new DisplaySettings();
-        if (display.MenuPinTab) return this;
-        if (display.Menu is not { } menu) return this with { Display = display with { MenuPinTab = true } };
-        var keys = MenuItems.Parse(menu, Commands);
-        if (!keys.SelectMany(MenuItems.Leaves).Contains("PinTab"))
-        {
-            var at = keys.FindIndex(k => MenuItems.Leaves(k).Contains("NewFolder"));
-            keys.Insert(at < 0 ? keys.Count : at + 1, "PinTab");
-        }
-        return this with { Display = display with { Menu = keys.ToArray(), MenuPinTab = true } };
-    }
-
-    // Items that have a ready-made dropdown are folded into it once: the dropdown takes the place of the first of them,
-    // in a line or not, and the rest leave. One the user already put in a dropdown of their own is left alone.
-    // Choices that came with this (Run as administrator, Run with PowerShell, Mount, Unmount) join a dropdown made before, after their neighbour.
-    public AppSettings AddMenuReadyDropdowns()
-    {
-        var display = Display ?? new DisplaySettings();
-        if (display.MenuReadyDropdowns) return this;
-        if (display.Menu is not { } menu) return this with { Display = display with { MenuReadyDropdowns = true } };
-        var keys = MenuItems.Parse(menu, Commands).Select(k => MenuItems.Members(k).ToList()).ToList();
-        var looks = MenuItems.Parse(menu, Commands).Select(k => MenuItems.IsGroup(k) ? (MenuItems.LookOf(k), true) : (null, false)).ToList();
-        foreach (var ready in MenuItems.ReadySplits)
-        {
-            var choices = MenuItems.Choices(ready);
-            if (keys.SelectMany(m => m).Any(k => MenuItems.IsSplit(k) && MenuItems.Choices(k).Intersect(choices).Any())) continue;
-            var first = keys.SelectMany((m, i) => m.Select((k, j) => (i, j, k))).FirstOrDefault(x => choices.Contains(x.k));
-            if (first.k == null) continue;
-            keys[first.i][first.j] = ready;
-            for (var i = 0; i < keys.Count; i++) keys[i].RemoveAll(k => k != ready && choices.Contains(k));
-        }
-        foreach (var (added, after) in new[] { ("RunAsAdmin", "OpenWith"), ("RunPowerShell", "OpenWith"), ("MountImage", "ExtractToOther"), ("UnmountImage", "MountImage") })
-        {
-            var split = keys.SelectMany(m => m).FirstOrDefault(k => MenuItems.IsSplit(k) && MenuItems.Choices(k).Contains(after));
-            if (split == null || keys.SelectMany(m => m).SelectMany(MenuItems.Choices).Contains(added)) continue;
-            var list = MenuItems.Choices(split).ToList();
-            list.Insert(list.IndexOf(after) + 1, added);
-            foreach (var m in keys) { var at = m.IndexOf(split); if (at >= 0) m[at] = MenuItems.Split(list); }
-        }
-        var result = new List<string>();
-        for (var i = 0; i < keys.Count; i++)
-        {
-            if (keys[i].Count == 0) continue;
-            result.Add(looks[i].Item2 && keys[i].Count > 1 ? MenuItems.Group(keys[i], looks[i].Item1) : keys[i][0]);
-        }
-        return this with { Display = display with { Menu = result.ToArray(), MenuReadyDropdowns = true } };
-    }
 
     // Settings > Programs used to pick F4's editor and the terminal. Now those are the user's own commands:
     // the editor on F4, and both in place of the built-in Edit and Terminal on the toolbar and in the menu.
@@ -200,6 +129,9 @@ internal enum ButtonLook { Labels, Icons, Both }
 internal enum SortColumn { Name, Size, Type, Modified, Folder }
 
 // Null start folders mean "where it was last time"; a folder that's gone falls back to the user's home folder.
+// Where a resizable window was left: its top-left in pixels and its size.
+internal sealed record DialogBounds(int X, int Y, double Width, double Height);
+
 internal sealed record StartupSettings(bool RememberFolders = true, string? LeftFolder = null, string? RightFolder = null);
 
 // SizeFormat Short is "1.23 MB", Exact is every byte. Outlines or Windows' icons is the theme's choice (Line icons).
@@ -209,16 +141,11 @@ internal sealed record DisplaySettings(bool ShowHidden = false, bool ShowSystem 
     int ConfirmTabsOver = 10, Density Density = Density.Comfortable,
     // Columns turned off from the header's right-click menu: in folders, and in search results (null: Type).
     // MenuButtons is the look of a menu group that hasn't one of its own; it was once set for all of them in Settings.
-    // MenuDropdowns: the menu has had Copy, Move and Delete turned into dropdowns once (AddMenuDropdowns).
     // PickByName: only the name picks a row; clicks beside it are about the folder, as on blank space (like Directory Opus).
-    string[]? HiddenColumns = null, string[]? HiddenResultColumns = null, ButtonLook MenuButtons = ButtonLook.Both, bool MenuDropdowns = false,
+    string[]? HiddenColumns = null, string[]? HiddenResultColumns = null, ButtonLook MenuButtons = ButtonLook.Both,
     bool PickByName = true,
     // PinnedOpenWindows: a pinned tab sends other folders to a new window instead of a new tab.
     bool PinnedOpenWindows = false,
-    // MenuPinTab: Pin tab has been added once to a menu customized before it existed (AddMenuPinTab).
-    bool MenuPinTab = false,
-    // MenuReadyDropdowns: a customized menu has had its loose items folded into the ready-made dropdowns once (AddMenuReadyDropdowns).
-    bool MenuReadyDropdowns = false,
     // HoverPreview: resting the mouse on a file shows Windows' thumbnail of it.
     bool HoverPreview = true);
 

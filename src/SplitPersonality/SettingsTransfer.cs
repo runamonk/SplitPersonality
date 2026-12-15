@@ -68,7 +68,7 @@ internal static class SettingsTransfer
         };
         // An export from before commands had shortcuts may still have an editor and terminal, and one from before
         // dropdowns a menu without them.
-        return (merged.MovePrograms().AddMenuDropdowns().AddMenuPinTab().AddMenuReadyDropdowns(), themes, parts, parts.Commands ? file.Icons : null);
+        return (merged.MovePrograms(), themes, parts, parts.Commands ? file.Icons : null);
     }
 
     // Settings with the PC-only state taken from another set of settings. New state fields go here.
@@ -77,7 +77,7 @@ internal static class SettingsTransfer
         WindowX = state.WindowX, WindowY = state.WindowY, WindowWidth = state.WindowWidth, WindowHeight = state.WindowHeight,
         WindowMaximized = state.WindowMaximized, Left = state.Left, Right = state.Right, RightActive = state.RightActive,
         LeftShare = state.LeftShare, RecentFolders = state.RecentFolders, DefaultFavoritesAdded = state.DefaultFavoritesAdded,
-        RecentNames = state.RecentNames, RecentTexts = state.RecentTexts,
+        RecentNames = state.RecentNames, RecentTexts = state.RecentTexts, CustomizeWindow = state.CustomizeWindow,
         Updates = (settings.Updates ?? new()) with { LastCheckUtc = state.Updates?.LastCheckUtc }
     };
 }

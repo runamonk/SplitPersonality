@@ -195,7 +195,7 @@ public partial class MainWindow
         new("Cut", "Cut", "M 3.5,14.5 A 2.5,2.5 0 1 0 8.5,14.5 A 2.5,2.5 0 1 0 3.5,14.5 M 11.5,14.5 A 2.5,2.5 0 1 0 16.5,14.5 A 2.5,2.5 0 1 0 11.5,14.5 M 7.5,12.5 L 15,2 M 12.5,12.5 L 5,2",
             (h, p) => h.ClipboardCopy(cut: true)) { Shortcut = "Ctrl+X", InMenu = s => When(s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Cut") },
         new("Paste", "Paste", "M 5,4 L 3,4 L 3,18 L 17,18 L 17,4 L 15,4 M 7,2 L 13,2 L 13,6 L 7,6 Z", (h, p) => h.ClipboardPaste())
-            { Shortcut = "Ctrl+V", InMenu = s => When(s.Kind is not (LocationKind.Computer or LocationKind.Search), "Paste") },
+            { FolderOnly = true, Shortcut = "Ctrl+V", InMenu = s => When(s.Kind is not (LocationKind.Computer or LocationKind.Search), "Paste") },
         new("Undo", "Undo", "M 4,8 L 12,8 A 5,5 0 0 1 12,18 L 7,18 M 7,5 L 4,8 L 7,11", (h, p) => h.Undo())
             { Shortcut = "Ctrl+Z", InMenu = s => s.Host.NextUndo is { } what ? new MenuShow($"Undo {what}") : null },
         new("CopyName", "Copy name", "M 3,15 L 7,5 L 11,15 M 4.5,11 L 9.5,11 M 13,15 L 17,15", (h, p) => h.CopyNames())

@@ -58,15 +58,16 @@ public partial class CustomizeDialog : Window
             : MainWindow.FindCommand(MenuItems.Choices(key)[0]) is { Icon.Length: > 0 } builtIn ? MainWindow.Glyph(builtIn.Icon)
             : new Border { Width = 16, Height = 16 };
         var text = MenuItems.IsSplit(key) ? Label(key) : command != null ? $"{command.Name}  (your command)" : Label(key);
-        return new ListBoxItem
-        {
-            Tag = key,
-            Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { icon, new TextBlock { Text = text } } }
-        };
+        // A long one ends in "…"; the whole of it shows on hover.
+        icon.Margin = new Avalonia.Thickness(0, 0, 8, 0);
+        DockPanel.SetDock(icon, Dock.Left);
+        var words = new TextBlock { Text = text, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+        ToolTip.SetTip(words, text);
+        return new ListBoxItem { Tag = key, Content = new DockPanel { Children = { icon, words } } };
     }
 
     // The words of a row, without its icon.
-    internal static string TextOf(ListBoxItem item) => item.Content is StackPanel { Children: [.., TextBlock text] } ? text.Text ?? "" : "";
+    internal static string TextOf(ListBoxItem item) => item.Content is Panel { Children: [.., TextBlock text] } ? text.Text ?? "" : "";
 
     // A line of buttons reads as its buttons, and its look when it isn't both: [ Copy | Move | Rename ]  icons only.
     private string Label(string key) =>
@@ -100,17 +101,14 @@ public partial class CustomizeDialog : Window
         RefreshAvailable();
     }
 
-    // Everything not shown yet. A ready-made dropdown waits here only while none of its choices are used.
+    // Everything not shown yet.
     private void RefreshAvailable()
     {
         var selected = Hidden.SelectedItem is ListBoxItem item ? TagOf(item) : null;
         Hidden.Items.Clear();
-        // A command waits here until it's used on its own, even while it's in a dropdown;
-        // a ready-made dropdown waits while no dropdown has any of its choices.
-        var members = Keys.SelectMany(MenuItems.Members).ToList();
-        var singles = members.Where(k => !MenuItems.IsSplit(k)).ToHashSet();
-        var inDropdowns = members.Where(MenuItems.IsSplit).SelectMany(MenuItems.Choices).ToHashSet();
-        foreach (var key in All.Where(k => k == Separator || (MenuItems.IsSplit(k) ? !MenuItems.Choices(k).Any(inDropdowns.Contains) : !singles.Contains(k))))
+        // A command waits here until it's used on its own, even while it's in a dropdown.
+        var singles = Keys.SelectMany(MenuItems.Members).Where(k => !MenuItems.IsSplit(k)).ToHashSet();
+        foreach (var key in All.Where(k => k == Separator || !singles.Contains(k)))
         {
             var entry = Entry(key);
             Hidden.Items.Add(entry);

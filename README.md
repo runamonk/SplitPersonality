@@ -144,10 +144,9 @@ had last time (or the fixed folders set in Settings), then your home folder.
   Any items, your commands included, can share a line of buttons: Ctrl-click up to five there
   and press Group as buttons.
 - **Dropdown buttons** save room on the toolbar and in the menu: one button does the usual thing, and the arrow
-  beside it offers the rest. All the ready-made ones (Copy ▾, Move ▾, Delete ▾, New ▾, Extract ▾, Properties ▾,
-  Open ▾ and Copy path ▾) are in the menu from the start, and a menu customized before them gets its loose items
-  folded into them once. Ready-made ones you've taken out wait in Available in both Customize windows, and every
-  command stays there until it's used on its own, so one can be in a dropdown and on its own too. The box above
+  beside it offers the rest. The standard menu has Open ▾ and Properties ▾, with the rest as lines of buttons
+  (Mount, Unmount, Archive, Extract; New folder, file, archive; Copy as, Move as, Rename, Delete; and so on). Customize doesn't offer ready-made ones, so you combine your own; every command stays in
+  Available until it's used on its own, so one can be in a dropdown and on its own too. The box above
   Available filters it by name. Make your own by Ctrl-clicking a few and pressing Combine as dropdown: the first is
   what the button does, and Edit… reorders them. Ungroup takes one apart. In the menu, only the choices that fit
   what's picked are offered, and the first of those is the button. The menu only shows what can be used right now: items and buttons that don't fit what's picked are left out.
