@@ -106,12 +106,12 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
 
     // Items that have a ready-made dropdown are folded into it once: the dropdown takes the place of the first of them,
     // in a line or not, and the rest leave. One the user already put in a dropdown of their own is left alone.
-    // Run as administrator came with this, so an Open dropdown made before gets it after Open with.
-    public AppSettings AddMenuMoreDropdowns()
+    // Choices that came with this (Run as administrator, Run with PowerShell, Mount, Unmount) join a dropdown made before, after their neighbour.
+    public AppSettings AddMenuReadyDropdowns()
     {
         var display = Display ?? new DisplaySettings();
-        if (display.MenuMoreDropdowns) return this;
-        if (display.Menu is not { } menu) return this with { Display = display with { MenuMoreDropdowns = true } };
+        if (display.MenuReadyDropdowns) return this;
+        if (display.Menu is not { } menu) return this with { Display = display with { MenuReadyDropdowns = true } };
         var keys = MenuItems.Parse(menu, Commands).Select(k => MenuItems.Members(k).ToList()).ToList();
         var looks = MenuItems.Parse(menu, Commands).Select(k => MenuItems.IsGroup(k) ? (MenuItems.LookOf(k), true) : (null, false)).ToList();
         foreach (var ready in MenuItems.ReadySplits)
@@ -123,12 +123,13 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
             keys[first.i][first.j] = ready;
             for (var i = 0; i < keys.Count; i++) keys[i].RemoveAll(k => k != ready && choices.Contains(k));
         }
-        var open = keys.SelectMany(m => m).FirstOrDefault(k => MenuItems.IsSplit(k) && MenuItems.Choices(k).Contains("OpenWith") && !MenuItems.Choices(k).Contains("RunAsAdmin"));
-        if (open != null && !keys.SelectMany(m => m).SelectMany(MenuItems.Choices).Contains("RunAsAdmin"))
+        foreach (var (added, after) in new[] { ("RunAsAdmin", "OpenWith"), ("RunPowerShell", "OpenWith"), ("MountImage", "ExtractToOther"), ("UnmountImage", "MountImage") })
         {
-            var list = MenuItems.Choices(open).ToList();
-            list.Insert(list.IndexOf("OpenWith") + 1, "RunAsAdmin");
-            foreach (var m in keys) { var at = m.IndexOf(open); if (at >= 0) m[at] = MenuItems.Split(list); }
+            var split = keys.SelectMany(m => m).FirstOrDefault(k => MenuItems.IsSplit(k) && MenuItems.Choices(k).Contains(after));
+            if (split == null || keys.SelectMany(m => m).SelectMany(MenuItems.Choices).Contains(added)) continue;
+            var list = MenuItems.Choices(split).ToList();
+            list.Insert(list.IndexOf(after) + 1, added);
+            foreach (var m in keys) { var at = m.IndexOf(split); if (at >= 0) m[at] = MenuItems.Split(list); }
         }
         var result = new List<string>();
         for (var i = 0; i < keys.Count; i++)
@@ -136,7 +137,7 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
             if (keys[i].Count == 0) continue;
             result.Add(looks[i].Item2 && keys[i].Count > 1 ? MenuItems.Group(keys[i], looks[i].Item1) : keys[i][0]);
         }
-        return this with { Display = display with { Menu = result.ToArray(), MenuMoreDropdowns = true } };
+        return this with { Display = display with { Menu = result.ToArray(), MenuReadyDropdowns = true } };
     }
 
     // Settings > Programs used to pick F4's editor and the terminal. Now those are the user's own commands:
@@ -216,8 +217,10 @@ internal sealed record DisplaySettings(bool ShowHidden = false, bool ShowSystem 
     bool PinnedOpenWindows = false,
     // MenuPinTab: Pin tab has been added once to a menu customized before it existed (AddMenuPinTab).
     bool MenuPinTab = false,
-    // MenuMoreDropdowns: a customized menu has had its loose items folded into the ready-made dropdowns once (AddMenuMoreDropdowns).
-    bool MenuMoreDropdowns = false);
+    // MenuReadyDropdowns: a customized menu has had its loose items folded into the ready-made dropdowns once (AddMenuReadyDropdowns).
+    bool MenuReadyDropdowns = false,
+    // HoverPreview: resting the mouse on a file shows Windows' thumbnail of it.
+    bool HoverPreview = true);
 
 internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecycleBin = true, bool ConfirmCopyMove = false,
     ConflictMode Conflicts = ConflictMode.Ask);

@@ -265,4 +265,29 @@ public sealed class ArchiveTests : IDisposable
     }
 
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+
+    // An ISO reads like an archive, long names and folders included, and its files come out; it can't be changed.
+    [Fact]
+    public void AnIsoReadsAndExtractsButCantBeChanged()
+    {
+        var iso = Path.Combine(_root, "disc.iso");
+        var builder = new DiscUtils.Iso9660.CDBuilder { UseJoliet = true, VolumeIdentifier = "DISC" };
+        builder.AddFile("A long file name.txt", System.Text.Encoding.UTF8.GetBytes("hello"));
+        builder.AddFile(@"docs\inner\deep.md", System.Text.Encoding.UTF8.GetBytes("deep"));
+        builder.AddDirectory("empty");
+        builder.Build(iso);
+
+        Assert.True(ArchiveFormats.IsArchive(iso));
+        Assert.Null(Archives.WritableFormat(iso));
+        var index = Archives.Read(iso);
+        Assert.Equal(["A long file name.txt", "docs", "docs/inner", "docs/inner/deep.md", "empty"], index.Items.Select(i => i.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(5, index.Items.Single(i => i.Key == "A long file name.txt").Size);
+        Assert.True(index.Items.Single(i => i.Key == "docs").IsFolder);
+
+        var outside = Path.Combine(_root, "out");
+        Archives.Extract(iso, null, index.Items.Where(i => i.Key.StartsWith("docs")).ToList(), "", outside, new Operation());
+        Assert.Equal("deep", File.ReadAllText(Path.Combine(outside, "docs", "inner", "deep.md")));
+        Archives.Extract(iso, null, index.Items.Where(i => i.Key == "A long file name.txt").ToList(), "", outside, new Operation());
+        Assert.Equal("hello", File.ReadAllText(Path.Combine(outside, "A long file name.txt")));
+    }
 }

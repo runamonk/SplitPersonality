@@ -17,6 +17,8 @@ public static partial class Archives
         try
         {
             if (ArchiveFormats.IsZip(path)) return ArchiveFormat.Zip;
+            // An image starts with zeros, which would pass for an empty tar.
+            if (ArchiveFormats.IsDiscImage(path)) return null;
             using var file = File.OpenRead(path);
             Span<byte> head = stackalloc byte[2];
             if (file.ReadAtLeast(head, 2, throwOnEndOfStream: false) < 2) return null;

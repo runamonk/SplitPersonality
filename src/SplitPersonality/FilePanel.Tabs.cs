@@ -451,7 +451,7 @@ public partial class FilePanel
         });
         MenuItem Item(string header, Func<Task> action, string? gesture = null, bool visible = true)
         {
-            var item = new MenuItem { Header = header, InputGesture = gesture == null ? null : KeyGesture.Parse(gesture), IsVisible = visible };
+            var item = new MenuItem { Header = header, InputGesture = CustomCommands.ParseKeys(gesture), IsVisible = visible };
             item.Click += async (_, _) => { await Run(action); FocusList(); };
             return item;
         }

@@ -45,7 +45,7 @@ public partial class MainWindow : Window
         if (!_settings.DefaultFavoritesAdded) Remember(s => s.AddDefaultFavorites());
         if (_settings.Display?.MenuDropdowns != true) Remember(s => s.AddMenuDropdowns());
         if (_settings.Display?.MenuPinTab != true) Remember(s => s.AddMenuPinTab());
-        if (_settings.Display?.MenuMoreDropdowns != true) Remember(s => s.AddMenuMoreDropdowns());
+        if (_settings.Display?.MenuReadyDropdowns != true) Remember(s => s.AddMenuReadyDropdowns());
         if (settingsPath != null) CommandIcons.Folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!, "icons");
         // A settings file that failed to read has no commands; its icons stay until it reads again.
         if (_settings.Commands != null) CommandIcons.Clean(_settings.Commands);
@@ -724,9 +724,9 @@ public partial class MainWindow : Window
 
     internal List<PaletteItem> PaletteItems(FilePanel panel)
     {
-        var items = Commands.Select(c => new PaletteItem(c.Name.TrimEnd('…'), ShortcutOf(c) ?? "") { Run = () => c.Run(this, panel) }).ToList();
+        var items = Commands.Select(c => new PaletteItem(c.Name.TrimEnd('…'), ShortcutOf(c) is { } keys ? CustomCommands.KeyText(keys) : "") { Run = () => c.Run(this, panel) }).ToList();
         foreach (var command in _settings.Commands ?? [])
-            items.Add(new PaletteItem(command.Name, command.Shortcut ?? "Your command") { Run = () => { RunCommand(command, panel); return Task.CompletedTask; } });
+            items.Add(new PaletteItem(command.Name, command.Shortcut is { } keys ? CustomCommands.KeyText(keys) : "Your command") { Run = () => { RunCommand(command, panel); return Task.CompletedTask; } });
         return items;
     }
 
@@ -776,8 +776,8 @@ public partial class MainWindow : Window
 
     internal static bool ShortcutsMatch(string left, string right)
     {
-        try { return KeyGesture.Parse(left).Equals(KeyGesture.Parse(right)); }
-        catch (ArgumentException) { return string.Equals(left, right, StringComparison.OrdinalIgnoreCase); }
+        return CustomCommands.ParseKeys(left) is { } a && CustomCommands.ParseKeys(right) is { } b ? a.Equals(b)
+            : string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
     }
 
     private async void OnShortcut(object? sender, KeyEventArgs e)

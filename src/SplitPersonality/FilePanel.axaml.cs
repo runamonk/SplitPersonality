@@ -77,6 +77,11 @@ public partial class FilePanel : UserControl
         List.AddHandler(PointerPressedEvent, List_PointerPressed, RoutingStrategies.Tunnel);
         List.AddHandler(PointerMovedEvent, List_PointerMoved, RoutingStrategies.Tunnel);
         List.AddHandler(PointerReleasedEvent, List_PointerReleased, RoutingStrategies.Tunnel);
+        // The preview goes as soon as anything else happens.
+        List.AddHandler(PointerExitedEvent, (_, _) => PreviewHover(null, false), handledEventsToo: true);
+        List.AddHandler(PointerPressedEvent, (_, _) => PreviewHover(null, true), RoutingStrategies.Tunnel, handledEventsToo: true);
+        List.AddHandler(PointerWheelChangedEvent, (_, _) => PreviewHover(null, true), RoutingStrategies.Tunnel, handledEventsToo: true);
+        List.AddHandler(KeyDownEvent, (_, _) => PreviewHover(null, true), RoutingStrategies.Tunnel, handledEventsToo: true);
         List.AddHandler(PointerPressedEvent, NameHeader_Pressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         List.AddHandler(PointerReleasedEvent, (_, _) => Dispatcher.UIThread.Post(NameFillsAgain, DispatcherPriority.Background), RoutingStrategies.Bubble, handledEventsToo: true);
         List.SizeChanged += (_, _) => NameFillsAgain();
@@ -656,6 +661,11 @@ public partial class FilePanel : UserControl
             if (control == PathBox) Grid.SetColumn(PathLabel, column);
             if (control != PathBox) Toolbar.Children.Add(control);
         }
+        // Room from the buttons beside it; at the toolbar's ends, the toolbar's own margin is enough.
+        var at = Grid.GetColumn(PathBox);
+        PathBox.Margin = new Thickness(at > 0 ? 4 : 0, 0, at < Toolbar.ColumnDefinitions.Count - 1 ? 4 : 0, 0);
+        // The trimmed path drawn over it moves with it.
+        PathLabel.Margin = new Thickness(PathBox.Margin.Left + 11, 0, PathBox.Margin.Right + 32, 0);
         UpdateNavigationButtons();
         UpdateFavorite();
         UpdateDrive();
@@ -884,7 +894,7 @@ public partial class FilePanel : UserControl
         var current = Path.GetPathRoot(Location.DiskFolder ?? "") ?? "";
         foreach (var drive in drives)
         {
-            var header = new StackPanel
+            Control header = new StackPanel
             {
                 Orientation = Orientation.Horizontal, Spacing = 10, Children =
                 {
@@ -892,6 +902,14 @@ public partial class FilePanel : UserControl
                     new TextBlock { Text = drive.Free is { } free && drive.Size is { } size ? $"{SizeText.Short(free)} free of {SizeText.Short(size)}" : drive.Note, Opacity = 0.55, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }
                 }
             };
+            // How full it is, under its line; red when nearly full, as in Explorer.
+            if (drive.Free is { } left && drive.Size is { } total && total > 0)
+            {
+                var used = 1 - (double)left / total;
+                var bar = new ProgressBar { Minimum = 0, Maximum = 1, Value = used, Height = 3, MinHeight = 3, Margin = new Thickness(0, 3, 0, 0) };
+                if (used >= 0.9) bar.Foreground = Brushes.IndianRed;
+                header = new StackPanel { Children = { header, bar } };
+            }
             if (Devices.IsDevicePath(drive.Path))
                 menu.Items.Add(FolderItem(header, drive.Path, Location.DeviceRoot?.Path == drive.Path, Location.OnDevice(drive.Path, drive.Name, Location.Computer)));
             else if (Location.Place(drive.Path) is { } place) menu.Items.Add(FolderItem(header, drive.Path, Location == place, place));
@@ -1328,6 +1346,7 @@ public partial class FilePanel : UserControl
     private async void List_PointerMoved(object? sender, PointerEventArgs e)
     {
         var buttons = e.GetCurrentPoint(List).Properties;
+        PreviewHover(e.Source, buttons.IsLeftButtonPressed || buttons.IsRightButtonPressed || buttons.IsMiddleButtonPressed);
         if (_dragPress == null || _dragging || !buttons.IsLeftButtonPressed && !buttons.IsRightButtonPressed) return;
         var position = e.GetPosition(List);
         if (Math.Abs(position.X - _dragFrom.X) < 6 && Math.Abs(position.Y - _dragFrom.Y) < 6) return;

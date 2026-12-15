@@ -72,6 +72,7 @@ public partial class SettingsDialog : Window
         ShowSystem.IsChecked = display.ShowSystem;
         ExactSizes.IsChecked = display.ExactSizes;
         WholeRow.IsChecked = !display.PickByName;
+        HoverPreview.IsChecked = display.HoverPreview;
         _commands.AddRange(settings.Commands ?? []);
         _toolbar = ToolbarItems.Parse(display.Toolbar, _commands);
         _menu = MenuItems.Parse(display.Menu, _commands);
@@ -163,7 +164,7 @@ public partial class SettingsDialog : Window
         CommandLabel.Text = command?.Label;
         CommandDescription.Text = command?.Description;
         CommandLine.Text = command?.Command;
-        CommandShortcut.Text = command?.Shortcut;
+        CommandShortcut.Text = command?.Shortcut is { } keys ? CustomCommands.KeyText(keys) : null;
         CommandAdmin.IsChecked = command?.RunAsAdmin == true;
         _loadingCommand = false;
         ShowShortcutNote();
@@ -320,7 +321,7 @@ public partial class SettingsDialog : Window
         if (e.Key is Key.Back or Key.Delete && e.KeyModifiers == KeyModifiers.None) { SetShortcut(null); return; }
         var gesture = new KeyGesture(e.Key, e.KeyModifiers);
         if (CustomCommands.ShortcutProblem(gesture) is { } problem) { ShortcutNote.Text = problem; return; }
-        SetShortcut(gesture.ToString());
+        SetShortcut(CustomCommands.KeyText(gesture));
     }
 
     private void ClearShortcut_Click(object? sender, RoutedEventArgs e) => SetShortcut(null);
@@ -449,7 +450,7 @@ public partial class SettingsDialog : Window
                 ? _commands.FirstOrDefault(c => c != command && c.Shortcut is { } s && MainWindow.ShortcutsMatch(s, shortcut)) : null;
             var problem = command.Name.Length == 0 ? "One of your commands has no name."
                 : command.Command.Length == 0 ? $"The command {command.Name} has nothing to run."
-                : twin != null ? $"{command.Name} and {twin.Name} have the same shortcut, {command.Shortcut}." : null;
+                : twin != null ? $"{command.Name} and {twin.Name} have the same shortcut, {CustomCommands.KeyText(command.Shortcut!)}." : null;
             if (problem == null) continue;
             ErrorText.Text = problem;
             ErrorText.IsVisible = true;
@@ -479,7 +480,7 @@ public partial class SettingsDialog : Window
                 (int)(ConfirmTabsOver.Value ?? 10), (_settings.Display ?? new()).Density,
                 (_settings.Display ?? new()).HiddenColumns, (_settings.Display ?? new()).HiddenResultColumns,
                 (_settings.Display ?? new()).MenuButtons, (_settings.Display ?? new()).MenuDropdowns, WholeRow.IsChecked != true,
-                PinnedOpenWindows.IsChecked == true, (_settings.Display ?? new()).MenuPinTab, (_settings.Display ?? new()).MenuMoreDropdowns),
+                PinnedOpenWindows.IsChecked == true, (_settings.Display ?? new()).MenuPinTab, (_settings.Display ?? new()).MenuReadyDropdowns, HoverPreview.IsChecked == true),
             Operations = new OperationSettings(ConfirmDelete.IsChecked == true, UseRecycleBin.IsChecked == true, ConfirmCopyMove.IsChecked == true,
                 (ConflictMode)Math.Max(0, Conflicts.SelectedIndex)),
             Archives = new ArchiveSettings(OpenAsFolders.IsChecked == true, (Core.ArchiveFormat)Math.Max(0, ArchiveFormat.SelectedIndex), level,

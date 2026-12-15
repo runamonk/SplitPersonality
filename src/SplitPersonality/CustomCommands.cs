@@ -109,12 +109,75 @@ internal static partial class CustomCommands
             ? null : "Use a function key (F1–F12), or add Ctrl or Alt.";
     }
 
-    public static KeyGesture? Gesture(CustomCommand command)
+    public static KeyGesture? Gesture(CustomCommand command) => ParseKeys(command.Shortcut);
+
+    // Shortcuts are read and shown one way everywhere: "Del", "Enter", "Backspace", "Ctrl+,", "Alt+Left".
+    // Avalonia's own names ("Return", "OemComma") are still read, as older settings hold them.
+    private static readonly Dictionary<string, InputKey> KeyNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        if (string.IsNullOrEmpty(command.Shortcut)) return null;
-        try { return KeyGesture.Parse(command.Shortcut); }
-        catch (ArgumentException) { return null; }
+        ["Del"] = InputKey.Delete, ["Ins"] = InputKey.Insert, ["Esc"] = InputKey.Escape, ["PgUp"] = InputKey.PageUp,
+        ["PgDn"] = InputKey.PageDown, ["Backspace"] = InputKey.Back, [","] = InputKey.OemComma, ["="] = InputKey.OemPlus,
+        ["-"] = InputKey.OemMinus, ["."] = InputKey.OemPeriod, ["/"] = InputKey.OemQuestion, ["\\"] = InputKey.OemPipe,
+        ["*"] = InputKey.Multiply, [";"] = InputKey.OemSemicolon, ["'"] = InputKey.OemQuotes, ["["] = InputKey.OemOpenBrackets,
+        ["]"] = InputKey.OemCloseBrackets, ["`"] = InputKey.OemTilde,
+    };
+
+    public static KeyGesture? ParseKeys(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var parts = text.Trim().Split('+');
+        var name = parts[^1].Trim();
+        if (name.Length == 0) return null;
+        InputKey key;
+        if (KeyNames.TryGetValue(name, out var known)) key = known;
+        else if (name.Length == 1 && char.IsDigit(name[0])) key = InputKey.D0 + (name[0] - '0');
+        else if (!Enum.TryParse(name, ignoreCase: true, out key) || int.TryParse(name, out _)) return null;
+        var modifiers = KeyModifiers.None;
+        foreach (var part in parts[..^1])
+            modifiers |= part.Trim().ToLowerInvariant() switch
+            {
+                "ctrl" or "control" => KeyModifiers.Control,
+                "shift" => KeyModifiers.Shift,
+                "alt" => KeyModifiers.Alt,
+                "win" or "meta" or "cmd" => KeyModifiers.Meta,
+                _ => (KeyModifiers)(-1),
+            };
+        return modifiers == (KeyModifiers)(-1) ? null : new KeyGesture(key, modifiers);
     }
+
+    public static string KeyText(KeyGesture gesture)
+    {
+        var name = gesture.Key switch
+        {
+            InputKey.Enter => "Enter",
+            InputKey.Delete => "Del",
+            InputKey.Insert => "Ins",
+            InputKey.Escape => "Esc",
+            InputKey.PageUp => "PgUp",
+            InputKey.PageDown => "PgDn",
+            InputKey.Back => "Backspace",
+            InputKey.OemComma => ",",
+            InputKey.OemPlus => "=",
+            InputKey.OemMinus => "-",
+            InputKey.OemPeriod => ".",
+            InputKey.OemQuestion => "/",
+            InputKey.OemPipe => "\\",
+            InputKey.Multiply => "*",
+            InputKey.OemSemicolon => ";",
+            InputKey.OemQuotes => "'",
+            InputKey.OemOpenBrackets => "[",
+            InputKey.OemCloseBrackets => "]",
+            InputKey.OemTilde => "`",
+            >= InputKey.D0 and <= InputKey.D9 => ((char)('0' + (gesture.Key - InputKey.D0))).ToString(),
+            >= InputKey.NumPad0 and <= InputKey.NumPad9 => "Num " + (gesture.Key - InputKey.NumPad0),
+            _ => gesture.Key.ToString(),
+        };
+        var m = gesture.KeyModifiers;
+        return (m.HasFlag(KeyModifiers.Control) ? "Ctrl+" : "") + (m.HasFlag(KeyModifiers.Shift) ? "Shift+" : "")
+            + (m.HasFlag(KeyModifiers.Alt) ? "Alt+" : "") + (m.HasFlag(KeyModifiers.Meta) ? "Win+" : "") + name;
+    }
+
+    public static string KeyText(string text) => ParseKeys(text) is { } gesture ? KeyText(gesture) : text;
 
     // {eachfile} makes the command run once per picked item.
     public static bool RunsForEach(string command) => EachCode().IsMatch(Environment.ExpandEnvironmentVariables(command));

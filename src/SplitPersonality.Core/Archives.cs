@@ -29,7 +29,9 @@ public sealed class ArchivePasswordException(bool wrongPassword, string message)
 
 public static class ArchiveFormats
 {
-    private static readonly string[] Extensions = [".zip", ".7z", ".rar", ".tar", ".tgz", ".gz", ".tbz", ".tbz2", ".bz2", ".txz", ".xz"];
+    private static readonly string[] Extensions = [".zip", ".7z", ".rar", ".tar", ".tgz", ".gz", ".tbz", ".tbz2", ".bz2", ".txz", ".xz", ".iso"];
+
+    public static bool IsDiscImage(string path) => path.EndsWith(".iso", StringComparison.OrdinalIgnoreCase);
 
     public static bool IsArchive(string path) => Extensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase));
 
@@ -99,7 +101,8 @@ public static partial class Archives
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         try
         {
-            if (ArchiveFormats.IsZip(path))
+            if (ArchiveFormats.IsDiscImage(path)) items = ReadDisc(path, token);
+            else if (ArchiveFormats.IsZip(path))
             {
                 using var zip = new ZipFile(path);
                 foreach (ZipEntry entry in zip)
@@ -214,7 +217,9 @@ public static partial class Archives
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         try
         {
-            if (ArchiveFormats.IsZip(path))
+            if (ArchiveFormats.IsDiscImage(path))
+                ExtractDisc(path, wanted, (item, open) => WriteFile(item, root, Target(destination, innerBase, item.Key), open, op), op.Token);
+            else if (ArchiveFormats.IsZip(path))
             {
                 using var zip = new ZipFile(path) { Password = password };
                 foreach (ZipEntry entry in zip)

@@ -63,7 +63,7 @@
             <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
         </Style>
-        <Style Selector="MenuFlyoutPresenter, FlyoutPresenter, MenuItem">
+        <Style Selector="MenuFlyoutPresenter, FlyoutPresenter, ContextMenu, MenuItem">
             <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppLineBrush}" />
@@ -116,10 +116,22 @@
         <Style Selector="MenuItem.buttons /template/ ContentPresenter#PART_HeaderPresenter">
             <Setter Property="Grid.Column" Value="0" />
             <Setter Property="Grid.ColumnSpan" Value="5" />
+            <Setter Property="Margin" Value="{DynamicResource AppMenuButtonsMargin}" />
         </Style>
         <Style Selector="MenuItem.buttons Button">
             <Setter Property="MinWidth" Value="{DynamicResource AppMenuButtonWidth}" />
             <Setter Property="Padding" Value="{DynamicResource AppItemPadding}" />
+            <!-- Flat like the menu's own items: nothing at rest, the selection color under the mouse. -->
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="MenuItem.buttons Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AppSelectionBrush}" />
+        </Style>
+        <!-- A dropdown's arrow keeps a faint line before it, so it reads as its own button. -->
+        <Style Selector="MenuItem.buttons Button.arrow">
+            <Setter Property="BorderThickness" Value="1,0,0,0" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppLineBrush}" />
         </Style>
         <!-- Fluent's disabled text matches its disabled fill in some palettes; fade the theme's own text instead. -->
         <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">

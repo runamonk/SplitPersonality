@@ -24,6 +24,7 @@ public partial class CustomizeDialog : Window
         };
         Shown.SelectionChanged += (_, _) => UpdateButtons();
         Hidden.SelectionChanged += (_, _) => UpdateButtons();
+        Filter.TextChanged += (_, _) => ApplyFilter();
         Shown.DoubleTapped += (_, _) => Remove();
         Hidden.DoubleTapped += (_, _) => Add();
     }
@@ -104,8 +105,12 @@ public partial class CustomizeDialog : Window
     {
         var selected = Hidden.SelectedItem is ListBoxItem item ? TagOf(item) : null;
         Hidden.Items.Clear();
-        var used = Keys.SelectMany(MenuItems.Leaves).ToHashSet();
-        foreach (var key in All.Where(k => k == Separator || !MenuItems.Choices(k).Any(used.Contains)))
+        // A command waits here until it's used on its own, even while it's in a dropdown;
+        // a ready-made dropdown waits while no dropdown has any of its choices.
+        var members = Keys.SelectMany(MenuItems.Members).ToList();
+        var singles = members.Where(k => !MenuItems.IsSplit(k)).ToHashSet();
+        var inDropdowns = members.Where(MenuItems.IsSplit).SelectMany(MenuItems.Choices).ToHashSet();
+        foreach (var key in All.Where(k => k == Separator || (MenuItems.IsSplit(k) ? !MenuItems.Choices(k).Any(inDropdowns.Contains) : !singles.Contains(k))))
         {
             var entry = Entry(key);
             Hidden.Items.Add(entry);
@@ -124,6 +129,16 @@ public partial class CustomizeDialog : Window
         Hidden.Items.Clear();
         foreach (var item in items) Hidden.Items.Add(item);
         Hidden.SelectedItem = selected;
+        ApplyFilter();
+    }
+
+    // The box above Available narrows it to names containing what's typed.
+    private void ApplyFilter()
+    {
+        var text = Filter.Text?.Trim() ?? "";
+        foreach (var item in Hidden.Items.OfType<ListBoxItem>())
+            item.IsVisible = text.Length == 0 || TextOf(item).Contains(text, StringComparison.CurrentCultureIgnoreCase);
+        if (Hidden.SelectedItem is ListBoxItem { IsVisible: false }) Hidden.SelectedItem = null;
     }
 
     private List<ListBoxItem> Picked() =>

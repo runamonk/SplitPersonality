@@ -43,7 +43,8 @@
       </StackPanel>
       <StackPanel Grid.Column="2" Spacing="6">
         <TextBlock Classes="heading" Text="AVAILABLE" />
-        <ListBox x:Name="Hidden" Height="360" AutomationProperties.Name="Available" />
+        <TextBox x:Name="Filter" Watermark="Filter" AutomationProperties.Name="Filter available" />
+        <ListBox x:Name="Hidden" Height="322" AutomationProperties.Name="Available" />
       </StackPanel>
     </Grid>
     <TextBlock x:Name="Footnote" TextWrapping="Wrap" Opacity="0.65" />
