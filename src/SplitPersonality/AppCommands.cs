@@ -30,8 +30,9 @@ internal sealed class MenuSpot(MainWindow host, FilePanel panel, bool blank)
     public FileEntry? Current { get; } = panel.Current;
     public LocationKind Kind => panel.Location.Kind;
     public bool Picked => Selected.Count > 0;
-    public bool OtherFolder => host.Other(panel).Location.Kind == LocationKind.Folder;
-    public bool OtherTarget => OtherFolder || host.Other(panel).Location.Kind is LocationKind.Archive or LocationKind.Device;
+    // In single pane there's no other panel to aim at.
+    public bool OtherFolder => !host.SinglePane && host.Other(panel).Location.Kind == LocationKind.Folder;
+    public bool OtherTarget => OtherFolder || !host.SinglePane && host.Other(panel).Location.Kind is LocationKind.Archive or LocationKind.Device;
     public bool OnDevice => Kind == LocationKind.Device || Current != null && Devices.IsDevicePath(Current.Path);
     public bool ArchivesPicked => Kind is LocationKind.Folder or LocationKind.Search && Selected.Any(e => !e.IsFolder && ArchiveFormats.IsArchive(e.Path));
     public string? Folder => OnDevice ? null : Kind == LocationKind.Computer ? Current?.Path
@@ -83,7 +84,11 @@ public partial class MainWindow
         new("SelectAll", "Select all", "M 3,3 L 17,3 L 17,17 L 3,17 Z M 6,10 L 9,13 L 14,7", Do((h, p) => p.SelectAll())) { Shortcut = "Ctrl+A" },
         new("Swap", "Swap panels", "M 3,6 L 17,6 M 13,2 L 17,6 L 13,10 M 17,14 L 3,14 M 7,10 L 3,14 L 7,18", (h, p) => h.SwapPanels()) { Shortcut = "Ctrl+U" },
         new("Mirror", "Same folder in the other panel", "M 2,4 L 8,4 L 8,16 L 2,16 Z M 12,4 L 18,4 L 18,16 L 12,16 Z M 5,10 L 15,10 M 12.5,7.5 L 15,10 L 12.5,12.5",
-            (h, p) => h.MirrorPanel()) { Shortcut = "Ctrl+=", Tip = "Show this folder in the other panel too (Ctrl+=)" },
+            (h, p) => h.MirrorPanel()) { Shortcut = "Ctrl+=", Tip = "Show this folder in the other panel too (Ctrl+=)", InMenu = s => When(!s.Host.SinglePane, "Same folder in the other panel") },
+        new("SinglePane", "Single pane", "M 2,3 L 18,3 L 18,17 L 2,17 Z M 10,3 L 10,17", Do((h, p) => h.ToggleSinglePane()))
+            { Shortcut = "F9", Tip = "Show one panel or both (F9)", InMenu = s => new MenuShow(s.Host.SinglePane ? "Show both panels" : "Single pane") },
+        new("NewWindow", "New window", "M 2,5 L 14,5 L 14,17 L 2,17 Z M 2,8 L 14,8 M 6,2 L 18,2 L 18,14 M 8,11 L 8,15 M 6,13 L 10,13", Do((h, p) => h.NewWindow(p)))
+            { Shortcut = "Ctrl+N", Tip = "Another window, in single pane (Ctrl+N)" },
 
         // Tabs
         new("NewTab", "New tab", "M 2,4 L 18,4 L 18,17 L 2,17 Z M 2,8 L 18,8 M 8,4 L 8,8 M 10,10.5 L 10,15 M 7.75,12.75 L 12.25,12.75",
@@ -132,7 +137,7 @@ public partial class MainWindow
         },
         new("OpenInOtherPanel", "Open in the other panel", "M 2,4 L 8,4 L 8,16 L 2,16 Z M 12,4 L 18,4 L 18,16 L 12,16 Z M 4,8 L 6,8 M 9.5,10 L 15,10 M 13,8 L 15,10 L 13,12",
             async (h, p) => { if (p.Current is { IsFolder: true } c && p.Location.Kind != LocationKind.Archive && !Devices.IsDevicePath(c.Path)) await h.Other(p).Navigate(Location.Place(c.Path) ?? Location.Folder(c.Path)); })
-            { Button = "Open there", InMenu = s => When(s.Current is { IsFolder: true } && s.Kind != LocationKind.Archive && !s.OnDevice, "Open in the other panel") },
+            { Button = "Open there", InMenu = s => When(s.Current is { IsFolder: true } && s.Kind != LocationKind.Archive && !s.OnDevice && !s.Host.SinglePane, "Open in the other panel") },
         new("OpenInNewTab", "Open in new tab", "M 2,6 L 8,6 L 8,3 L 18,3 L 18,17 L 2,17 Z M 2,6 L 18,6 M 10,9 L 10,15 M 7,12 L 13,12",
             (h, p) => h.OpenInNewTabs(p))
         {
@@ -151,7 +156,7 @@ public partial class MainWindow
             {
                 LocationKind.Folder or LocationKind.Search => new MenuShow("Copy to the other panel", s.OtherTarget),
                 LocationKind.Archive => new MenuShow("Copy to the other panel", s.OtherFolder),
-                LocationKind.Device => new MenuShow("Copy to the other panel", s.OtherFolder || s.Host.Other(s.Panel).Location.Kind == LocationKind.Device),
+                LocationKind.Device => new MenuShow("Copy to the other panel", s.OtherFolder || !s.Host.SinglePane && s.Host.Other(s.Panel).Location.Kind == LocationKind.Device),
                 _ => null
             }
         },
@@ -162,7 +167,7 @@ public partial class MainWindow
             {
                 LocationKind.Folder or LocationKind.Search => new MenuShow("Move to the other panel", s.OtherTarget),
                 LocationKind.Archive => new MenuShow("Move to the other panel", s.OtherFolder),
-                LocationKind.Device => new MenuShow("Move to the other panel", s.OtherFolder || s.Host.Other(s.Panel).Location.Kind == LocationKind.Device),
+                LocationKind.Device => new MenuShow("Move to the other panel", s.OtherFolder || !s.Host.SinglePane && s.Host.Other(s.Panel).Location.Kind == LocationKind.Device),
                 _ => null
             }
         },

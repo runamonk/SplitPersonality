@@ -24,18 +24,41 @@ class Program
         Environment.SetEnvironmentVariable("ELECTRON_RUN_AS_NODE", null);
         // Held for the whole run, so a later copy can tell one is already open.
         using var running = new Mutex(false, InstanceName, out var first);
+        OwnsSession = first;
         var settings = AppSettings.Read();
-        if (!first && !settings.AllowMultipleCopies && ShowOpenCopy()) return;
+        // From the taskbar menu: a folder for a new tab, or quick open.
+        var request = args.Contains(QuickOpen) ? QuickOpen : args.FirstOrDefault(a => a.StartsWith(OpenFolder, StringComparison.Ordinal));
+        if (!first && !settings.AllowMultipleCopies && !args.Contains(NewWindow) && ShowOpenCopy(request)) return;
+        Ask(request);
         // Not under a debugger: the elevated copy would run without it, and this one would just quit.
         // Nor when the folder opener already asked and was told no.
         if (settings.RunAsAdministrator && !Elevation.IsAdministrator && !System.Diagnostics.Debugger.IsAttached && !args.Contains(NoElevate)
             && Elevation.Restart(args, running)) return;
-        ListenForCopies();
+        // A Ctrl+N window leaves folders from Explorer and the taskbar to the main one.
+        if (first || !args.Contains(NewWindow)) ListenForCopies();
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
     // Matches SplitPersonalityOpen's NoElevate.
     internal const string NoElevate = "--no-elevate";
+
+    // New window (Ctrl+N): another copy, in single pane, even when only one copy is allowed.
+    internal const string NewWindow = "--new-window";
+
+    // Taskbar menu requests: --open=<folder> opens it in a new tab, --quick-open shows quick open.
+    internal const string OpenFolder = "--open=", QuickOpen = "--quick-open";
+    private static int _quickOpen;
+    internal static bool TakeQuickOpen() => Interlocked.Exchange(ref _quickOpen, 0) == 1;
+
+    private static void Ask(string? request)
+    {
+        if (request == QuickOpen) Interlocked.Exchange(ref _quickOpen, 1);
+        else if (request?.StartsWith(OpenFolder, StringComparison.Ordinal) == true && request.Length > OpenFolder.Length) FoldersToOpen.Enqueue(request[OpenFolder.Length..]);
+        else if (request is { Length: > 0 } && !request.StartsWith("--", StringComparison.Ordinal)) FoldersToOpen.Enqueue(request);
+    }
+
+    // The first copy saves the tabs, layout and window size; later ones would overwrite them with their own.
+    internal static bool OwnsSession { get; private set; } = true;
 
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()
@@ -44,15 +67,16 @@ class Program
             .LogToTrace();
 
     // False when the open copy doesn't answer, so this one starts instead of doing nothing.
-    private static bool ShowOpenCopy()
+    private static bool ShowOpenCopy(string? request)
     {
         try
         {
             // Lets the open copy take the foreground; Windows only allows that with this process's say-so.
             if (OperatingSystem.IsWindows()) AllowSetForegroundWindow(-1);
             using var pipe = new NamedPipeClientStream(".", InstanceName, PipeDirection.Out);
-            // Connecting is the whole message; the open copy hangs up straight away.
+            // Connecting alone just brings it forward.
             pipe.Connect(2000);
+            if (request is { Length: > 0 }) pipe.Write(Encoding.UTF8.GetBytes(request));
             return true;
         }
         catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException) { return false; }
@@ -74,8 +98,8 @@ class Program
                         NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly);
                 pipe.WaitForConnection();
                 using var reader = new StreamReader(pipe, Encoding.UTF8);
-                var folder = ReadMessage(reader);
-                if (folder.Length > 0) FoldersToOpen.Enqueue(folder);
+                // A folder from SplitPersonalityOpen.exe, or a taskbar menu request.
+                Ask(ReadMessage(reader));
                 // Not before Avalonia is up: touching the dispatcher from here would make this thread the UI
                 // thread, and startup would then fail. The window opens what's queued once it's open.
                 if (Application.Current != null) Dispatcher.UIThread.Post(ShowMainWindow);

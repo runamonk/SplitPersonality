@@ -303,6 +303,8 @@ public partial class MainWindow
 
     private async Task CopyOrMove(bool move)
     {
+        // With one panel there's nowhere opposite, so it asks where to.
+        if (_single) { await CopyOrMoveAs(move); return; }
         var source = _active;
         var target = Other(source);
         var selected = source.SelectedEntries;
@@ -359,7 +361,7 @@ public partial class MainWindow
         if (selected.Count == 0) return;
         if (source.Location.Kind is not (LocationKind.Folder or LocationKind.Search) || selected.Any(e => e.IsDrive)) { ShowNotice("Copy as and Move as work on files and folders on disk."); return; }
         // From search results with no folder opposite, the first one's own folder.
-        var folder = Other(source).Location.Kind == LocationKind.Folder ? Other(source).Location.Path
+        var folder = !_single && Other(source).Location.Kind == LocationKind.Folder ? Other(source).Location.Path
             : source.Location.Kind == LocationKind.Search ? Path.GetDirectoryName(selected[0].Path)! : source.Location.Path;
         var verb = move ? "Move" : "Copy";
         var sources = selected.Select(e => e.Path).ToList();
@@ -547,7 +549,7 @@ public partial class MainWindow
         var panel = _active;
         if (panel.Location.Kind == LocationKind.Archive)
         {
-            if (Other(panel).Location.Kind != LocationKind.Folder) { ShowNotice("Open a folder in the other panel first."); return; }
+            if (_single || Other(panel).Location.Kind != LocationKind.Folder) { ShowNotice(_single ? "Single pane has no other panel; Extract here works." : "Open a folder in the other panel first."); return; }
             var entries = panel.SelectedEntries;
             if (entries.Count == 0 && panel.Archive != null) entries = panel.Archive.List(panel.Location.Inner);
             await ExtractFromPanel(panel, entries, Other(panel).Location.Path, confirm: true);
@@ -557,7 +559,7 @@ public partial class MainWindow
         if (archives.Count == 0) { ShowNotice("Pick one or more archives to extract."); return; }
         if (where == ExtractTo.OtherPanel)
         {
-            if (Other(panel).Location.Kind != LocationKind.Folder) { ShowNotice("Open a folder in the other panel first."); return; }
+            if (_single || Other(panel).Location.Kind != LocationKind.Folder) { ShowNotice(_single ? "Single pane has no other panel; Extract here works." : "Open a folder in the other panel first."); return; }
             await ExtractArchiveFiles(archives.Select(a => a.Path).ToList(), Other(panel).Location.Path, ownFolder: true);
             return;
         }
@@ -626,7 +628,7 @@ public partial class MainWindow
         var panel = _active;
         var selected = panel.SelectedEntries;
         if (panel.Location.Kind != LocationKind.Folder || selected.Count == 0) { ShowNotice("Pick files or folders to put in an archive."); return; }
-        var other = Other(panel).Location.Kind == LocationKind.Folder ? Other(panel).Location.Path : null;
+        var other = !_single && Other(panel).Location.Kind == LocationKind.Folder ? Other(panel).Location.Path : null;
         var suggested = selected.Count == 1 ? StripArchiveExtension(selected[0].Name) : new DirectoryInfo(panel.Location.Path).Name is { Length: > 0 } folder ? folder : "Archive";
         var choice = await ShowOwnedDialogAsync<CreateArchiveDialog.Result?>(new CreateArchiveDialog(_settings.Archives ?? new(), suggested, panel.Location.Path, other, selected.Count));
         if (choice == null) return;
@@ -644,7 +646,7 @@ public partial class MainWindow
         var panel = _active;
         if (panel.Location.Kind != LocationKind.Folder) { ShowNotice("New archives go in a folder on disk."); return; }
         var here = panel.Location.Path;
-        var other = Other(panel).Location.Kind == LocationKind.Folder ? Other(panel).Location.Path : null;
+        var other = !_single && Other(panel).Location.Kind == LocationKind.Folder ? Other(panel).Location.Path : null;
         var defaults = _settings.Archives ?? new();
         var extension = ArchiveFormats.Extension(defaults.Format);
         var name = "New archive";
@@ -994,8 +996,10 @@ public partial class MainWindow
         static bool OnDisk(FilePanel p) => p.Location.Kind is LocationKind.Folder or LocationKind.Computer or LocationKind.Search;
         // In results, the folder is the one the result under the cursor is in.
         static string? FolderOf(FilePanel p) => p.Location.Kind == LocationKind.Search ? Path.GetDirectoryName(p.Current?.Path) : p.Location.DiskFolder;
+        // In single pane the hidden panel isn't "the other one" for {other} and the like.
         var other = Other(panel);
-        var otherFile = OnDisk(other) ? other.Current?.Path : null;
+        var otherFile = !_single && OnDisk(other) ? other.Current?.Path : null;
+        var otherFolder = _single ? null : FolderOf(other);
         CommandContext context;
         if (forFolder || place != null)
         {
@@ -1003,10 +1007,10 @@ public partial class MainWindow
             // folder for the file codes to stand for, though {folder} still is the archive's.
             var at = place ?? panel.Location;
             var itself = at.Kind == LocationKind.Folder || at.Kind == LocationKind.Search && Directory.Exists(at.Path) ? at.Path : null;
-            context = new CommandContext(itself ?? at.DiskFolder, FolderOf(other), itself, itself == null ? [] : [itself], otherFile);
+            context = new CommandContext(itself ?? at.DiskFolder, otherFolder, itself, itself == null ? [] : [itself], otherFile);
         }
         else
-            context = new CommandContext(FolderOf(panel), FolderOf(other),
+            context = new CommandContext(FolderOf(panel), otherFolder,
                 OnDisk(panel) ? panel.Current?.Path : null, OnDisk(panel) ? panel.SelectedEntries.Select(e => e.Path).ToList() : [], otherFile);
         if (CustomCommands.RunsForEach(command.Command))
         {

@@ -48,6 +48,7 @@ public partial class SettingsDialog : Window
         LeftFolder.Text = startup.LeftFolder;
         RightFolder.Text = startup.RightFolder;
         AllowMultipleCopies.IsChecked = settings.AllowMultipleCopies;
+        SinglePane.IsChecked = settings.SinglePane;
         RunAsAdministrator.IsChecked = settings.RunAsAdministrator;
         if (OperatingSystem.IsWindows())
         {
@@ -467,6 +468,7 @@ public partial class SettingsDialog : Window
         {
             Startup = new StartupSettings(!fixedFolders, Blank(LeftFolder.Text), Blank(RightFolder.Text)),
             AllowMultipleCopies = AllowMultipleCopies.IsChecked == true,
+            SinglePane = SinglePane.IsChecked == true,
             RunAsAdministrator = RunAsAdministrator.IsChecked == true,
             Updates = (_settings.Updates ?? new()) with { CheckOnStartup = CheckOnStartup.IsChecked == true, EveryDays = (int)(EveryDays.Value ?? 0) },
             Display = new DisplaySettings(ShowHidden.IsChecked == true, ShowSystem.IsChecked == true, FoldersFirst.IsChecked == true,
