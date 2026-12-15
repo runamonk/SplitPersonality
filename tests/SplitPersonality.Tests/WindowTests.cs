@@ -729,8 +729,7 @@ public sealed class WindowTests : IDisposable
         // Ctrl+Z puts each one's own date back.
         left.FocusList();
         Key(window, Avalonia.Input.Key.Z, RawInputModifiers.Control);
-        await Settle(() => File.GetLastWriteTime(notes) == new DateTime(2001, 1, 1));
-        Assert.NotEqual(new DateTime(2020, 5, 6, 7, 8, 9), File.GetLastWriteTime(report));
+        await Settle(() => File.GetLastWriteTime(notes) == new DateTime(2001, 1, 1) && File.GetLastWriteTime(report) != new DateTime(2020, 5, 6, 7, 8, 9));
         File.SetLastWriteTime(notes, new DateTime(2020, 5, 6, 7, 8, 9));
 
         // A bad date changes nothing and keeps the window open.
