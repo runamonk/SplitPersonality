@@ -1550,6 +1550,65 @@ public sealed class WindowTests : IDisposable
     // Only the name picks a row; beside it is the folder: a click clears the selection, a right-click doesn't pick
     // the row and its menu is the folder's, and a double-click does nothing. Turned off, the whole row counts.
     [AvaloniaFact]
+    public async Task SinglePaneHidesTheOtherPanelAndIsRemembered()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var right = Panel(window, "RightPanel");
+        left.List.SelectedItem = ((IList<FileRow>)left.List.ItemsSource!).First(r => r.Name == "notes.md");
+        Assert.Equal("Copy to the other panel", MainWindow.FindCommand("CopyToOther")!.InMenu!(new MenuSpot(window, left, blank: false)) is { Enabled: true } shown ? shown.Label : null);
+
+        Key(window, Avalonia.Input.Key.F9);
+        Assert.True(window.SinglePane);
+        Assert.True(left.IsVisible);
+        Assert.False(right.IsVisible);
+        // Nothing aims at the hidden panel.
+        Assert.False(MainWindow.FindCommand("CopyToOther")!.InMenu!(new MenuSpot(window, left, blank: false))!.Enabled);
+        Assert.Null(MainWindow.FindCommand("OpenInOtherPanel")!.InMenu!(new MenuSpot(window, left, blank: false)));
+        // Tab shows the other panel's tabs in its place.
+        Key(window, Avalonia.Input.Key.Tab);
+        Assert.Same(right, window.Active);
+        Assert.True(right.IsVisible);
+        Assert.False(left.IsVisible);
+        Key(window, Avalonia.Input.Key.Tab);
+
+        window.Close();
+        Assert.True(AppSettings.Read(SettingsFile).SinglePane);
+        var again = new MainWindow(Left, Right, SettingsFile);
+        _windows.Add(again);
+        again.Show();
+        await Settle(() => Panel(again, "LeftPanel").Location.Path == Left);
+        Assert.True(again.SinglePane);
+        Assert.False(Panel(again, "RightPanel").IsVisible);
+        Key(again, Avalonia.Input.Key.F9);
+        Assert.True(Panel(again, "RightPanel").IsVisible);
+        Assert.False(AppSettings.Read(SettingsFile).SinglePane);
+        // The Settings checkbox does the same.
+        again.ApplySettings(AppSettings.Read(SettingsFile) with { SinglePane = true });
+        Assert.True(again.SinglePane);
+        Assert.False(Panel(again, "RightPanel").IsVisible);
+    }
+
+    // A new window starts single, on its folder alone, and leaves the saved tabs and layout alone.
+    [AvaloniaFact]
+    public async Task ANewWindowDoesNotSaveItsSession()
+    {
+        var other = Path.Combine(Left, "photos");
+        new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false), Left: new PanelState(Left, Tabs: [new PanelState(Left), new PanelState(Right)], ActiveTab: 0)).Save(SettingsFile);
+        var window = new MainWindow(other, null, SettingsFile, newWindow: true);
+        _windows.Add(window);
+        window.Show();
+        var left = Panel(window, "LeftPanel");
+        await Settle(() => left.Location.Path == other);
+        Assert.True(window.SinglePane);
+        Assert.Equal(1, left.TabCount);
+        window.Close();
+        var saved = AppSettings.Read(SettingsFile);
+        Assert.False(saved.SinglePane);
+        Assert.Equal([Left, Right], saved.Left!.Tabs!.Select(t => t.Path));
+    }
+
+    [AvaloniaFact]
     public async Task OnlyTheNamePicksARow()
     {
         var window = await Open();

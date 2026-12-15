@@ -253,6 +253,17 @@ With nothing typed, the folder you were in before this one is picked, so Ctrl+Sh
 A drive letter on its own (`C:`) means that drive.
 Settings can include files too, change the result limit and exclude folders.
 
+### Single pane and more windows
+
+- F9 (or Settings > General > Show a single panel) shows one panel instead of two. The other keeps its tabs, out of
+  sight; Tab swaps to it, and F9 again brings both back. It stays the way you left it.
+- With one panel, F5/F6 ask where to (as Copy as and Move as do), and menu items aimed at the other panel stay out of
+  the way. Drag files between windows instead.
+- Ctrl+N opens another window in single pane on this folder, even when only one copy is allowed. Only the first
+  window saves its tabs, layout and size, so a second one closing doesn't overwrite them, and folders sent from
+  Explorer or the taskbar go to the first window.
+- Right-click SP's taskbar button for its recent folders (each opens in a new tab), New window and Quick open.
+
 ### Keys
 
 | Key | Does |
@@ -285,6 +296,8 @@ Settings can include files too, change the result limit and exclude folders.
 | Ctrl+Enter | Open picked folders in new tabs |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+= | Show this folder in the other panel |
+| F9 | Single pane: one panel or both |
+| Ctrl+N | New window, in single pane |
 | Alt+Enter | Properties |
 | Shift+F4 | New file |
 | Ctrl+Z | Undo |
@@ -296,7 +309,7 @@ Typing letters in a list jumps to the first matching name.
 
 Ctrl+, or the gear in the bottom bar. Apply saves without closing.
 
-- **General**: open last time's folders or fixed ones, allow more than one copy, always run as administrator
+- **General**: open last time's folders or fixed ones, allow more than one copy, a single panel, always run as administrator
   (which stops Windows letting you drag files in from Explorer), open folders instead of File Explorer, update checks.
 - **Panels**: hidden and system files, folders first, exact sizes,
   clearing the filter on folder change, auto-refresh, where tabs go, when to ask before opening many tabs, and buttons for the toolbar and menu windows.

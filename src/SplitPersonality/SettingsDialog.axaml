@@ -52,6 +52,8 @@
           <TextBlock Classes="heading" Text="WINDOWS" Margin="0,10,0,0" />
           <CheckBox x:Name="AllowMultipleCopies" Content="Allow more than one copy of Split Personality" />
           <TextBlock Classes="hint" Text="Otherwise starting it again brings the open window forward." />
+          <CheckBox x:Name="SinglePane" Content="Show a single panel" Margin="0,6,0,0" />
+          <TextBlock Classes="hint" TextWrapping="Wrap" Text="F9 switches between one panel and two. Ctrl+N opens another window with a single panel, even when only one copy is allowed." />
           <CheckBox x:Name="RunAsAdministrator" Content="Always run as administrator" Margin="0,6,0,0" />
           <TextBlock Classes="hint" TextWrapping="Wrap" Text="Asks Windows for admin rights each time it starts, from the next start. Windows then blocks dragging files in from Explorer. Without this, a copy or move that needs admin rights asks for them on its own." />
           <CheckBox x:Name="ReplaceExplorer" Content="Open folders in Split Personality instead of File Explorer" Margin="0,6,0,0" />

@@ -379,9 +379,9 @@ public partial class FilePanel
             face.Opacity = showing ? 1 : 0.7;
             await DropOnto(e, place, folder, face);
         });
-        MenuItem Item(string header, Func<Task> action, string? gesture = null)
+        MenuItem Item(string header, Func<Task> action, string? gesture = null, bool visible = true)
         {
-            var item = new MenuItem { Header = header, InputGesture = gesture == null ? null : KeyGesture.Parse(gesture) };
+            var item = new MenuItem { Header = header, InputGesture = gesture == null ? null : KeyGesture.Parse(gesture), IsVisible = visible };
             item.Click += async (_, _) => { await Run(action); FocusList(); };
             return item;
         }
@@ -390,7 +390,7 @@ public partial class FilePanel
             Items =
             {
                 Item("New tab", () => NewTab(showing ? null : tab.Location), "Ctrl+T"),
-                Item("Move to the other panel", () => MoveTabToOther(tab)),
+                Item("Move to the other panel", () => MoveTabToOther(tab), visible: Host?.SinglePane != true),
                 Item("Close tab", () => CloseTab(tab), "Ctrl+W"),
                 Item("Close the other tabs", () => CloseOtherTabs(tab))
             }

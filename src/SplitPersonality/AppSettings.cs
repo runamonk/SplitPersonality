@@ -12,7 +12,7 @@ namespace SplitPersonality;
 internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = null,
     int? WindowX = null, int? WindowY = null, double? WindowWidth = null, double? WindowHeight = null, bool WindowMaximized = false,
     bool AllowMultipleCopies = false, bool RunAsAdministrator = false, UpdateSettings? Updates = null,
-    PanelState? Left = null, PanelState? Right = null, bool RightActive = false, double? LeftShare = null,
+    PanelState? Left = null, PanelState? Right = null, bool RightActive = false, double? LeftShare = null, bool SinglePane = false,
     StartupSettings? Startup = null, DisplaySettings? Display = null, OperationSettings? Operations = null,
     ArchiveSettings? Archives = null, QuickOpenSettings? QuickOpen = null, ProgramSettings? Programs = null,
     string[]? Favorites = null, string[]? RecentFolders = null, CustomCommand[]? Commands = null, bool DefaultFavoritesAdded = false,

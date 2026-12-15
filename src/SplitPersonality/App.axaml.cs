@@ -15,9 +15,10 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            // SplitPersonality.exe [left folder] [right folder]
-            var args = desktop.Args ?? [];
-            desktop.MainWindow = new MainWindow(args.ElementAtOrDefault(0), args.ElementAtOrDefault(1));
+            // SplitPersonality.exe [--new-window] [left folder] [right folder]
+            var given = desktop.Args ?? [];
+            var args = given.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToArray();
+            desktop.MainWindow = new MainWindow(args.ElementAtOrDefault(0), args.ElementAtOrDefault(1), newWindow: given.Contains(Program.NewWindow) && !Program.OwnsSession);
         }
 
         base.OnFrameworkInitializationCompleted();

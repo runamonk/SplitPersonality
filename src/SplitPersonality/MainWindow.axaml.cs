@@ -24,6 +24,10 @@ public partial class MainWindow : Window
     private Size _normalSize;
     private bool _closed, _inDialog, _closeConfirmed;
     private readonly (string? Left, string? Right) _startPaths;
+    // One panel shown instead of two; the other keeps its tabs. Share is the left panel's part of two.
+    private bool _single;
+    private double _share = 0.5;
+    private readonly bool _newWindow;
     // Drive letters as last seen, so a USB stick or card plugged in (or pulled out) shows up by itself.
     private string[] _drives = Environment.GetLogicalDrives();
     private readonly DispatcherTimer _driveCheck = new() { Interval = TimeSpan.FromSeconds(2) };
@@ -31,9 +35,10 @@ public partial class MainWindow : Window
     public MainWindow() : this(null, null) { }
 
     // Tests pass their own folders and settings file.
-    internal MainWindow(string? left, string? right, string? settingsPath = null)
+    internal MainWindow(string? left, string? right, string? settingsPath = null, bool newWindow = false)
     {
         _settingsPath = settingsPath;
+        _newWindow = newWindow;
         _settings = AppSettings.Read(settingsPath);
         Everything.Instance = _settings.Search?.EverythingInstance;
         if (_settings.Programs != null) Remember(s => s.MovePrograms());
@@ -53,9 +58,13 @@ public partial class MainWindow : Window
         RightPanel.Host = this;
         LeftPanel.SetSort(_settings.Left?.Sort ?? SortColumn.Name, _settings.Left?.Descending ?? false);
         RightPanel.SetSort(_settings.Right?.Sort ?? SortColumn.Name, _settings.Right?.Descending ?? false);
-        _active = _settings.RightActive ? RightPanel : LeftPanel;
+        _active = _settings.RightActive && !newWindow ? RightPanel : LeftPanel;
         _active.IsActive = true;
+        _single = _settings.SinglePane || newWindow;
+        _share = Math.Clamp(_settings.LeftShare ?? 0.5, 0.15, 0.85);
         RestoreWindowBounds();
+        // Not right on top of the window it came from.
+        if (newWindow) Position += new PixelPoint(40, 40);
         ApplyDisplaySettings();
         Opened += async (_, _) =>
         {
@@ -72,6 +81,7 @@ public partial class MainWindow : Window
             OpenSentFolders();
             // Tests bring their own settings file, and must leave Windows' folder handling alone.
             if (settingsPath == null) RepairExplorerIntegration();
+            UpdateJumpListSoon();
         };
         _driveCheck.Tick += async (_, _) => await DrivesChanged();
         PositionChanged += (_, _) =>
@@ -97,10 +107,12 @@ public partial class MainWindow : Window
                 });
                 return;
             }
+            // A second copy's size would overwrite the first copy's.
+            if (!Program.OwnsSession || _newWindow) return;
             SaveWindowBounds();
             SavePanels();
         };
-        Closed += (_, _) => { _closed = true; _driveCheck.Stop(); CleanOpenedCopies(); };
+        Closed += (_, _) => { _closed = true; _driveCheck.Stop(); _jumpListTimer?.Stop(); CleanOpenedCopies(); };
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
         ApplyTheme();
     }
@@ -138,6 +150,31 @@ public partial class MainWindow : Window
             }
         }
         finally { _openingSent = false; }
+        if (Program.TakeQuickOpen()) await QuickOpen();
+    }
+
+    // Rebuilt a moment after the recent folders change, not on every folder opened.
+    private DispatcherTimer? _jumpListTimer;
+
+    private void UpdateJumpListSoon()
+    {
+        // Tests use their own settings and leave the real taskbar alone.
+        if (_settingsPath != null || !OperatingSystem.IsWindows()) return;
+        if (_jumpListTimer == null)
+        {
+            _jumpListTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            _jumpListTimer.Tick += (_, _) =>
+            {
+                _jumpListTimer.Stop();
+                var app = Path.Combine(AppContext.BaseDirectory, "SplitPersonality.exe");
+                if (!File.Exists(app)) return;
+                // One taken off the taskbar menu is forgotten here too, or the next rebuild would put it back.
+                var gone = JumpList.Update(app, (_settings.RecentFolders ?? []).Take(10).ToList());
+                if (gone.Count > 0) Remember(s => s with { RecentFolders = s.RecentFolders?.Where(f => !gone.Contains(f, PathRules.Comparer)).ToArray() });
+            };
+        }
+        _jumpListTimer.Stop();
+        _jumpListTimer.Start();
     }
 
     // The picked folders (and drives) in new tabs after this one. One goes straight to its tab;
@@ -176,8 +213,9 @@ public partial class MainWindow : Window
                     return;
             await panel.Navigate(Location.Computer, record: false);
         }
-        if (startup.RememberFolders && _settings.Left is { Tabs.Length: > 1 } left) LeftPanel.RestoreTabs(left.Tabs!, left.ActiveTab);
-        if (startup.RememberFolders && _settings.Right is { Tabs.Length: > 1 } right) RightPanel.RestoreTabs(right.Tabs!, right.ActiveTab);
+        // A new window starts on its folder alone, not with the first window's tabs.
+        if (!_newWindow && startup.RememberFolders && _settings.Left is { Tabs.Length: > 1 } left) LeftPanel.RestoreTabs(left.Tabs!, left.ActiveTab);
+        if (!_newWindow && startup.RememberFolders && _settings.Right is { Tabs.Length: > 1 } right) RightPanel.RestoreTabs(right.Tabs!, right.ActiveTab);
         await Open(LeftPanel, _startPaths.Left, startup.LeftFolder, _settings.Left);
         await Open(RightPanel, _startPaths.Right, startup.RightFolder, _settings.Right);
         _active.FocusList();
@@ -189,9 +227,55 @@ public partial class MainWindow : Window
         _active.IsActive = false;
         _active = panel;
         panel.IsActive = true;
+        // In single pane the panel in use is the one shown, so Tab flips to the other's tabs.
+        if (_single) ShowPanes();
     }
 
     internal FilePanel Active => _active;
+    internal bool SinglePane => _single;
+
+    internal void ToggleSinglePane()
+    {
+        if (!_single) _share = CurrentShare();
+        _single = !_single;
+        ShowPanes();
+        // Saved now, so Settings shows it; a second window keeps its own.
+        if (Program.OwnsSession && !_newWindow) Remember(s => s with { SinglePane = _single });
+        _active.FocusList();
+        StatusText.Text = _single ? "Single pane (F9 shows both)" : "Both panels";
+    }
+
+    // The left panel's part of the width, as the splitter left it.
+    private double CurrentShare() =>
+        PanelsGrid.ColumnDefinitions[0].ActualWidth is var left and > 0 && PanelsGrid.ColumnDefinitions[2].ActualWidth is var right and > 0
+            ? left / (left + right) : _share;
+
+    private void ShowPanes()
+    {
+        LeftPanel.IsVisible = !_single || _active == LeftPanel;
+        RightPanel.IsVisible = !_single || _active == RightPanel;
+        PanelSplitter.IsVisible = !_single;
+        PanelsGrid.ColumnDefinitions[0].Width = !LeftPanel.IsVisible ? new GridLength(0) : new GridLength(_single ? 1 : _share, GridUnitType.Star);
+        PanelsGrid.ColumnDefinitions[2].Width = !RightPanel.IsVisible ? new GridLength(0) : new GridLength(_single ? 1 : 1 - _share, GridUnitType.Star);
+        foreach (var panel in new[] { LeftPanel, RightPanel }) panel.UpdateTabs();
+        UpdateSharedTabs();
+    }
+
+    // Another copy, in single pane, on this panel's folder.
+    internal void NewWindow(FilePanel panel)
+    {
+        var folder = panel.Location.Kind == LocationKind.Search ? panel.Location.Search?.Query.Root : panel.Location.DiskFolder;
+        // Run from VS Code the process is dotnet.exe, so it's the app's own exe beside it.
+        var app = Path.Combine(AppContext.BaseDirectory, "SplitPersonality.exe");
+        if (!File.Exists(app)) app = Environment.ProcessPath ?? "";
+        if (app.Length == 0) return;
+        var start = new ProcessStartInfo(app) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory };
+        start.ArgumentList.Add(Program.NewWindow);
+        start.ArgumentList.Add(Program.NoElevate);
+        if (folder != null && Directory.Exists(folder)) start.ArgumentList.Add(folder);
+        try { Process.Start(start)?.Dispose(); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice("Couldn't open a new window: " + e.Message); }
+    }
 
     // The bar between the panels, when tabs go there and either panel has more than one.
     internal void UpdateSharedTabs()
@@ -199,7 +283,7 @@ public partial class MainWindow : Window
         SharedTabs.Child = null;
         SharedTabs.IsVisible = false;
         if ((_settings.Display?.Tabs ?? TabPlacement.Top) != TabPlacement.Center) return;
-        var strips = new[] { LeftPanel.TabStrip(upright: true), RightPanel.TabStrip(upright: true) }.OfType<StackPanel>().ToList();
+        var strips = new[] { LeftPanel, RightPanel }.Where(p => p.IsVisible).Select(p => p.TabStrip(upright: true)).OfType<StackPanel>().ToList();
         if (strips.Count == 0) return;
         var bar = new StackPanel { Spacing = 8 };
         foreach (var strip in strips)
@@ -224,7 +308,10 @@ public partial class MainWindow : Window
 
     internal void FolderOpened(FilePanel panel)
     {
-        if (panel.Location.Kind == LocationKind.Folder) Remember(s => s.RememberFolder(panel.Location.Path));
+        if (panel.Location.Kind != LocationKind.Folder) return;
+        var before = _settings.RecentFolders?.FirstOrDefault();
+        Remember(s => s.RememberFolder(panel.Location.Path));
+        if (!PathRules.AreEqual(before ?? "", panel.Location.Path)) UpdateJumpListSoon();
     }
 
     internal void ToggleFavorite(FilePanel panel)
@@ -273,14 +360,16 @@ public partial class MainWindow : Window
 
     internal void SavePanels()
     {
-        var share = PanelsGrid.ColumnDefinitions[0].ActualWidth is var left and > 0 && PanelsGrid.ColumnDefinitions[2].ActualWidth is var right and > 0
-            ? left / (left + right) : 0.5;
+        // Only the first copy keeps the tabs and layout; sorting saves too, not just closing.
+        if (!Program.OwnsSession || _newWindow) return;
+        var share = _single ? _share : CurrentShare();
         Remember(s => s with
         {
             Left = LeftPanel.SaveState(),
             Right = RightPanel.SaveState(),
             RightActive = _active == RightPanel,
-            LeftShare = share
+            LeftShare = share,
+            SinglePane = _single
         });
     }
 
@@ -326,9 +415,9 @@ public partial class MainWindow : Window
     private void ApplyDisplaySettings()
     {
         DensityStyles.Apply(_settings.Display?.Density ?? Density.Comfortable);
-        var share = Math.Clamp(_settings.LeftShare ?? 0.5, 0.15, 0.85);
-        PanelsGrid.ColumnDefinitions[0].Width = new GridLength(share, GridUnitType.Star);
-        PanelsGrid.ColumnDefinitions[2].Width = new GridLength(1 - share, GridUnitType.Star);
+        // Keeps the split as dragged; with one panel shown it's the one kept from before.
+        if (!_single) _share = CurrentShare();
+        ShowPanes();
         foreach (var panel in new[] { LeftPanel, RightPanel })
         {
             panel.ResetWatcher();
@@ -508,8 +597,10 @@ public partial class MainWindow : Window
             Updates = (result.Updates ?? new()) with { LastCheckUtc = saved.Updates?.LastCheckUtc },
             Startup = result.Startup, Display = result.Display, Operations = result.Operations,
             Archives = result.Archives, QuickOpen = result.QuickOpen, Search = result.Search,
-            Commands = result.Commands
+            Commands = result.Commands, SinglePane = result.SinglePane
         });
+        // A second window keeps its own; F9 still switches it.
+        if (Program.OwnsSession && !_newWindow && _single != _settings.SinglePane) ToggleSinglePane();
         ShowChangedSettings();
         StatusText.Text = "Settings saved";
     }
@@ -692,6 +783,8 @@ public partial class MainWindow : Window
             (Key.F5, _) when shift => () => CopyOrMoveAs(move: false),
             (Key.F6, _) when shift => () => CopyOrMoveAs(move: true),
             (Key.F2, false) when none => Rename,
+            (Key.F9, _) when none => () => { ToggleSinglePane(); return Task.CompletedTask; },
+            (Key.N, _) when ctrl => () => { NewWindow(_active); return Task.CompletedTask; },
             (Key.F7, _) when none => NewFolder,
             (Key.N, _) when ctrlShift => NewFolder,
             (Key.F8, _) when none => () => Delete(permanently: false),
