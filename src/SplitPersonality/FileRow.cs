@@ -40,8 +40,11 @@ public sealed class FileRow : INotifyPropertyChanged
             _working = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SizeLabel)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShortSizeLabel)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Measuring)));
         }
     }
+    // Shows the bar under the size while it's being worked out.
+    public bool Measuring => _working != null;
 
     // A folder's size, once Calculate sizes has worked it out.
     internal long? FolderSize

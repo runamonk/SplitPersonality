@@ -144,7 +144,12 @@
           <DataGridTemplateColumn Header="Size" Width="90" SortMemberPath="Size" CanUserSort="True">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="local:FileRow">
-                <local:FitText Long="{Binding SizeLabel}" Short="{Binding ShortSizeLabel}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="4,0,10,0" Opacity="0.85" />
+                <Grid>
+                  <local:FitText Long="{Binding SizeLabel}" Short="{Binding ShortSizeLabel}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="4,0,10,0" Opacity="0.85"
+                                 FontFeatures="+tnum" />
+                  <ProgressBar IsVisible="{Binding Measuring}" IsIndeterminate="{Binding Measuring}" VerticalAlignment="Bottom" Margin="6,0,10,2"
+                               Height="2" MinHeight="2" MinWidth="0" Foreground="{DynamicResource AppAccentBrush}" Background="Transparent" />
+                </Grid>
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
@@ -171,7 +176,7 @@
 
     <Border Grid.Row="5" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="0,1,0,0" Padding="10,5">
       <!-- A set height, so the filter's button doesn't make this bar taller than the other panel's. -->
-      <Grid ColumnDefinitions="Auto,*" Height="16">
+      <Grid ColumnDefinitions="Auto,*,Auto" Height="16">
         <!-- Shown while the list is filtered: * starts a filter, typing narrows it, Esc clears it. -->
         <StackPanel x:Name="FilterChip" Orientation="Horizontal" Spacing="8" Margin="0,0,14,0" IsVisible="False">
           <TextBlock x:Name="FilterLabel" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppAccentBrush}" VerticalAlignment="Center" />
@@ -180,6 +185,9 @@
                   ToolTip.Tip="Clear the filter (Esc)" AutomationProperties.Name="Clear the filter" Click="ClearFilter_Click" />
         </StackPanel>
         <TextBlock x:Name="StatusText" Grid.Column="1" FontSize="11" Opacity="0.7" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        <!-- How many of the picked folders Calculate sizes has done, when there's more than one. -->
+        <ProgressBar x:Name="SizingBar" Grid.Column="2" IsVisible="False" Width="110" Height="3" MinHeight="3" MinWidth="0" Margin="10,0,0,0"
+                     VerticalAlignment="Center" Foreground="{DynamicResource AppAccentBrush}" />
       </Grid>
     </Border>
   </Grid>

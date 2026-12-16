@@ -2208,7 +2208,12 @@ public sealed class WindowTests : IDisposable
         // Only files picked: nothing else it could mean but every folder.
         left.Select("notes.md");
         Assert.Equal("Calculate sizes (all 3 folders)", MenuLabel());
-        await left.CalculateSizes(all: true);
+        var bar = left.FindControl<ProgressBar>("SizingBar")!;
+        var sizing = left.CalculateSizes(all: true);
+        Assert.True(bar.IsVisible);
+        Assert.Equal(3, bar.Maximum);
+        await sizing;
+        Assert.False(bar.IsVisible);
         Assert.Equal(("4 bytes", "2 bytes", "4 bytes"), (Size("photos"), Size("music"), Size("docs")));
     }
 
@@ -2224,14 +2229,37 @@ public sealed class WindowTests : IDisposable
         var status = left.FindControl<TextBlock>("StatusText")!;
         Assert.Contains("Sizing photos", status.Text);
         Assert.Contains("Esc stops", status.Text);
-        Assert.StartsWith("◐", Photos().SizeLabel);
+        Assert.False(left.FindControl<ProgressBar>("SizingBar")!.IsVisible);
+        Assert.True(Photos().Measuring);
+        Assert.Equal("0 bytes", Photos().SizeLabel);
 
         // What Esc does. Called straight away: a key press lets this tiny folder finish first.
         Assert.True(left.StopMeasuring());
         await sizing;
         Assert.DoesNotContain("Sizing", status.Text);
         Assert.Equal("", Photos().SizeLabel);
+        Assert.False(Photos().Measuring);
         Assert.False(left.StopMeasuring());
+    }
+
+    [AvaloniaFact]
+    public async Task ARefreshWhileSizingKeepsTheSizeOnTheNewRow()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        FileRow Photos() => ((IList<FileRow>)left.List.ItemsSource!).Single(r => r.Name == "photos");
+        left.Select("photos");
+        var sizing = left.CalculateSizes();
+        var before = Photos();
+        Assert.True(before.Measuring);
+
+        // What the folder watcher does when something in here changes: new rows.
+        left.Rebuild();
+        Assert.NotSame(before, Photos());
+        await sizing;
+        Assert.Equal("4 bytes", Photos().SizeLabel);
+        Assert.False(Photos().Measuring);
+        Assert.False(before.Measuring);
     }
 
     [AvaloniaFact]
