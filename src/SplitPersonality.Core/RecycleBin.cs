@@ -32,6 +32,35 @@ public static class RecycleBin
         return found;
     }
 
+    // Find for many at once: each drive's bin is read once, not once per path, and entries written before
+    // sinceUtc aren't even opened. Only paths with exactly one match are in the answer.
+    public static Dictionary<string, string> FindAll(IEnumerable<string> paths, DateTime sinceUtc)
+    {
+        var found = new Dictionary<string, string>(PathRules.Comparer);
+        if (!OperatingSystem.IsWindows()) return found;
+        var sid = WindowsIdentity.GetCurrent().User?.Value;
+        if (sid == null) return found;
+        foreach (var drive in paths.GroupBy(p => Path.GetPathRoot(p) ?? "", StringComparer.OrdinalIgnoreCase))
+        {
+            var bin = Path.Combine(drive.Key, "$Recycle.Bin", sid);
+            if (drive.Key.Length == 0 || !Directory.Exists(bin)) continue;
+            var wanted = drive.ToHashSet(PathRules.Comparer);
+            var matches = new Dictionary<string, string?>(PathRules.Comparer);
+            try
+            {
+                foreach (var info in new DirectoryInfo(bin).EnumerateFiles("$I*"))
+                {
+                    if (info.LastWriteTimeUtc < sinceUtc || Read(info.FullName) is not { } entry || entry.DeletedUtc < sinceUtc || !wanted.Contains(entry.Original)) continue;
+                    // Two entries for one path can't be told apart, so neither is used.
+                    matches[entry.Original] = matches.ContainsKey(entry.Original) ? null : info.FullName;
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+            foreach (var (path, info) in matches) if (info != null) found[path] = info;
+        }
+        return found;
+    }
+
     // Puts back the entry Find gave. False when it's gone from the bin. Throws IOException when something is
     // in the way, or it can't be moved back.
     public static bool Restore(string path, string info)

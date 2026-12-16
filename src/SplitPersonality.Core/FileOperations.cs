@@ -50,18 +50,64 @@ public static class FileOperations
     public static void Delete(IReadOnlyList<string> paths, bool recycle, Operation op)
     {
         op.FilesTotal = paths.Count;
-        foreach (var path in paths)
+        // Asked once per drive, not once per file.
+        var bins = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        bool HasBin(string path)
+        {
+            var root = Path.GetPathRoot(path) ?? "";
+            if (!bins.TryGetValue(root, out var has)) bins[root] = has = CanRecycle(path);
+            return has;
+        }
+        for (var i = 0; i < paths.Count;)
         {
             op.Token.ThrowIfCancellationRequested();
-            op.Starting(Path.GetFileName(path));
-            op.Try(Path.GetFileName(path), () =>
+            if (recycle && OperatingSystem.IsWindows() && RecycleBatch(paths, i, HasBin, op) is var n and > 0)
             {
-                if (recycle && OperatingSystem.IsWindows() && CanRecycle(path)) Recycle(path);
-                else if (Directory.Exists(path)) DeleteFolder(path);
-                else if (File.Exists(path)) DeleteFile(path);
-            }, new FailedItem(recycle ? FailedStep.Recycle : FailedStep.Delete, path, ""));
-            op.FileDone();
+                i += n;
+                continue;
+            }
+            DeleteOne(paths[i++], recycle, HasBin, op);
         }
+    }
+
+    private static void DeleteOne(string path, bool recycle, Func<string, bool> hasBin, Operation op)
+    {
+        op.Starting(Path.GetFileName(path));
+        op.Try(Path.GetFileName(path), () =>
+        {
+            if (recycle && OperatingSystem.IsWindows() && hasBin(path)) Recycle(path);
+            else if (Directory.Exists(path)) DeleteFolder(path);
+            else if (File.Exists(path)) DeleteFile(path);
+        }, new FailedItem(recycle ? FailedStep.Recycle : FailedStep.Delete, path, ""));
+        op.FileDone();
+    }
+
+    // Up to a hundred files in a row bound for the same Recycle Bin go to Windows in one call, far quicker than one
+    // call each. Folders go on their own, so Cancel isn't held up behind a big one. If anything in the batch fails,
+    // the batch is done again one by one, so only what really failed is listed. How many it took, or 0 for none.
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static int RecycleBatch(IReadOnlyList<string> paths, int from, Func<string, bool> hasBin, Operation op)
+    {
+        var root = Path.GetPathRoot(paths[from]);
+        var batch = new List<string>();
+        for (var i = from; i < paths.Count && batch.Count < 100; i++)
+        {
+            var path = paths[i];
+            if (!string.Equals(Path.GetPathRoot(path), root, StringComparison.OrdinalIgnoreCase) || !File.Exists(path) || !hasBin(path)) break;
+            batch.Add(path);
+        }
+        if (batch.Count < 2) return 0;
+        op.Starting(Path.GetFileName(batch[0]));
+        var (code, aborted) = ShellRecycle(batch);
+        if (code == 0 && !aborted)
+            foreach (var _ in batch) op.FileDone();
+        else
+            foreach (var path in batch)
+            {
+                op.Token.ThrowIfCancellationRequested();
+                DeleteOne(path, true, hasBin, op);
+            }
+        return batch.Count;
     }
 
     // Tries again what a job couldn't do, each one to where it was going.
@@ -674,15 +720,22 @@ public static class FileOperations
     private static void Recycle(string path)
     {
         if (!Directory.Exists(path) && !File.Exists(path)) return;
-        const ushort silent = 0x4, noConfirmation = 0x10, allowUndo = 0x40, noErrorUi = 0x400, wantNukeWarning = 0x4000;
-        var request = new ShFileOp { Func = 3, From = Path.GetFullPath(path) + "\0", Flags = silent | noConfirmation | allowUndo | noErrorUi | wantNukeWarning };
-        var code = SHFileOperation(ref request);
+        var (code, aborted) = ShellRecycle([path]);
         // Aborted with no error: the warning that it would go for good was turned down, so it stays.
-        if (code == 0 && request.AnyAborted) throw new IOException("Too big for the Recycle Bin, and not deleted for good.");
+        if (code == 0 && aborted) throw new IOException("Too big for the Recycle Bin, and not deleted for good.");
         if (code == 0) return;
         throw code == 5 ? new UnauthorizedAccessException(new System.ComponentModel.Win32Exception(code).Message)
             : code < 0x71 ? new IOException(new System.ComponentModel.Win32Exception(code).Message, unchecked((int)0x80070000) | code)
             : new IOException($"Windows couldn't move it to the Recycle Bin (error 0x{code:X}).");
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static (int Code, bool Aborted) ShellRecycle(IEnumerable<string> paths)
+    {
+        const ushort silent = 0x4, noConfirmation = 0x10, allowUndo = 0x40, noErrorUi = 0x400, wantNukeWarning = 0x4000;
+        var request = new ShFileOp { Func = 3, From = string.Concat(paths.Select(p => Path.GetFullPath(p) + "\0")), Flags = silent | noConfirmation | allowUndo | noErrorUi | wantNukeWarning };
+        var code = SHFileOperation(ref request);
+        return (code, request.AnyAborted);
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]

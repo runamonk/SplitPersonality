@@ -80,7 +80,7 @@ public partial class MainWindow
             (h, p) => h.QuickOpen()) { FolderOnly = true, Tip = "Favorites (Ctrl+D adds this folder)" },
         new("QuickOpen", "Quick open a folder…", "M 8.5,3 A 5.5,5.5 0 1 1 8.5,14 A 5.5,5.5 0 1 1 8.5,3 Z M 12.5,12.5 L 17,17", (h, p) => h.QuickOpen())
             { Shortcut = "Ctrl+Shift+O" },
-        new("Refresh", "Refresh", "M 17,10 A 7,7 0 1 1 14.95,5.05 M 11,5.05 L 14.95,5.05 L 14.95,1.1", (h, p) => p.Refresh()) { FolderOnly = true, Shortcut = "Ctrl+R" },
+        new("Refresh", "Refresh", "M 17,10 A 7,7 0 1 1 14.95,5.05 M 11,5.05 L 14.95,5.05 L 14.95,1.1", (h, p) => { p.ForgetSizes(p.Location.Path); return p.Refresh(); }) { FolderOnly = true, Shortcut = "Ctrl+R" },
         new("Filter", "Filter", "M 2,3 L 18,3 L 12,10 L 12,16 L 8,18 L 8,10 Z", Do((h, p) => p.StartFilter())) { FolderOnly = true, Shortcut = "*" },
         new("Search", "Search for files…", "M 3,2 L 10,2 L 13,5 L 13,8 M 3,2 L 3,18 L 9,18 M 12,10.5 A 3.5,3.5 0 1 1 12,17.5 A 3.5,3.5 0 1 1 12,10.5 Z M 14.5,16 L 18,19.5",
             (h, p) => h.Search(p)) { FolderOnly = true, Shortcut = "Ctrl+F", Button = "Search", Tip = "Search for files here and in subfolders (Ctrl+F)" },

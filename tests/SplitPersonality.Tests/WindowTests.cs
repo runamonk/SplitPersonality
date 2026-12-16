@@ -2151,19 +2151,31 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task CalculateSizesFillsInFoldersUntilThePanelMoves()
+    // The tab keeps the sizes, folders underneath included, while it's open; a change made here or Ctrl+R forgets them.
+    public async Task CalculateSizesAreKeptByTheTabWithEveryFolderUnderneath()
     {
         Write("left/photos/more/sea.jpg", "waves");
         var window = await Open();
         var left = Panel(window, "LeftPanel");
-        FileRow Photos() => ((IList<FileRow>)left.List.ItemsSource!).Single(r => r.Name == "photos");
-        Assert.Equal("", Photos().SizeLabel);
+        string Size(string name) => ((IList<FileRow>)left.List.ItemsSource!).Single(r => r.Name == name).SizeLabel;
+        Assert.Equal("", Size("photos"));
         Key(window, Avalonia.Input.Key.S, RawInputModifiers.Control | RawInputModifiers.Shift);
-        await Settle(() => Photos().SizeLabel == "9 bytes");
+        await Settle(() => Size("photos") == "9 bytes");
 
+        // Never measured on its own, but known from the pass over photos.
         await left.Navigate(Location.Folder(Path.Combine(Left, "photos")));
+        Assert.Equal("5 bytes", Size("more"));
         await left.GoUp();
-        Assert.Equal("", Photos().SizeLabel);
+        Assert.Equal("9 bytes", Size("photos"));
+
+        // Another tab has its own.
+        await left.NewTab();
+        Assert.Equal("", Size("photos"));
+        await left.CloseTab();
+        Assert.Equal("9 bytes", Size("photos"));
+
+        Key(window, Avalonia.Input.Key.R, RawInputModifiers.Control);
+        await Settle(() => Size("photos") == "");
     }
 
     [AvaloniaFact]

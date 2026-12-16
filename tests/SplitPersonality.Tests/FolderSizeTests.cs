@@ -16,8 +16,17 @@ public sealed class FolderSizeTests
             var hidden = Path.Combine(root, "a", "hidden.txt");
             File.WriteAllText(hidden, "9");
             File.SetAttributes(hidden, FileAttributes.Hidden);
+            Directory.CreateDirectory(Path.Combine(root, "empty"));
             Assert.Equal(9, FolderSize.Measure(root));
             Assert.Null(FolderSize.Measure(root, new CancellationToken(true)));
+
+            // Every folder underneath, from the same pass; the root itself isn't in there.
+            var folders = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(9, FolderSize.Measure(root, folders: folders));
+            Assert.Equal(new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase)
+            {
+                [Path.Combine(root, "a")] = 6, [Path.Combine(root, "a", "b")] = 5, [Path.Combine(root, "empty")] = 0
+            }, folders);
         }
         finally
         {

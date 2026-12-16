@@ -21,6 +21,8 @@ internal sealed class PanelTab
     public SearchQuery? LastSearch;
     // Stays on its folder: going anywhere else opens a new tab (or window). Pinned tabs come first.
     public bool Pinned;
+    // Folder sizes Calculate sizes worked out here, every folder under the ones measured too, until the tab closes.
+    public Dictionary<string, long> Sizes = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public partial class FilePanel
