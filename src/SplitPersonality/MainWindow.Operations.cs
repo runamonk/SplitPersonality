@@ -112,7 +112,7 @@ public partial class MainWindow
             if (fraction >= 0) bar.Value = fraction * 100;
         };
         refresh.Start();
-        var op = new Operation(Operations.Conflicts, AskConflict, progress, cancel.Token) { AskTrouble = AskTrouble };
+        var op = new Operation(Operations.Conflicts, AskConflict, progress, cancel.Token) { CollectFailures = true };
         // Holds the job at its next piece; the strip says so, since no progress comes while it waits.
         pause.Click += (_, _) =>
         {
@@ -131,11 +131,14 @@ public partial class MainWindow
                 speed.Text = "paused";
             }
         };
+        List<FailedItem> failed;
         try
         {
             await Task.Run(() => work(op), CancellationToken.None);
-            StatusText.Text = title + ": done" + (op.Skipped > 0 ? $", {op.Skipped} skipped" : "");
-            return true;
+            StatusText.Text = title + ": done" + (op.Skipped > 0 ? $", {op.Skipped} skipped" : "")
+                + (op.Failures.Count > 0 ? $", {op.Failures.Count} couldn't be done" : "");
+            if (op.Failures.Count == 0) return true;
+            failed = op.Failures.ToList();
         }
         catch (OperationCanceledException)
         {
@@ -153,6 +156,76 @@ public partial class MainWindow
             Jobs.Children.Remove(strip);
             _jobs.Remove(job);
         }
+        // A job that couldn't do some of it lists just those, to try again the ones still checked.
+        if (!_closed && await ShowFailures(title, failed) is { Count: > 0 } chosen)
+            await RunJob($"Trying again: {Describe(chosen.Select(f => f.Source).ToList())}", again => FileOperations.Retry(chosen, again));
+        return true;
+    }
+
+    // What a job couldn't do, one line each with why, checked to be tried again. The ones still checked, or null.
+    private async Task<List<FailedItem>?> ShowFailures(string title, IReadOnlyList<FailedItem> failed)
+    {
+        var dialog = Dialog("Some couldn't be done");
+        dialog.Width = 640;
+        dialog.Height = Math.Min(560, 230 + failed.Count * 30);
+        dialog.MinWidth = 420;
+        dialog.MinHeight = 260;
+        dialog.CanResize = true;
+        var retry = new Button { Classes = { "action", "primary" } };
+        var boxes = new List<CheckBox>();
+        var rows = new StackPanel { Spacing = 2 };
+        var all = new CheckBox { Content = "All", IsChecked = true };
+        void Count()
+        {
+            var n = boxes.Count(b => b.IsChecked == true);
+            retry.Content = n == failed.Count ? "Retry all" : $"Retry {n}";
+            retry.IsEnabled = n > 0;
+            all.IsChecked = n == failed.Count ? true : n == 0 ? false : null;
+        }
+        foreach (var item in failed)
+        {
+            var why = item.Step == FailedStep.RemoveOriginal ? $"Copied, original left ({item.Why})" : item.Why;
+            var box = new CheckBox { IsChecked = true, VerticalAlignment = VerticalAlignment.Center };
+            box.IsCheckedChanged += (_, _) => Count();
+            boxes.Add(box);
+            var line = new Grid { ColumnDefinitions = new("Auto,2*,3*"), Background = Brushes.Transparent };
+            line.Children.Add(box);
+            var name = new TextBlock { Text = Path.GetFileName(item.Source), FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            Grid.SetColumn(name, 1);
+            line.Children.Add(name);
+            var reason = new TextBlock { Text = why, Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(reason, 2);
+            line.Children.Add(reason);
+            ToolTip.SetTip(line, $"{item.Source}\n{why}");
+            // A click anywhere on the line ticks it.
+            line.PointerReleased += (_, e) => { if (e.Source is not CheckBox) box.IsChecked = box.IsChecked != true; };
+            rows.Children.Add(line);
+        }
+        all.IsCheckedChanged += (_, _) =>
+        {
+            if (all.IsChecked == null) return;
+            foreach (var box in boxes) box.IsChecked = all.IsChecked;
+        };
+        Count();
+        retry.Click += (_, _) => dialog.Close(true);
+        var close = new Button { Content = "Close", Classes = { "action", "quiet" }, IsCancel = true };
+        close.Click += (_, _) => dialog.Close(false);
+        var top = new StackPanel { Spacing = 10, Children =
+        {
+            new TextBlock { Text = "Some couldn't be done", FontSize = 23, FontWeight = FontWeight.SemiBold },
+            new TextBlock { Text = $"{title}: {(failed.Count == 1 ? "1 didn't go" : $"{failed.Count} didn't go")}. Uncheck any to leave alone.", TextWrapping = TextWrapping.Wrap },
+            all
+        }};
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Margin = new Thickness(0, 12, 0, 0), Children = { close, retry } };
+        DockPanel.SetDock(top, Dock.Top);
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        dialog.Content = new DockPanel { [!MarginProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppDialogMargin"), Children =
+        {
+            top, buttons, new ScrollViewer { Margin = new Thickness(0, 6, 0, 0), Content = rows }
+        }};
+        dialog.Opened += (_, _) => retry.Focus();
+        if (await ShowOwnedDialogAsync<bool?>(dialog) != true) return null;
+        return failed.Where((_, i) => boxes[i].IsChecked == true).ToList();
     }
 
     // Called on the worker thread; waits there while the window asks.
@@ -160,41 +233,6 @@ public partial class MainWindow
     {
         if (_closed) return new ConflictAnswer(ConflictChoice.Cancel);
         return Dispatcher.UIThread.InvokeAsync(() => ShowConflict(conflict)).GetAwaiter().GetResult();
-    }
-
-    // An item that can't be done right now, such as a file in use. Called on the worker thread.
-    private TroubleAnswer AskTrouble(string name, string why)
-    {
-        if (_closed) return new TroubleAnswer(TroubleChoice.Cancel);
-        return Dispatcher.UIThread.InvokeAsync(() => ShowTrouble(name, why)).GetAwaiter().GetResult();
-    }
-
-    private async Task<TroubleAnswer> ShowTrouble(string name, string why)
-    {
-        var dialog = Dialog("Couldn't do this one");
-        dialog.Width = 520;
-        Button Choice(string text, TroubleAnswer answer, bool primary = false)
-        {
-            var button = new Button { Content = text, Classes = { "action" } };
-            if (primary) button.Classes.Add("primary");
-            button.Click += (_, _) => dialog.Close(answer);
-            return button;
-        }
-        var retry = Choice("Try again", new TroubleAnswer(TroubleChoice.Retry), primary: true);
-        dialog.Content = new StackPanel { [!MarginProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppDialogMargin"), Spacing = 14, Children =
-        {
-            new TextBlock { Text = "Couldn't do this one", FontSize = 23, FontWeight = FontWeight.SemiBold },
-            new TextBlock { Text = name, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
-            new TextBlock { Text = why, TextWrapping = TextWrapping.Wrap },
-            new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children =
-            {
-                Choice("Stop", new TroubleAnswer(TroubleChoice.Cancel)), Choice("Skip", new TroubleAnswer(TroubleChoice.Skip)),
-                Choice("Skip all like this", new TroubleAnswer(TroubleChoice.Skip, ForAll: true)), retry
-            }}
-        }};
-        dialog.Opened += (_, _) => retry.Focus();
-        // Escape stops the job, the same as Stop.
-        return await ShowOwnedDialogAsync<TroubleAnswer?>(dialog) ?? new TroubleAnswer(TroubleChoice.Cancel);
     }
 
     private async Task<ConflictAnswer> ShowConflict(ConflictInfo conflict)

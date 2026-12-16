@@ -1219,6 +1219,37 @@ public sealed class WindowTests : IDisposable
         menu.Close();
     }
 
+    // A copy that can't do files in use doesn't stop or ask: it lists them at the end, checked, and retries the ones
+    // still checked.
+    [AvaloniaFact]
+    public async Task ACopyListsWhatFailedAndRetriesTheCheckedOnes()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var held = new[] { "notes.md", "report 2.txt" }.Select(n => new FileStream(Path.Combine(Left, n), FileMode.Open, FileAccess.ReadWrite, FileShare.None)).ToList();
+        left.Select("notes.md");
+        left.List.SelectedItems!.Add(left.List.ItemsSource!.Cast<FileRow>().Single(r => r.Name == "report 2.txt"));
+        var copying = MainWindow.FindCommand("CopyToOther")!.Run(window, left);
+        var dialog = await DialogOf(window);
+        var texts = dialog.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+        Assert.Contains("notes.md", texts);
+        Assert.Contains("report 2.txt", texts);
+        Assert.Contains("In use", texts);
+        var boxes = dialog.GetVisualDescendants().OfType<CheckBox>().Where(b => b.Content == null).ToList();
+        Assert.Equal(2, boxes.Count);
+        Assert.All(boxes, b => Assert.True(b.IsChecked));
+        Button Retry() => dialog.GetVisualDescendants().OfType<Button>().Single(b => (b.Content as string ?? "").StartsWith("Retry"));
+        Assert.Equal("Retry all", Retry().Content);
+        boxes[1].IsChecked = false;
+        Assert.Equal("Retry 1", Retry().Content);
+        Assert.Null(dialog.GetVisualDescendants().OfType<CheckBox>().Single(b => b.Content as string == "All").IsChecked);
+        held.ForEach(h => h.Dispose());
+        Retry().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await copying;
+        await Settle(() => File.Exists(Path.Combine(Right, "notes.md")));
+        Assert.False(File.Exists(Path.Combine(Right, "report 2.txt")));
+    }
+
     // Customize can be resized, and opens again where it was left and at that size. That's this PC's, not exported.
     [AvaloniaFact]
     public async Task CustomizeRemembersItsSizeAndPlace()
@@ -1835,7 +1866,7 @@ public sealed class WindowTests : IDisposable
         // Mount, Unmount, Extract and Run as administrator only show for what they fit, and Pin tab and the New line
         // are about the folder. Paste only shows with something on the clipboard, which is the machine's own, so it's
         // left out of the comparison.
-        Assert.Equal(["Open▾", "Archive", "Copy as|Move as|Rename|Delete", "-", "Copy path|Copy name", "-", "Copy|Cut", "-",
+        Assert.Equal(["Open▾", "Archive", "Copy▾|Move▾|Rename|Delete", "-", "Copy path|Copy name", "-", "Copy|Cut", "-",
             "Calculate sizes (all 1 folder)", "Properties▾", "-", "Customize this menu…"], menu.Items.Select(Describe).Select(d => d.Replace("|Paste", "")).ToList());
         var pair = (StackPanel)((StackPanel)((MenuItem)menu.Items[0]!).Header!).Children[0];
         var choices = (MenuFlyout)Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout((Button)pair.Children[1])!;

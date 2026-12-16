@@ -59,8 +59,36 @@ public static class FileOperations
                 if (recycle && OperatingSystem.IsWindows() && CanRecycle(path)) Recycle(path);
                 else if (Directory.Exists(path)) DeleteFolder(path);
                 else if (File.Exists(path)) DeleteFile(path);
-            });
+            }, new FailedItem(recycle ? FailedStep.Recycle : FailedStep.Delete, path, ""));
             op.FileDone();
+        }
+    }
+
+    // Tries again what a job couldn't do, each one to where it was going.
+    public static void Retry(IReadOnlyList<FailedItem> items, Operation op)
+    {
+        foreach (var item in items)
+        {
+            op.Token.ThrowIfCancellationRequested();
+            if (item.Step is FailedStep.Recycle or FailedStep.Delete)
+            {
+                Delete([item.Source], item.Step == FailedStep.Recycle, op);
+                continue;
+            }
+            var folder = Path.GetDirectoryName(item.Target)!;
+            var name = Path.GetFileName(item.Target);
+            switch (item.Step)
+            {
+                case FailedStep.Copy: Copy([item.Source], folder, op, name); break;
+                case FailedStep.Move: Move([item.Source], folder, op, name); break;
+                // A folder left behind is moved again: whatever is still in it goes, then the folder.
+                case FailedStep.RemoveOriginal when Directory.Exists(item.Source): Move([item.Source], folder, op, name); break;
+                default:
+                    op.Starting(Path.GetFileName(item.Source));
+                    op.Try(Path.GetFileName(item.Source), () => DeleteFile(item.Source), item);
+                    op.FileDone();
+                    break;
+            }
         }
     }
 
@@ -370,8 +398,8 @@ public static class FileOperations
         }
     }
 
-    // False when it was skipped.
-    private static bool CopyFile(string source, string target, Operation op)
+    // False when it was skipped. Step says whether it's a copy or part of a move, for trying it again.
+    private static bool CopyFile(string source, string target, Operation op, FailedStep step = FailedStep.Copy)
     {
         op.Token.ThrowIfCancellationRequested();
         var info = new FileInfo(source);
@@ -384,7 +412,7 @@ public static class FileOperations
             op.FileDone();
             return false;
         }
-        if (op.Try(info.Name, () => WriteCopy(info, destination, op))) return true;
+        if (op.Try(info.Name, () => WriteCopy(info, destination, op), new FailedItem(step, info.FullName, destination))) return true;
         op.Bytes(info.Length);
         op.FileDone();
         return false;
@@ -443,11 +471,11 @@ public static class FileOperations
         // way before the copy is whole, so it's copied the staged way instead and the original deleted after.
         if (!SameVolume(source, Path.GetDirectoryName(target)!))
         {
-            if (CopyFile(source, target, op))
+            if (CopyFile(source, target, op, FailedStep.Move))
             {
                 op.Token.ThrowIfCancellationRequested();
                 // Skipped, the original stays: the copy is already there.
-                op.Try(info.Name, () => DeleteFile(source));
+                op.Try(info.Name, () => DeleteFile(source), new FailedItem(FailedStep.RemoveOriginal, source, target));
             }
             return;
         }
@@ -462,21 +490,21 @@ public static class FileOperations
         ClearReadOnly(destination);
         // A rename only: never Windows' copy behind the scenes.
         var renamed = false;
-        if (!op.Try(info.Name, () => renamed = Links.TryRename(source, destination, replace: true)) || renamed)
+        if (!op.Try(info.Name, () => renamed = Links.TryRename(source, destination, replace: true), new FailedItem(FailedStep.Move, source, destination)) || renamed)
         {
             op.Bytes(size);
             op.FileDone();
             return;
         }
         // On another volume after all.
-        if (!op.Try(info.Name, () => WriteCopy(info, destination, op)))
+        if (!op.Try(info.Name, () => WriteCopy(info, destination, op), new FailedItem(FailedStep.Move, source, destination)))
         {
             op.Bytes(size);
             op.FileDone();
             return;
         }
         op.Token.ThrowIfCancellationRequested();
-        op.Try(info.Name, () => DeleteFile(source));
+        op.Try(info.Name, () => DeleteFile(source), new FailedItem(FailedStep.RemoveOriginal, source, destination));
     }
 
     private static void MoveFolder(string source, string target, Operation op)
@@ -511,7 +539,7 @@ public static class FileOperations
                     return;
                 }
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException && op.AskTrouble != null) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && op.HandlesTrouble) { }
         }
         // Otherwise piece by piece, merging into what's there. The source goes only once it's empty,
         // so anything skipped stays where it was.
@@ -523,11 +551,13 @@ public static class FileOperations
             else if (info is DirectoryInfo) MoveFolder(info.FullName, to, op);
             else MoveFile(info.FullName, to, op);
         }
+        // A folder still in use (a window open in it, say) stays and goes on the list like any file.
         if (!Directory.EnumerateFileSystemEntries(source).Any())
-        {
-            new DirectoryInfo(source).Attributes = FileAttributes.Directory;
-            Directory.Delete(source);
-        }
+            op.Try(Path.GetFileName(source), () =>
+            {
+                new DirectoryInfo(source).Attributes = FileAttributes.Directory;
+                Directory.Delete(source);
+            }, new FailedItem(FailedStep.RemoveOriginal, source, target));
     }
 
     // What Measure counted in a folder: each file, and each link as one item of no bytes.
@@ -651,8 +681,8 @@ public static class FileOperations
         if (code == 0 && request.AnyAborted) throw new IOException("Too big for the Recycle Bin, and not deleted for good.");
         if (code == 0) return;
         throw code == 5 ? new UnauthorizedAccessException(new System.ComponentModel.Win32Exception(code).Message)
-            : new IOException(code < 0x71 ? new System.ComponentModel.Win32Exception(code).Message
-                : $"Windows couldn't move it to the Recycle Bin (error 0x{code:X}).");
+            : code < 0x71 ? new IOException(new System.ComponentModel.Win32Exception(code).Message, unchecked((int)0x80070000) | code)
+            : new IOException($"Windows couldn't move it to the Recycle Bin (error 0x{code:X}).");
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
