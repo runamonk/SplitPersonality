@@ -156,7 +156,9 @@ had last time (or the fixed folders set in Settings), then your home folder.
   Menu items show their icons (the toolbar's, in the theme's Icons color), and so does the Customize window.
   Each line of buttons shows icons and labels, or just one of them: pick it and Edit group… in Customize, which also
   reorders its buttons or takes some out.
-- Calculate sizes works out folder sizes and shows them in the Size column until the panel moves on.
+- Calculate sizes works out folder sizes and shows them in the Size column. The tab keeps them, and the sizes of
+  every folder underneath, until it closes, so stepping into a subfolder shows its folders' sizes straight away.
+  Copying, moving or deleting there forgets the ones that changed; Ctrl+R forgets them for this folder.
   Ctrl+Shift+S, or right-clicking a folder, does the picked folders (just the one under the cursor if that's all);
   right-clicking blank space or the toolbar button does every folder. With only files picked it does them all.
   The menu item says what it will do. While it runs, the folder being measured

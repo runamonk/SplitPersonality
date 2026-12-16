@@ -837,7 +837,7 @@ public partial class MainWindow : Window
             (Key.L, _) when ctrl => () => { _active.FocusPath(); return Task.CompletedTask; },
             (Key.D, _) when alt => () => { _active.FocusPath(); return Task.CompletedTask; },
             (Key.D, _) when ctrl => () => { ToggleFavorite(_active); return Task.CompletedTask; },
-            (Key.R, _) when ctrl => () => _active.Refresh(),
+            (Key.R, _) when ctrl => () => { _active.ForgetSizes(_active.Location.Path); return _active.Refresh(); },
             (Key.A, false) when ctrl => () => { _active.SelectAll(); return Task.CompletedTask; },
             (Key.C, false) when ctrl => () => ClipboardCopy(cut: false),
             (Key.X, false) when ctrl => () => ClipboardCopy(cut: true),

@@ -308,7 +308,7 @@ public partial class MainWindow
         var links = false;
         // Where each one lands, and whether something was there already: only what's new can be undone.
         var targets = sources.Select(s => Path.Combine(destination, newName ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(s)))).ToList();
-        var already = targets.Select(t => File.Exists(t) || Directory.Exists(t)).ToList();
+        var already = await Task.Run(() => targets.Select(t => File.Exists(t) || Directory.Exists(t)).ToList());
         var done = await RunJob($"{(move ? "Moving" : "Copying")} {Describe(sources)}", op =>
         {
             // Caught here, not left to the job, so a debugger doesn't stop on it.
@@ -339,17 +339,21 @@ public partial class MainWindow
         }
         else if (denied)
         {
-            var left = sources.Where(s => File.Exists(s) || Directory.Exists(s)).ToList();
+            var left = await Task.Run(() => sources.Where(s => File.Exists(s) || Directory.Exists(s)).ToList());
             done = left.Count > 0 && await RunDevice($"{(move ? "Moving" : "Copying")} {Describe(left)} with admin rights", left, destination, move);
         }
         if (!denied)
         {
             // Two items with one name may have landed under other names, so neither is guessed at.
-            var landed = Enumerable.Range(0, sources.Count)
-                .Where(i => !already[i] && !PathRules.AreEqual(sources[i], targets[i]) && (File.Exists(targets[i]) || Directory.Exists(targets[i]))
-                    && (!move || !File.Exists(sources[i]) && !Directory.Exists(sources[i]))
-                    && targets.Count(t => PathRules.AreEqual(t, targets[i])) == 1)
-                .ToList();
+            var landed = await Task.Run(() =>
+            {
+                var once = targets.GroupBy(t => t, PathRules.Comparer).Where(g => g.Count() == 1).Select(g => g.Key).ToHashSet(PathRules.Comparer);
+                return Enumerable.Range(0, sources.Count)
+                    .Where(i => !already[i] && once.Contains(targets[i]) && !PathRules.AreEqual(sources[i], targets[i])
+                        && (File.Exists(targets[i]) || Directory.Exists(targets[i]))
+                        && (!move || !File.Exists(sources[i]) && !Directory.Exists(sources[i])))
+                    .ToList();
+            });
             // Recorded even when none of it can be traced, so Ctrl+Z says so instead of undoing something older.
             if (landed.Count > 0 || madeFolder != null || done)
                 RememberUndo(new UndoStep($"{(move ? "Move" : "Copy")} {Describe(landed.Select(i => sources[i]).ToList())}",
@@ -366,6 +370,7 @@ public partial class MainWindow
     {
         foreach (var panel in new[] { LeftPanel, RightPanel })
         {
+            panel.ForgetSizes(folder);
             // Results lose what was moved or deleted, wherever it was.
             if (panel.Location.Kind == LocationKind.Search) panel.PruneResults();
             if (panel.Location.Kind != LocationKind.Folder || !PathRules.AreEqual(panel.Location.Path, folder)) continue;
@@ -974,7 +979,17 @@ public partial class MainWindow
         var recycle = archive == null && Operations.UseRecycleBin && !permanently;
         var what = selected.Count == 1 ? selected[0].Name : $"these {selected.Count} items";
         // Network and removable drives have no Recycle Bin, so those go for good and that always asks.
-        var stuck = recycle ? selected.Count(e => !FileOperations.CanRecycle(e.Path)) : 0;
+        var stuck = recycle ? await Task.Run(() =>
+        {
+            // Asked once per drive.
+            var bins = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            return selected.Count(e =>
+            {
+                var root = Path.GetPathRoot(e.Path) ?? "";
+                if (!bins.TryGetValue(root, out var has)) bins[root] = has = FileOperations.CanRecycle(e.Path);
+                return !has;
+            });
+        }) : 0;
         // Nothing comes back from inside an archive, so that always asks.
         var question = archive != null ? $"Delete {what} from {Path.GetFileName(archive)}? This can't be undone."
             : stuck == selected.Count ? $"Delete {what} for good? This drive has no Recycle Bin."
@@ -1000,11 +1015,20 @@ public partial class MainWindow
         }
         var since = DateTime.UtcNow;
         await RunJob(recycle && stuck == 0 ? $"Recycling {Describe(paths)}" : $"Deleting {Describe(paths)}", op => FileOperations.Delete(paths, recycle, op));
-        // Only what went to the Recycle Bin can come back.
-        var binned = recycle ? paths.Where(p => FileOperations.CanRecycle(p) && !File.Exists(p) && !Directory.Exists(p)).ToList() : [];
-        // Each one's own bin entry, so Undo can't bring back something else deleted from the same place later.
-        var entries = binned.Select(p => (Path: p, Entry: RecycleBin.Find(p, since.AddSeconds(-2)))).Where(e => e.Entry != null).Select(e => (e.Path, e.Entry!)).ToList();
+        // Only what went to the Recycle Bin can come back. Each one's own bin entry, so Undo can't bring back
+        // something else deleted from the same place later. Off the window's thread: thousands of files take a while.
+        var entries = !recycle ? [] : await Task.Run(() =>
+        {
+            var binned = paths.Where(p => !File.Exists(p) && !Directory.Exists(p) && FileOperations.CanRecycle(p)).ToList();
+            var found = RecycleBin.FindAll(binned, since.AddSeconds(-2));
+            return binned.Where(found.ContainsKey).Select(p => (Path: p, Entry: found[p])).ToList();
+        });
         if (entries.Count > 0) RememberUndo(new UndoStep($"Delete {Describe(entries.Select(e => e.Path).ToList())}", Recycled: entries) { WhenUtc = since });
+        foreach (var folder in paths.Select(Path.GetDirectoryName).OfType<string>().Distinct(PathRules.Comparer))
+        {
+            LeftPanel.ForgetSizes(folder);
+            RightPanel.ForgetSizes(folder);
+        }
         if (panel.Location.Kind == LocationKind.Search) panel.PruneResults();
         else await panel.Navigate(panel.Location, next, record: false);
         await RefreshShowing(Other(panel).Location.Path);

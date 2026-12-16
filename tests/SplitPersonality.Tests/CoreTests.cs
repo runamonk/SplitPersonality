@@ -140,6 +140,25 @@ public sealed class CoreTests : IDisposable
         Assert.False(File.Exists(busy));
     }
 
+    // Files to the Recycle Bin go in batches; one in use inside a batch is the only one listed, and each recycled
+    // one is found in the bin in one pass.
+    [Fact]
+    public void RecyclingInBatchesListsOnlyTheBusyOne()
+    {
+        Folder("batch");
+        var files = Enumerable.Range(0, 150).Select(i => Write($@"batch\f{i}.txt", "x")).ToList();
+        var since = DateTime.UtcNow.AddSeconds(-2);
+        var op = new Operation { CollectFailures = true };
+        using (new FileStream(files[42], FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            FileOperations.Delete(files, recycle: true, op);
+        Assert.Equal(files[42], Assert.Single(op.Failures).Source);
+        Assert.Equal([files[42]], files.Where(File.Exists));
+        Assert.Equal(150, op.FilesDone);
+        var found = RecycleBin.FindAll(files, since);
+        Assert.Equal(149, found.Count);
+        Assert.DoesNotContain(files[42], found.Keys);
+    }
+
     // A window open in the folder being moved: its files go, the folder stays and is listed, and Retry removes it.
     [Fact]
     public void AMovedFolderInUseIsListedAndRetried()

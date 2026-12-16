@@ -28,7 +28,7 @@ public partial class FilePanel : UserControl
 
     private List<FileEntry> _entries = [];
     // Folder sizes from Calculate sizes, until the panel goes somewhere else.
-    private readonly Dictionary<string, long> _measured = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, long> _measured => _tab.Sizes;
     private CancellationTokenSource? _measuring;
     // The showing tab's history; each tab keeps its own.
     private List<Location> _back, _forward;
@@ -220,11 +220,7 @@ public partial class FilePanel : UserControl
         if (target == Location.Network) _ = RefreshWhenFound();
         Archive = archive;
         if (moved && (Host?.Settings.Display ?? new()).ClearFilterOnFolderChange) _filter = null;
-        if (moved)
-        {
-            _measuring?.Cancel();
-            _measured.Clear();
-        }
+        if (moved) _measuring?.Cancel();
         PathBox.Text = target.Display;
         PathLabel.Text = target.Display;
         Watch();
@@ -459,8 +455,8 @@ public partial class FilePanel : UserControl
 
     private long? Measured(FileEntry entry) => entry.IsFolder && _measured.TryGetValue(entry.Path, out var size) ? size : null;
 
-    // Works out folder sizes and shows them in the Size column
-    // until the panel goes somewhere else. Runs in the background; leaving the folder stops it.
+    // Works out folder sizes and shows them in the Size column; the tab keeps them, and those of every folder
+    // underneath, until it closes. Runs in the background; leaving the folder stops it.
     // All measures every folder here; otherwise the picked folders, or every folder when none is picked.
     internal async Task CalculateSizes(bool all = false)
     {
@@ -475,6 +471,8 @@ public partial class FilePanel : UserControl
         var measuring = new CancellationTokenSource();
         _measuring = measuring;
         var rows = ((IEnumerable<FileRow>?)List.ItemsSource ?? []).ToDictionary(r => r.Entry.Path, StringComparer.OrdinalIgnoreCase);
+        // This tab's, even if another is shown by the time a size comes in.
+        var sizes = _measured;
 
         // A spinner and a running total, on the folder being measured and in the status bar, ten times a second.
         long done = 0, counted = 0;
@@ -503,11 +501,13 @@ public partial class FilePanel : UserControl
                 working = rows.GetValueOrDefault(path);
                 Tick(null, EventArgs.Empty);
                 // No token for Task.Run itself: a cancelled start would throw, and Measure already stops when asked.
-                var size = await Task.Run(() => FolderSize.Measure(path, measuring.Token, total => Interlocked.Exchange(ref counted, total)));
+                var below = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+                var size = await Task.Run(() => FolderSize.Measure(path, measuring.Token, total => Interlocked.Exchange(ref counted, total), below));
                 if (working != null) working.Working = null;
                 if (size is not { } bytes || measuring.IsCancellationRequested) return;
                 done += bytes;
-                _measured[path] = bytes;
+                foreach (var (folder, under) in below) sizes[folder] = under;
+                sizes[path] = bytes;
                 if (working != null) working.FolderSize = bytes;
             }
         }
@@ -523,6 +523,15 @@ public partial class FilePanel : UserControl
     }
 
     private static readonly string[] Spinner = ["◐", "◓", "◑", "◒"];
+
+    // Sizes a change in folder makes wrong, in every tab here: its own, those of the folders above it,
+    // and those of everything in it.
+    internal void ForgetSizes(string folder)
+    {
+        foreach (var tab in _tabs)
+            foreach (var known in tab.Sizes.Keys.Where(k => PathRules.IsSameOrDescendant(folder, k) || PathRules.IsSameOrDescendant(k, folder)).ToList())
+                tab.Sizes.Remove(known);
+    }
 
     internal (List<FileEntry> Folders, bool All) FoldersToMeasure(bool all = false)
     {
