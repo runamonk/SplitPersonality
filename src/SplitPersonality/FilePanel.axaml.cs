@@ -470,24 +470,32 @@ public partial class FilePanel : UserControl
         _measuring?.Cancel();
         var measuring = new CancellationTokenSource();
         _measuring = measuring;
-        var rows = ((IEnumerable<FileRow>?)List.ItemsSource ?? []).ToDictionary(r => r.Entry.Path, StringComparer.OrdinalIgnoreCase);
         // This tab's, even if another is shown by the time a size comes in.
         var sizes = _measured;
 
-        // A spinner and a running total, on the folder being measured and in the status bar, ten times a second.
+        // A bar and a running total on the folder being measured, and the total in the status bar, ten times a second.
         long done = 0, counted = 0;
         var index = 0;
-        var frame = 0;
         FileRow? working = null;
+        // The row now showing a folder. A refresh (C:\ changes all the time) makes new rows, so look it up each time.
+        FileRow? RowOf(string path) => ((IEnumerable<FileRow>?)List.ItemsSource ?? []).FirstOrDefault(r => string.Equals(r.Entry.Path, path, StringComparison.OrdinalIgnoreCase));
         void Tick(object? sender, EventArgs e)
         {
             if (measuring.IsCancellationRequested) return;
-            var spin = Spinner[frame++ % Spinner.Length];
+            var showing = RowOf(folders[index].Path);
+            if (showing != working)
+            {
+                if (working != null) working.Working = null;
+                working = showing;
+            }
             var sofar = Interlocked.Read(ref counted);
-            if (working != null) working.Working = $"{spin} {SizeText.Short(sofar)}";
+            if (working != null) working.Working = SizeText.Short(sofar);
             var of = folders.Count > 1 ? $"  ·  {index + 1} of {folders.Count}" : "";
-            StatusText.Text = $"{spin} Sizing {folders[index].Name}{of}  ·  {SizeText.Short(done + sofar)} so far  ·  Esc stops";
+            SizingBar.Value = index;
+            StatusText.Text = $"Sizing {folders[index].Name}{of}  ·  {SizeText.Short(done + sofar)} so far  ·  Esc stops";
         }
+        SizingBar.Maximum = folders.Count;
+        SizingBar.IsVisible = folders.Count > 1;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         timer.Tick += Tick;
         timer.Start();
@@ -498,11 +506,14 @@ public partial class FilePanel : UserControl
                 if (measuring.IsCancellationRequested) return;
                 var path = folders[index].Path;
                 Interlocked.Exchange(ref counted, 0);
-                working = rows.GetValueOrDefault(path);
+                if (working != null) working.Working = null;
+                working = RowOf(path);
                 Tick(null, EventArgs.Empty);
                 // No token for Task.Run itself: a cancelled start would throw, and Measure already stops when asked.
                 var below = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
                 var size = await Task.Run(() => FolderSize.Measure(path, measuring.Token, total => Interlocked.Exchange(ref counted, total), below));
+                if (working != null) working.Working = null;
+                working = RowOf(path);
                 if (working != null) working.Working = null;
                 if (size is not { } bytes || measuring.IsCancellationRequested) return;
                 done += bytes;
@@ -515,14 +526,13 @@ public partial class FilePanel : UserControl
         finally
         {
             timer.Stop();
+            SizingBar.IsVisible = false;
             if (working != null) working.Working = null;
             if (_measuring == measuring) _measuring = null;
             UpdateStatus();
         }
         if (Sort == SortColumn.Size) Rebuild(Current?.Name, SelectedEntries.Select(e => e.Name).ToList());
     }
-
-    private static readonly string[] Spinner = ["◐", "◓", "◑", "◒"];
 
     // Sizes a change in folder makes wrong, in every tab here: its own, those of the folders above it,
     // and those of everything in it.
