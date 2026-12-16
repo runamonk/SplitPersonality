@@ -11,6 +11,12 @@ public sealed record ConflictAnswer(ConflictChoice Choice, bool ForAll = false);
 public enum TroubleChoice { Retry, Skip, Cancel }
 public sealed record TroubleAnswer(TroubleChoice Choice, bool ForAll = false);
 
+// An item a job couldn't do, kept to be tried again: where it was going, and why it failed.
+// RemoveOriginal is a move whose copy is in place but whose original couldn't be taken away.
+// Recycle and Delete have no target.
+public enum FailedStep { Copy, Move, RemoveOriginal, Recycle, Delete }
+public sealed record FailedItem(FailedStep Step, string Source, string Target, string Why = "");
+
 // Files and bytes so far. Total is 0 while it is still unknown.
 // Copied counts only bytes that were really read and written, not skips or same-drive moves, so a speed can come from it.
 public sealed record OperationProgress(string Current, int FilesDone, int FilesTotal, long BytesDone, long BytesTotal, long Copied = 0);
@@ -34,10 +40,27 @@ public sealed class Operation(ConflictMode mode = ConflictMode.Ask, Func<Conflic
     // Asked about an item that fails (its name, why), on the worker thread. Without it a failure stops the job.
     public Func<string, string, TroubleAnswer>? AskTrouble { get; init; }
     private bool _skipTrouble;
+    // Jobs don't ask: what fails is listed here to be tried again once the job is over.
+    public bool CollectFailures { get; init; }
+    public List<FailedItem> Failures { get; } = [];
+    internal bool HandlesTrouble => AskTrouble != null || CollectFailures;
 
     // Does one item; when it fails, asks whether to try again, skip it (or every one that fails from now on) or stop.
-    // False when it was skipped.
-    public bool Try(string name, Action action)
+    // The item says what it was doing in failed: that's listed instead when failures are collected. Access denied
+    // isn't caught for a copy or move, so a folder needing admin rights still goes to Windows to ask for them.
+    // False when it was skipped or listed.
+    // A couple of words for the usual reasons; Windows' own carry the whole path, which the list shows already.
+    private static string Short(Exception e) => e is UnauthorizedAccessException ? "Access denied" : (e.HResult & 0xFFFF) switch
+    {
+        32 or 33 => "In use",
+        5 => "Access denied",
+        2 or 3 => "Not found",
+        39 or 112 => "Disk full",
+        206 => "Name too long",
+        _ => e.Message
+    };
+
+    public bool Try(string name, Action action, FailedItem? failed = null)
     {
         while (true)
         {
@@ -48,9 +71,15 @@ public sealed class Operation(ConflictMode mode = ConflictMode.Ask, Func<Conflic
                 action();
                 return true;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException && AskTrouble != null)
+            catch (Exception e) when ((e is IOException || e is UnauthorizedAccessException && failed?.Step is null or FailedStep.Recycle or FailedStep.Delete)
+                && (AskTrouble != null || CollectFailures && failed != null))
             {
                 (_bytesDone, _copied) = (bytes, copied);
+                if (CollectFailures && failed != null)
+                {
+                    Failures.Add(failed with { Why = Short(e) });
+                    return false;
+                }
                 var answer = _skipTrouble ? new TroubleAnswer(TroubleChoice.Skip) : AskTrouble!(name, e.Message);
                 if (answer.Choice == TroubleChoice.Cancel) throw new OperationCanceledException(Token);
                 if (answer.Choice == TroubleChoice.Retry) continue;

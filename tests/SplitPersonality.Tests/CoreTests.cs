@@ -86,6 +86,92 @@ public sealed class CoreTests : IDisposable
         }
     }
 
+    // A copy or move job doesn't ask: what fails is listed with where it was going, and Retry does just those.
+    [Fact]
+    public void CopyAndMoveListWhatFailsAndRetryOnlyThat()
+    {
+        var tree = Folder("listed");
+        Write(@"listed\one.txt", "1");
+        var busy = Write(@"listed\busy.txt", "busy");
+        var copies = Folder("listed-copies");
+        var moved = Folder("listed-moved");
+        var copy = new Operation { CollectFailures = true, AskTrouble = (_, _) => throw new InvalidOperationException("Shouldn't ask.") };
+        var move = new Operation { CollectFailures = true };
+        using (new FileStream(busy, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            FileOperations.Copy([tree], copies, copy);
+            FileOperations.Move([tree], moved, move);
+        }
+        var copied = Assert.Single(copy.Failures);
+        Assert.Equal((FailedStep.Copy, busy, Path.Combine(copies, "listed", "busy.txt")), (copied.Step, copied.Source, copied.Target));
+        Assert.NotEmpty(copied.Why);
+        Assert.Equal(FailedStep.Move, Assert.Single(move.Failures).Step);
+        Assert.True(File.Exists(Path.Combine(moved, "listed", "one.txt")));
+        Assert.True(File.Exists(busy));
+
+        // Let go now: retrying does those two and nothing else.
+        var again = new Operation { CollectFailures = true };
+        FileOperations.Retry([.. copy.Failures, .. move.Failures], again);
+        Assert.Empty(again.Failures);
+        Assert.Equal("busy", File.ReadAllText(Path.Combine(copies, "listed", "busy.txt")));
+        Assert.Equal("busy", File.ReadAllText(Path.Combine(moved, "listed", "busy.txt")));
+        Assert.False(File.Exists(busy));
+    }
+
+    // A delete doesn't ask either when failures are collected: the busy one is listed and Retry deletes it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADeleteListsWhatsInUseAndRetriesIt(bool recycle)
+    {
+        var tree = Folder("del-list-" + recycle);
+        var gone = Write($@"del-list-{recycle}\gone.txt", "1");
+        var busy = Write($@"del-list-{recycle}\busy.txt", "busy");
+        var op = new Operation { CollectFailures = true };
+        using (new FileStream(busy, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            FileOperations.Delete([gone, busy], recycle, op);
+        var left = Assert.Single(op.Failures);
+        Assert.Equal((recycle ? FailedStep.Recycle : FailedStep.Delete, busy, "In use"), (left.Step, left.Source, left.Why));
+        Assert.False(File.Exists(gone));
+
+        var again = new Operation { CollectFailures = true };
+        FileOperations.Retry(op.Failures, again);
+        Assert.Empty(again.Failures);
+        Assert.False(File.Exists(busy));
+    }
+
+    // A window open in the folder being moved: its files go, the folder stays and is listed, and Retry removes it.
+    [Fact]
+    public void AMovedFolderInUseIsListedAndRetried()
+    {
+        var tree = Folder("in-use");
+        Write(@"in-use\one.txt", "1");
+        var moved = Folder("in-use-moved");
+        var move = new Operation { CollectFailures = true };
+        var cmd = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/k")
+            { WorkingDirectory = tree, CreateNoWindow = true, UseShellExecute = false, RedirectStandardInput = true })!;
+        try
+        {
+            Thread.Sleep(300);
+            FileOperations.Move([tree], moved, move);
+        }
+        finally
+        {
+            cmd.Kill();
+            cmd.WaitForExit();
+        }
+        var left = Assert.Single(move.Failures);
+        Assert.Equal((FailedStep.RemoveOriginal, tree), (left.Step, left.Source));
+        Assert.True(File.Exists(Path.Combine(moved, "in-use", "one.txt")));
+        Assert.True(Directory.Exists(tree));
+
+        var again = new Operation { CollectFailures = true };
+        FileOperations.Retry(move.Failures, again);
+        Assert.Empty(again.Failures);
+        Assert.False(Directory.Exists(tree));
+        Assert.True(File.Exists(Path.Combine(moved, "in-use", "one.txt")));
+    }
+
     [Theory]
     [InlineData("", "notes.txt", true)]
     [InlineData("note", "Notes.txt", true)]

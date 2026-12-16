@@ -53,7 +53,7 @@ internal static class MenuItems
         Group([Split(["Open", "OpenWith", "RunPowerShell", "OpenInNewTab", "OpenInNewWindow", "OpenInOtherPanel"]), "RunAsAdmin"]),
         Group(["MountImage", "UnmountImage", "AddToArchive", "ExtractHere"]),
         Group(["NewFolder", "NewFile", "NewArchive"]),
-        Group(["CopyAs", "MoveAs", "Rename", "Delete"]), "Separator",
+        Group([Split(["CopyToOther", "CopyAs"]), Split(["MoveToOther", "MoveAs"]), "Rename", "Delete"]), "Separator",
         Group(["CopyPath", "CopyName"]), "Separator",
         Group(["Copy", "Cut", "Paste"]), "Separator",
         "CalculateSizes",
