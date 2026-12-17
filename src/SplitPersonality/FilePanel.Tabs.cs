@@ -94,6 +94,18 @@ public partial class FilePanel
         else UpdateTabs();
     }
 
+    // Hidden by single pane: every tab goes, pinned too, and one is left on the drive list,
+    // so nothing here keeps a folder or archive open.
+    internal async Task Park()
+    {
+        foreach (var tab in _tabs) tab.Location.Search?.Stop();
+        Location.Search?.Stop();
+        _used.Clear();
+        var parked = new PanelTab { Location = Location.Computer, Sort = Sort == SortColumn.Folder ? SortColumn.Name : Sort, Descending = Descending };
+        _tabs = [parked];
+        await ShowTab(parked, save: false);
+    }
+
     // The tab, with its history, goes after the other panel's tab and is shown there. The last tab is copied instead.
     internal async Task MoveTabToOther(PanelTab? tab = null)
     {

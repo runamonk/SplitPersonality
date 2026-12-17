@@ -1000,6 +1000,9 @@ public sealed class WindowTests : IDisposable
         await left.GoBack();
         await Settle(() => left.Location.Path == Left);
 
+        await left.NewTab();
+        Key(window, Avalonia.Input.Key.F4, RawInputModifiers.Control);
+        await Settle(() => left.TabCount == 2);
         Key(window, Avalonia.Input.Key.W, RawInputModifiers.Control);
         await Settle(() => left.TabCount == 1 && !strip.IsVisible);
         // The last tab stays.
@@ -1895,8 +1898,14 @@ public sealed class WindowTests : IDisposable
 
         bool HasSwap() => left.Toolbar.Children.Any(c => Avalonia.Automation.AutomationProperties.GetName(c) == ToolbarItems.Label("Swap"));
         Assert.True(HasSwap());
+        // The other panel's tabs, a pinned one too, all go when it's hidden.
+        await right.NewTab(Location.Folder(Left));
+        right.TogglePin();
+        await right.NewTab(Location.Folder(Path.Combine(Left, "photos")));
+        Assert.Equal(3, right.TabCount);
         Key(window, Avalonia.Input.Key.F9);
         Assert.True(window.SinglePane);
+        await Settle(() => right.TabCount == 1 && right.Location.Kind == LocationKind.Computer);
         Assert.True(left.IsVisible);
         Assert.False(right.IsVisible);
         // Buttons aimed at the other panel go too.
@@ -1904,12 +1913,26 @@ public sealed class WindowTests : IDisposable
         // Nothing aims at the hidden panel.
         Assert.False(MainWindow.FindCommand("CopyToOther")!.InMenu!(new MenuSpot(window, left, blank: false))!.Enabled);
         Assert.Null(MainWindow.FindCommand("OpenInOtherPanel")!.InMenu!(new MenuSpot(window, left, blank: false)));
-        // Tab shows the other panel's tabs in its place.
+        // Tab steps through this panel's tabs, and never shows the hidden one.
+        await left.NewTab();
+        Assert.Equal(1, left.ShowingTab);
         Key(window, Avalonia.Input.Key.Tab);
-        Assert.Same(right, window.Active);
-        Assert.True(right.IsVisible);
-        Assert.False(left.IsVisible);
-        Key(window, Avalonia.Input.Key.Tab);
+        await Settle(() => left.ShowingTab == 0);
+        Key(window, Avalonia.Input.Key.Tab, RawInputModifiers.Shift);
+        await Settle(() => left.ShowingTab == 1);
+        // Ctrl+Tab still goes forward, as everywhere else.
+        Key(window, Avalonia.Input.Key.Tab, RawInputModifiers.Control);
+        await Settle(() => left.ShowingTab == 0);
+        Assert.Same(left, window.Active);
+        Assert.False(right.IsVisible);
+        await left.SwitchTab(1);
+        await left.CloseTab();
+        // Both again: the other panel starts where this one is.
+        await left.Navigate(Location.Folder(Path.Combine(Left, "photos")));
+        Key(window, Avalonia.Input.Key.F9);
+        await Settle(() => right.IsVisible && right.Location.Path == Path.Combine(Left, "photos"));
+        Key(window, Avalonia.Input.Key.F9);
+        await Settle(() => right.Location.Kind == LocationKind.Computer);
 
         window.Close();
         Assert.True(AppSettings.Read(SettingsFile).SinglePane);
@@ -1919,6 +1942,8 @@ public sealed class WindowTests : IDisposable
         await Settle(() => Panel(again, "LeftPanel").Location.Path == Left);
         Assert.True(again.SinglePane);
         Assert.False(Panel(again, "RightPanel").IsVisible);
+        // Starting in single pane, the hidden panel opens nothing.
+        Assert.Equal(LocationKind.Computer, Panel(again, "RightPanel").Location.Kind);
         Key(again, Avalonia.Input.Key.F9);
         Assert.True(Panel(again, "RightPanel").IsVisible);
         Assert.False(AppSettings.Read(SettingsFile).SinglePane);

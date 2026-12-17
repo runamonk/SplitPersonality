@@ -34,7 +34,7 @@ had last time (or the fixed folders set in Settings), then your home folder.
 - Tabs, when you want them. A panel shows no tabs until it has two: Ctrl+T, the toolbar's new tab button,
   or "Open in a new tab" on a folder's right-click menu. Ctrl+Enter opens every picked folder in new tabs after this one,
   staying where you are; past 10 at once it asks first (Settings > Panels, 0 never asks). Each tab keeps its own folder, history and sort.
-  Click a tab to pick it, drag it along the strip to move it, middle-click or Ctrl+W to close it (the tab you used before it comes back), Ctrl+Tab to move
+  Click a tab to pick it, drag it along the strip to move it, middle-click or Ctrl+W (or Ctrl+F4) to close it (the tab you used before it comes back), Ctrl+Tab to move
   between them. Right-click a tab to move it to the other panel, history and all. Files dropped on a tab go into its folder, the same as dropping them on its list. They go above the list,
   below it, or between the panels on one shared bar, written up and down (Settings > Panels). Tabs are remembered, and swap with their panel.
   Pin a tab from its right-click menu, or right-click blank space in the list (handy with one tab), to keep it on its folder: it moves to the front with
@@ -271,8 +271,9 @@ Settings can include files too, change the result limit and exclude folders.
 
 ### Single pane and more windows
 
-- F9 (or Settings > General > Show a single panel) shows one panel instead of two. The other keeps its tabs, out of
-  sight; Tab swaps to it, and F9 again brings both back. It stays the way you left it.
+- F9 (or Settings > General > Show a single panel) shows one panel instead of two. The other closes all its tabs,
+  pinned ones too, and waits on the drive list holding nothing open; F9 again brings it back on the same folder as the
+  one you were using. Tab and Shift+Tab step forward and back through the shown panel's tabs, as Ctrl+Tab and Ctrl+Shift+Tab do. It stays the way you left it.
 - With one panel, F5/F6 ask where to (as Copy as and Move as do), and menu items and toolbar buttons aimed at the
   other panel (Swap, Same folder, Open there, Extract there) stay out of the way. Drag files between windows instead.
 - Ctrl+N opens another window in single pane on this folder; "Open in new window" on a folder's or a tab's
@@ -287,7 +288,7 @@ Settings can include files too, change the result limit and exclude folders.
 | --- | --- |
 | Ctrl+Shift+O | Quick open |
 | Ctrl+P | Find and run any command |
-| Tab | Switch panel |
+| Tab | Switch panel (in single pane: next tab; Shift+Tab goes back) |
 | Enter / Backspace | Open / go up |
 | Alt+Left / Alt+Right / Alt+Up | Back / forward / up |
 | Mouse back / forward buttons | Back / forward in the panel under the mouse |
@@ -309,7 +310,7 @@ Settings can include files too, change the result limit and exclude folders.
 | Ctrl+C / Ctrl+X / Ctrl+V | Clipboard |
 | Ctrl+Shift+C | Copy paths |
 | Ctrl+U | Swap panels (and their tabs) |
-| Ctrl+T / Ctrl+W | New tab / close tab |
+| Ctrl+T / Ctrl+W or Ctrl+F4 | New tab / close tab |
 | Ctrl+Enter | Open picked folders in new tabs |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+= | Show this folder in the other panel |
