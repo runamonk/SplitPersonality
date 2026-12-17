@@ -1512,8 +1512,8 @@ public sealed class WindowTests : IDisposable
         await left.NewTab(Location.Folder(Right));
         await Settle(() => left.TabCount == 2 && left.ShowingTab == 1);
 
-        // Pinning the second tab moves it to the front, and the strip shows even with one tab.
-        left.TogglePin();
+        // Pinning the second tab (Ctrl+Shift+P) moves it to the front, and the strip shows even with one tab.
+        Key(window, Avalonia.Input.Key.P, RawInputModifiers.Control | RawInputModifiers.Shift);
         await Settle(() => left.ShowingTab == 0 && left.Pinned);
         Assert.Equal([Right, Left], left.TabLocations.Select(l => l.Path));
 

@@ -864,6 +864,7 @@ public partial class MainWindow : Window
             (Key.OemComma, _) when ctrl => OpenSettings,
             (Key.S, _) when ctrlShift => () => _active.CalculateSizes(),
             (Key.P, _) when ctrl => ShowPalette,
+            (Key.P, _) when ctrlShift => () => { _active.TogglePin(); return Task.CompletedTask; },
             (Key.T, _) when ctrl => async () => { await _active.NewTab(); _active.FocusList(); },
             (Key.W, _) when ctrl => () => _active.CloseTab(),
             // What browsers take too.
