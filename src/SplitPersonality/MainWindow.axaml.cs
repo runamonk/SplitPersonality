@@ -213,10 +213,14 @@ public partial class MainWindow : Window
             await panel.Navigate(Location.Computer, record: false);
         }
         // A new window starts on its folder alone, not with the first window's tabs.
-        if (!_newWindow && startup.RememberFolders && _settings.Left is { Tabs.Length: > 0 } left) LeftPanel.RestoreTabs(left.Tabs!, left.ActiveTab);
-        if (!_newWindow && startup.RememberFolders && _settings.Right is { Tabs.Length: > 0 } right) RightPanel.RestoreTabs(right.Tabs!, right.ActiveTab);
-        await Open(LeftPanel, _startPaths.Left, startup.LeftFolder, _settings.Left);
-        await Open(RightPanel, _startPaths.Right, startup.RightFolder, _settings.Right);
+        // In single pane the hidden panel opens nothing: it waits on the drive list until F9.
+        var hidden = _single ? Other(_active) : null;
+        if (!_newWindow && startup.RememberFolders && hidden != LeftPanel && _settings.Left is { Tabs.Length: > 0 } left) LeftPanel.RestoreTabs(left.Tabs!, left.ActiveTab);
+        if (!_newWindow && startup.RememberFolders && hidden != RightPanel && _settings.Right is { Tabs.Length: > 0 } right) RightPanel.RestoreTabs(right.Tabs!, right.ActiveTab);
+        if (hidden == LeftPanel) await LeftPanel.Navigate(Location.Computer, record: false);
+        else await Open(LeftPanel, _startPaths.Left, startup.LeftFolder, _settings.Left);
+        if (hidden == RightPanel) await RightPanel.Navigate(Location.Computer, record: false);
+        else await Open(RightPanel, _startPaths.Right, startup.RightFolder, _settings.Right);
         _active.FocusList();
     }
 
@@ -226,7 +230,7 @@ public partial class MainWindow : Window
         _active.IsActive = false;
         _active = panel;
         panel.IsActive = true;
-        // In single pane the panel in use is the one shown, so Tab flips to the other's tabs.
+        // In single pane the panel in use is the one shown.
         if (_single) ShowPanes();
     }
 
@@ -237,6 +241,10 @@ public partial class MainWindow : Window
     {
         if (!_single) _share = CurrentShare();
         _single = !_single;
+        // The hidden panel lets go of everything; back again, it starts where the other is.
+        var other = Other(_active);
+        if (_single) _ = other.Park();
+        else if (_active.Location.Kind != LocationKind.Search) _ = other.Navigate(_active.Location, record: false);
         ShowPanes();
         // Saved now, so Settings shows it; a second window keeps its own.
         if (Program.OwnsSession && !_newWindow) Remember(s => s with { SinglePane = _single });
@@ -815,6 +823,8 @@ public partial class MainWindow : Window
         Func<Task>? action = (e.Key, typing) switch
         {
             (Key.O, _) when ctrlShift => QuickOpen,
+            // With one panel there's no other to go to, so Tab and Shift+Tab step through its tabs instead.
+            (Key.Tab, false) when _single && (none || shift) => () => _active.NextTab(shift ? -1 : 1),
             (Key.Tab, false) when none || shift => () => { var other = Other(_active); SetActive(other); other.FocusList(); return Task.CompletedTask; },
             (Key.F3, _) when none => () => { OpenWithWindows(); return Task.CompletedTask; },
             (Key.F4, _) when none => () => { EditCurrent(); return Task.CompletedTask; },
@@ -856,6 +866,8 @@ public partial class MainWindow : Window
             (Key.P, _) when ctrl => ShowPalette,
             (Key.T, _) when ctrl => async () => { await _active.NewTab(); _active.FocusList(); },
             (Key.W, _) when ctrl => () => _active.CloseTab(),
+            // What browsers take too.
+            (Key.F4, _) when ctrl => () => _active.CloseTab(),
             (Key.Tab, _) when ctrl => () => _active.NextTab(1),
             (Key.Tab, _) when ctrlShift => () => _active.NextTab(-1),
             _ => null
