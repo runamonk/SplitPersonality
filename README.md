@@ -311,6 +311,7 @@ Settings can include files too, change the result limit and exclude folders.
 | Ctrl+Shift+C | Copy paths |
 | Ctrl+U | Swap panels (and their tabs) |
 | Ctrl+T / Ctrl+W or Ctrl+F4 | New tab / close tab |
+| Ctrl+Shift+P | Pin or unpin the tab |
 | Ctrl+Enter | Open picked folders in new tabs |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+= | Show this folder in the other panel |

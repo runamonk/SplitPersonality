@@ -110,7 +110,7 @@ public partial class MainWindow
             { FolderOnly = true, Shortcut = "Ctrl+W", InMenu = s => new MenuShow("Close tab", s.Panel.TabCount > 1) },
         new("PinTab", "Pin tab", "M 8,2 L 12,2 L 12,8 L 15,11 L 5,11 L 8,8 Z M 10,11 L 10,18", Do((h, p) => p.TogglePin()))
             // On blank space only, where the menu is about the folder.
-            { InMenu = s => new MenuShow(s.Panel.Pinned ? "Unpin tab" : "Pin tab", !s.Picked) },
+            { Shortcut = "Ctrl+Shift+P", InMenu = s => new MenuShow(s.Panel.Pinned ? "Unpin tab" : "Pin tab", !s.Picked) },
         new("NextTab", "Next tab", "M 2,4 L 18,4 L 18,17 L 2,17 Z M 2,8 L 18,8 M 8,4 L 8,8 M 7,12.5 L 13,12.5 M 11,10.5 L 13,12.5 L 11,14.5", (h, p) => p.NextTab(1))
             { FolderOnly = true, Shortcut = "Ctrl+Tab", InMenu = s => new MenuShow("Next tab", s.Panel.TabCount > 1) },
         new("PreviousTab", "Previous tab", "M 2,4 L 18,4 L 18,17 L 2,17 Z M 2,8 L 18,8 M 8,4 L 8,8 M 13,12.5 L 7,12.5 M 9,10.5 L 7,12.5 L 9,14.5", (h, p) => p.NextTab(-1))
