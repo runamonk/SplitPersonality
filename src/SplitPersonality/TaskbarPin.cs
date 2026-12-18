@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
 using SplitPersonality.Core;
+using Windows.UI.Notifications;
 using Windows.UI.Shell;
 
 namespace SplitPersonality;
@@ -15,7 +16,7 @@ internal static class TaskbarPin
     private static bool _pending;
 
     internal const string RequestSwitch = "--request-taskbar-pin";
-    private enum Result { Cancelled, Pinned, NoFocus, NotAllowed, Unsupported, Failed, Declined }
+    private enum Result { Cancelled, Pinned, NoFocus, NotAllowed, Unsupported, Failed, NotificationsOff }
 
     internal static async Task<bool> Request(string path)
     {
@@ -66,9 +67,9 @@ internal static class TaskbarPin
             Result.Pinned => true,
             Result.Cancelled => false,
             Result.NoFocus => throw new InvalidOperationException("The pin window didn't get focus."),
-            Result.NotAllowed => throw new InvalidOperationException("Windows disabled pin requests for this launcher even with the pin window in front."),
+            Result.NotAllowed => throw new InvalidOperationException("Windows isn't allowing pin requests for this shortcut."),
             Result.Unsupported => throw new InvalidOperationException("Windows doesn't support taskbar pin requests here."),
-            Result.Declined => throw new InvalidOperationException("Windows allowed the request but returned no pin."),
+            Result.NotificationsOff => throw new InvalidOperationException("Turn on the “Apps” sender in Windows Settings → System → Notifications. If it's already on, toggle it off and back on."),
             _ => throw new InvalidOperationException($"The Windows taskbar prompt failed (0x{prompt.ExitCode:X8}).")
         };
     }
@@ -86,7 +87,7 @@ internal static class TaskbarPin
     {
         var button = new Button
         {
-            Content = "Request pin from Windows", Margin = new Thickness(24),
+            Content = "Checking taskbar…", IsEnabled = false, Margin = new Thickness(24),
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var window = new Window
@@ -95,23 +96,37 @@ internal static class TaskbarPin
             SizeToContent = SizeToContent.Height, Width = 360, CanResize = false,
             Content = button
         };
-        button.Click += async (_, _) =>
+        window.Opened += async (_, _) =>
         {
-            button.IsEnabled = false;
             try
             {
                 var manager = TaskbarManager.GetDefault();
                 if (!manager.IsSupported) { desktop.Shutdown((int)Result.Unsupported); return; }
                 if (await manager.IsCurrentAppPinnedAsync()) { desktop.Shutdown((int)Result.Pinned); return; }
+                button.Content = "Request pin from Windows";
+                button.IsEnabled = true;
+            }
+            catch (Exception e) { desktop.Shutdown(e.HResult); }
+        };
+        button.Click += async (_, _) =>
+        {
+            button.IsEnabled = false;
+            try
+            {
                 if (GetForegroundWindow() != window.TryGetPlatformHandle()?.Handle)
                 {
                     desktop.Shutdown((int)Result.NoFocus);
                     return;
                 }
+                var manager = TaskbarManager.GetDefault();
                 var allowed = manager.IsPinningAllowed;
                 button.Content = "Confirm the pin in Windows.";
                 var pinned = await manager.RequestPinCurrentAppAsync();
-                desktop.Shutdown((int)(pinned ? Result.Pinned : allowed ? Result.Declined : Result.NotAllowed));
+                var result = pinned ? Result.Pinned : allowed ? Result.Cancelled : Result.NotAllowed;
+                if (result == Result.NotAllowed && ToastNotificationManager.CreateToastNotifier("Windows.SystemToast.PinConsent").Setting
+                    is NotificationSetting.DisabledForApplication or NotificationSetting.DisabledForUser)
+                    result = Result.NotificationsOff;
+                desktop.Shutdown((int)result);
             }
             catch (Exception e) { desktop.Shutdown(e.HResult); }
         };
