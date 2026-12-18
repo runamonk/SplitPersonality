@@ -95,8 +95,8 @@ had last time (or the fixed folders set in Settings), then your home folder.
   **Create taskbar shortcut** in Ctrl+P makes a `- Taskbar.lnk` beside each selected item to drag normally.
   Select the resulting shortcut and use **Pin to Start** or **Pin to taskbar** in Ctrl+P.
   On recent Windows 11 builds, **Pin to taskbar** can also take the original item directly. SP registers
-  a launcher under Start → All apps → Split Personality. Click **Request pin from Windows** and approve
-  the Windows prompt. Declining removes the newly created launcher. If Windows blocks the prompt,
+  a launcher under Start → All apps → Split Personality and automatically requests the Windows
+  confirmation. Declining removes the newly created launcher. If Windows blocks the prompt,
   check the **Apps** sender under Settings → System → Notifications.
   When everything dropped on a folder is an archive, that menu can also extract it here or into its own folder.
   Copying one item into the folder it's already in asks what to call the copy.
