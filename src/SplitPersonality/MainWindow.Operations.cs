@@ -1385,21 +1385,22 @@ public partial class MainWindow
         return false;
     }
 
-    private async Task CopyNames()
+    internal async Task CopyNames(Location? tab = null)
     {
-        var names = _active.SelectedEntries.Select(e => e.Name).ToList();
+        var location = tab ?? _active.Location;
+        var names = tab == null ? _active.SelectedEntries.Select(e => e.Name).ToList() : [];
         // Nothing picked: the folder's own name, as Copy path gives the folder's path.
-        if (names.Count == 0 && _active.Location.Kind is LocationKind.Folder or LocationKind.Archive) names.Add(FilePanel.TabTitle(_active.Location));
+        if (names.Count == 0 && location.Kind is LocationKind.Folder or LocationKind.Archive) names.Add(FilePanel.TabTitle(location));
         if (names.Count == 0 || Clipboard == null) return;
         await Clipboard.SetTextAsync(string.Join(Environment.NewLine, names));
         StatusText.Text = names.Count == 1 ? "Copied the name" : $"Copied {names.Count} names";
     }
 
-    private async Task CopyPaths()
+    internal async Task CopyPaths(Location? tab = null)
     {
-        var panel = _active;
-        var paths = panel.SelectedEntries.Select(e => e.Path).ToList();
-        if (paths.Count == 0 && panel.Location.Kind != LocationKind.Computer) paths.Add(panel.Location.Path);
+        var location = tab ?? _active.Location;
+        var paths = tab == null ? _active.SelectedEntries.Select(e => e.Path).ToList() : [];
+        if (paths.Count == 0 && location.Kind != LocationKind.Computer) paths.Add(location.Path);
         if (paths.Count == 0 || Clipboard == null) return;
         await Clipboard.SetTextAsync(string.Join(Environment.NewLine, paths));
         StatusText.Text = paths.Count == 1 ? "Copied the path" : $"Copied {paths.Count} paths";
