@@ -23,7 +23,7 @@ public static class ShellPaste
         op.Token.ThrowIfCancellationRequested();
         if (OleGetClipboard(out var data) != 0 || data == null) throw new IOException("The clipboard couldn't be read.");
         try { Copy(data, folder, op); }
-        finally { Marshal.ReleaseComObject(data); }
+        finally { if (OperatingSystem.IsWindows()) Marshal.ReleaseComObject(data); }
     });
 
     // One file or folder in the list, with what the list says about it. Index is where its contents are asked for.
@@ -161,6 +161,7 @@ public static class ShellPaste
     // Returns how much came.
     private static long Contents(ComDataObject data, Entry entry, Stream to, Operation op)
     {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         long total = 0;
         var format = Format("FileContents", entry.Index, IStreamMedium | HGlobal);
         data.GetData(ref format, out var medium);
@@ -228,6 +229,7 @@ public static class ShellPaste
     // paused or asking about a conflict never holds up another, and each takes the clipboard as it was when asked.
     internal static Task Run(Action action)
     {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {

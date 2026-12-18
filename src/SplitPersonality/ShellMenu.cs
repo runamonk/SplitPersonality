@@ -11,7 +11,7 @@ internal static class ShellMenu
     // Shift+right-click adds in Explorer. Returns false when Windows couldn't make a menu for them.
     public static bool Show(IntPtr window, IReadOnlyList<string> paths, bool extended)
     {
-        if (paths.Count == 0) return false;
+        if (!OperatingSystem.IsWindows() || paths.Count == 0) return false;
         var absolute = new List<IntPtr>();
         IShellFolder? parent = null;
         IContextMenu? menu = null;
@@ -119,7 +119,7 @@ internal static class ShellMenu
     // drag gets Windows' own Copy here / Move here menu. Returns null when Windows couldn't make the drag.
     public static DragEffect? Drag(IntPtr window, IReadOnlyList<string> paths)
     {
-        if (paths.Count == 0) return null;
+        if (!OperatingSystem.IsWindows() || paths.Count == 0) return null;
         var absolute = new List<IntPtr>();
         IShellFolder? parent = null;
         object? data = null;

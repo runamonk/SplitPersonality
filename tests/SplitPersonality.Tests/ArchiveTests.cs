@@ -41,9 +41,9 @@ public sealed class ArchiveTests : IDisposable
     {
         var path = Path.Combine(_root, "empty" + ArchiveFormats.Extension(format));
         Archives.Create(path, [], new ArchiveOptions(format, null), new Operation());
-        Assert.Empty(Archives.Read(path).Items);
+        Assert.Empty(Archives.Read(path, token: TestContext.Current.CancellationToken).Items);
         Archives.Add(path, null, "", [Path.Combine(_root, "src", "readme.txt")], new Operation());
-        Assert.Equal(["readme.txt"], Archives.Read(path).Items.Select(i => i.Key));
+        Assert.Equal(["readme.txt"], Archives.Read(path, token: TestContext.Current.CancellationToken).Items.Select(i => i.Key));
     }
 
     public static TheoryData<ArchiveFormat, string?, ZipEncryption> Kinds => new()
@@ -60,7 +60,7 @@ public sealed class ArchiveTests : IDisposable
     public void WhatGoesInComesBackOut(ArchiveFormat format, string? password, ZipEncryption encryption)
     {
         var archive = Make(new ArchiveOptions(format, password, encryption));
-        var index = Archives.Read(archive);
+        var index = Archives.Read(archive, token: TestContext.Current.CancellationToken);
 
         Assert.Equal(["empty", "photos", "readme.txt"], index.List("").Select(e => e.Name).Order());
         Assert.Equal(["june", "notes.txt"], index.List("photos").Select(e => e.Name).Order());
@@ -81,7 +81,7 @@ public sealed class ArchiveTests : IDisposable
     public void ExtractingFromInsideKeepsOnlyTheFoldersBelow()
     {
         var archive = Make(new ArchiveOptions());
-        var index = Archives.Read(archive);
+        var index = Archives.Read(archive, token: TestContext.Current.CancellationToken);
         var to = Path.Combine(_root, "out");
         Archives.Extract(archive, null, index.Select(["photos/june"]), "photos", to, new Operation());
         Assert.Equal(["june"], Directory.GetDirectories(to).Select(Path.GetFileName));
@@ -95,7 +95,7 @@ public sealed class ArchiveTests : IDisposable
     public void PasswordsAreAskedForAndWrongOnesRefused(ZipEncryption encryption)
     {
         var archive = Make(new ArchiveOptions(Password: "right", Encryption: encryption));
-        var index = Archives.Read(archive);
+        var index = Archives.Read(archive, token: TestContext.Current.CancellationToken);
         var none = Assert.Throws<ArchivePasswordException>(() => Archives.CheckPassword(archive, null, index.Items));
         Assert.False(none.WrongPassword);
         // ZipCrypto lets about 1 in 256 wrong passwords past its own check, and some of those then trip
@@ -113,7 +113,7 @@ public sealed class ArchiveTests : IDisposable
     public void ConflictsWhenExtractingFollowTheMode()
     {
         var archive = Make(new ArchiveOptions());
-        var index = Archives.Read(archive);
+        var index = Archives.Read(archive, token: TestContext.Current.CancellationToken);
         var to = Directory.CreateDirectory(Path.Combine(_root, "out")).FullName;
         File.WriteAllText(Path.Combine(to, "readme.txt"), "mine");
         Archives.Extract(archive, null, index.Select(["readme.txt"]), "", to, new Operation(ConflictMode.KeepBoth));
@@ -133,7 +133,7 @@ public sealed class ArchiveTests : IDisposable
             zip.Write("bad"u8.ToArray());
             zip.CloseEntry();
         }
-        var index = Archives.Read(archive);
+        var index = Archives.Read(archive, token: TestContext.Current.CancellationToken);
         var to = Path.Combine(_root, "out");
         Archives.Extract(archive, null, index.Items, "", to, new Operation());
         // Cleaned to evil.txt inside the folder rather than written above it.
@@ -145,7 +145,7 @@ public sealed class ArchiveTests : IDisposable
     public void NotAnArchiveSaysSo()
     {
         var fake = Write("fake.7z", "not really");
-        var error = Assert.Throws<IOException>(() => Archives.Read(fake));
+        var error = Assert.Throws<IOException>(() => Archives.Read(fake, token: TestContext.Current.CancellationToken));
         Assert.IsNotType<ArchivePasswordException>(error);
     }
 
@@ -178,7 +178,7 @@ public sealed class ArchiveTests : IDisposable
         Archives.Add(archive, password, "photos", [extra, Path.Combine(_root, "more", "folder")], new Operation());
         // Nothing keeps the added files open, so a move can delete them afterwards.
         File.Delete(extra);
-        var index = Archives.Read(archive, password);
+        var index = Archives.Read(archive, password, TestContext.Current.CancellationToken);
         Assert.Equal(["extra.txt", "folder", "june", "notes.txt"], index.List("photos").Select(e => e.Name).Order());
         Assert.Equal("added", Read(archive, password, "photos/extra.txt"));
         Assert.Equal("deeper", Read(archive, password, "photos/folder/deep.txt"));
@@ -187,13 +187,13 @@ public sealed class ArchiveTests : IDisposable
         Assert.Equal("hello", Read(archive, password, "readme.txt"));
 
         Archives.Delete(archive, ["photos/june", "readme.txt"], new Operation());
-        index = Archives.Read(archive, password);
+        index = Archives.Read(archive, password, TestContext.Current.CancellationToken);
         Assert.Equal(["empty", "photos"], index.List("").Select(e => e.Name).Order());
         Assert.Equal(["extra.txt", "folder", "notes.txt"], index.List("photos").Select(e => e.Name).Order());
         Assert.Equal("list", Read(archive, password, "photos/notes.txt"));
 
         Archives.AddFolder(archive, "photos/new", new Operation());
-        Assert.Contains("new", Archives.Read(archive, password).List("photos").Where(e => e.IsFolder).Select(e => e.Name));
+        Assert.Contains("new", Archives.Read(archive, password, TestContext.Current.CancellationToken).List("photos").Where(e => e.IsFolder).Select(e => e.Name));
     }
 
     [Theory]
@@ -206,7 +206,7 @@ public sealed class ArchiveTests : IDisposable
         var newer = Write("other/readme.txt", "newer");
         Archives.Add(archive, null, "", [newer], new Operation(mode));
         Assert.Equal(kept, Read(archive, null, "readme.txt"));
-        var names = Archives.Read(archive).List("").Select(e => e.Name).ToList();
+        var names = Archives.Read(archive, token: TestContext.Current.CancellationToken).List("").Select(e => e.Name).ToList();
         Assert.Equal(second != null, names.Contains("readme (2).txt"));
         if (second != null) Assert.Equal(second, Read(archive, null, "readme (2).txt"));
     }
@@ -238,7 +238,7 @@ public sealed class ArchiveTests : IDisposable
         var archive = Path.Combine(_root, "src", "self.zip");
         Archives.Create(archive, [Path.Combine(_root, "src", "readme.txt")], new ArchiveOptions(), new Operation());
         Assert.Throws<IOException>(() => Archives.Add(archive, null, "", [Path.Combine(_root, "src")], new Operation()));
-        Assert.Equal(["readme.txt"], Archives.Read(archive).List("").Select(e => e.Name));
+        Assert.Equal(["readme.txt"], Archives.Read(archive, token: TestContext.Current.CancellationToken).List("").Select(e => e.Name));
     }
 
     [Theory]
@@ -279,7 +279,7 @@ public sealed class ArchiveTests : IDisposable
 
         Assert.True(ArchiveFormats.IsArchive(iso));
         Assert.Null(Archives.WritableFormat(iso));
-        var index = Archives.Read(iso);
+        var index = Archives.Read(iso, token: TestContext.Current.CancellationToken);
         Assert.Equal(["A long file name.txt", "docs", "docs/inner", "docs/inner/deep.md", "empty"], index.Items.Select(i => i.Key).Order(StringComparer.Ordinal));
         Assert.Equal(5, index.Items.Single(i => i.Key == "A long file name.txt").Size);
         Assert.True(index.Items.Single(i => i.Key == "docs").IsFolder);

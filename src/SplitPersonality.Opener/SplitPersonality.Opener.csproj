@@ -17,6 +17,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Older .NET 10 SDKs bundle a vulnerable AOT compiler (GHSA-p3jp-9v83-76w9). -->
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler">
+      <ILCompilerPackVersion Condition="'%(TargetFramework)' == 'net10.0' and $([MSBuild]::VersionLessThan('%(ILCompilerPackVersion)', '10.0.14'))">10.0.16</ILCompilerPackVersion>
+    </KnownILCompilerPack>
     <InternalsVisibleTo Include="SplitPersonality.Tests" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,5 @@
 using Avalonia.Headless.XUnit;
+using Avalonia.Media.Imaging;
 
 namespace SplitPersonality.Tests;
 
@@ -69,7 +70,7 @@ public class CommandIconTests : IDisposable
     {
         var shell32 = Path.Combine(Environment.SystemDirectory, "shell32.dll");
         var real = Path.Combine(_root, "real.png");
-        ShellIcons.FromResource(shell32, 3, 64)!.Save(real);
+        ShellIcons.FromResource(shell32, 3, 64)!.Save(real, PngBitmapEncoderOptions.Default);
         var fake = Picture("fake.png", 7);
         static byte[] Pixels(Avalonia.Media.Imaging.Bitmap bitmap)
         {
@@ -155,7 +156,7 @@ public class CommandIconTests : IDisposable
 
         // A picture is scaled down to fit.
         var png = Path.Combine(_root, "big.png");
-        ShellIcons.FromResource(shell32, 3, 64)!.Save(png);
+        ShellIcons.FromResource(shell32, 3, 64)!.Save(png, PngBitmapEncoderOptions.Default);
         Assert.Equal(16, CommandIcons.Load(png, 0, 16)!.PixelSize.Width);
 
         // A command whose icon is gone falls back to its program's.
