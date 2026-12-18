@@ -1885,11 +1885,24 @@ public sealed class WindowTests : IDisposable
     public async Task EditingACommandOpensSettingsOnIt()
     {
         var window = await Open(new AppSettings(Operations: new OperationSettings(ConfirmCopyMove: false),
-            Commands: [new CustomCommand("a", "First", "cmd"), new CustomCommand("b", "Second", "cmd")]));
+            Commands: [new CustomCommand("b", "Second", "cmd"), new CustomCommand("a", "first", "cmd")]));
         _ = window.OpenSettings(SettingsDialog.CommandsTab, "b");
         var dialog = await DialogOf(window);
         Assert.Equal(SettingsDialog.CommandsTab, dialog.FindControl<TabControl>("Tabs")!.SelectedIndex);
         Assert.Equal("Second", dialog.FindControl<TextBox>("CommandName")!.Text);
+        var list = dialog.FindControl<ListBox>("CommandList")!;
+        Assert.Equal(1, list.SelectedIndex);
+        void Click(string text) => dialog.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == text)
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Click("New");
+        Assert.Equal(0, list.SelectedIndex);
+        dialog.FindControl<TextBox>("CommandName")!.Text = "Middle";
+        dialog.FindControl<TextBox>("CommandLine")!.Text = "cmd";
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, list.SelectedIndex);
+        Click("Apply");
+        Assert.Equal(1, list.SelectedIndex);
+        Assert.Equal("Middle", dialog.FindControl<TextBox>("CommandName")!.Text);
         dialog.Close();
         await Settle(() => window.OwnedWindows.Count == 0);
     }
