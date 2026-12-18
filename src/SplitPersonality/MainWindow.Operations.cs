@@ -1187,12 +1187,16 @@ public partial class MainWindow
     // Windows' answer when the administrator prompt is turned down.
     private const int Cancelled = 1223;
 
-    private static Process? StartCommand(string file, string arguments, string? folder, bool elevate) =>
-        Process.Start(new ProcessStartInfo(file, arguments)
+    private Process? StartCommand(string file, string arguments, string? folder, bool elevate)
+    {
+        // Headless tests use their own settings file. Don't open a console for each command.
+        var noConsole = _settingsPath != null && !elevate;
+        return Process.Start(new ProcessStartInfo(file, arguments)
         {
-            UseShellExecute = true, Verb = elevate ? "runas" : "",
+            UseShellExecute = !noConsole, CreateNoWindow = noConsole, Verb = elevate ? "runas" : "",
             WorkingDirectory = folder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
         });
+    }
 
     // Between a button's icon and its text: the same as a menu item's, so a line of buttons reads like the items around it.
     private const double MenuIconGap = 12;
