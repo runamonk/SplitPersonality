@@ -1325,7 +1325,7 @@ public partial class MainWindow
                 StatusText.Text = $"Preparing a taskbar shortcut for {item.Name}…";
                 try
                 {
-                    StatusText.Text = await TaskbarPin.Request(item.Path)
+                    StatusText.Text = await TaskbarPin.Request(item.Path, OwnerHandle)
                         ? $"{item.Name} is pinned to the taskbar" : $"Pinning {item.Name} was cancelled";
                 }
                 catch (Exception e)
