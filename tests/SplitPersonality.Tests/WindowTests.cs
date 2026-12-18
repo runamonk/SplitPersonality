@@ -888,6 +888,8 @@ public sealed class WindowTests : IDisposable
         var command = MainWindow.FindCommand("CreateTaskbarShortcut")!;
         await command.Run(window, left);
         var made = Path.Combine(Left, "report 2.txt - Shortcut - Taskbar.lnk");
+        Assert.Equal(original, Shortcuts.TaskbarSource(original));
+        Assert.Equal(original, Shortcuts.TaskbarSource(made));
         var link = Shortcuts.Read(made);
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), link.Target, ignoreCase: true);
         Assert.Equal($"\"{original}\"", link.Arguments);

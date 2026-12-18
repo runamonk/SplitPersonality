@@ -39,6 +39,12 @@ public static class Shortcuts
     public static bool IsShortcut(string path) => path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)
         || path.EndsWith(".url", StringComparison.OrdinalIgnoreCase);
 
+    public static string TaskbarId(string target)
+    {
+        var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(target.ToUpperInvariant()));
+        return "SplitPersonality.Pin." + Convert.ToHexString(hash);
+    }
+
     // Explorer opens the original link, keeping its arguments, working folder and elevation settings.
     private static void SetTaskbarTarget(IShellLinkW link, string target)
     {
@@ -52,15 +58,32 @@ public static class Shortcuts
             link.SetIconLocation(target, 0);
 
         // Give each pin its own identity instead of grouping them all with File Explorer.
-        var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(target.ToUpperInvariant()));
-        var key = new PropertyKey { Format = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = 5 };
-        var id = new PropVariant { Type = 31, Pointer = Marshal.StringToCoTaskMemUni("SplitPersonality.Pin." + Convert.ToHexString(hash)) };
+        var key = AppIdKey;
+        var id = new PropVariant { Type = 31, Pointer = Marshal.StringToCoTaskMemUni(TaskbarId(target)) };
         try { Marshal.ThrowExceptionForHR(((IPropertyStore)link).SetValue(ref key, ref id)); }
         finally { PropVariantClear(ref id); }
     }
 
     // What a shortcut holds. Show is 1 normal, 3 maximized, 7 minimized.
     public sealed record Info(string Target, string Arguments, string StartIn, int Show, string IconFile, int IconIndex, string Comment, bool RunAsAdmin);
+
+    private static readonly PropertyKey AppIdKey = new() { Format = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = 5 };
+
+    // Only unwrap links made by SP. Never adopt another program's app ID.
+    public static string TaskbarSource(string path)
+    {
+        if (!OperatingSystem.IsWindows() || !path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return path;
+        var link = (IShellLinkW)new ShellLink();
+        try
+        {
+            ((IPersistFile)link).Load(path, 0);
+            var id = StringProperty(link, AppIdKey);
+            if (id?.StartsWith("SplitPersonality.Pin.", StringComparison.Ordinal) != true) return path;
+            var source = FullArguments(link)?.Trim('"');
+            return source != null && Path.IsPathFullyQualified(source) && TaskbarId(source) == id ? source : path;
+        }
+        finally { Marshal.ReleaseComObject(link); }
+    }
 
     // Throws IOException, UnauthorizedAccessException or COMException when it can't be read.
     public static Info Read(string path)
@@ -114,10 +137,12 @@ public static class Shortcuts
     private const uint RunAsUser = 0x2000;
 
     // GetArguments cuts long ones short; the property store has them whole. Null when it can't say.
-    private static string? FullArguments(IShellLinkW link)
+    private static string? FullArguments(IShellLinkW link) =>
+        StringProperty(link, new PropertyKey { Format = new Guid("436F2667-14E2-4FEB-B30A-146C53B5B674"), Id = 100 });
+
+    private static string? StringProperty(IShellLinkW link, PropertyKey key)
     {
         if (link is not IPropertyStore store) return null;
-        var key = new PropertyKey { Format = new Guid("436F2667-14E2-4FEB-B30A-146C53B5B674"), Id = 100 };
         var value = new PropVariant();
         try
         {
