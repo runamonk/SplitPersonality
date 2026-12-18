@@ -1316,9 +1316,26 @@ public partial class MainWindow
                 StatusText.Text = $"{item.Name} is already pinned to {destination}";
                 break;
             default:
-                if (await Confirm(taskbar ? "Pin to taskbar" : "Pin to Start",
-                    $"Windows didn't allow SP to pin {item.Name} to {destination}. Select it in Explorer to try there?",
-                    "Show in Explorer")) ShowInExplorer(item.Path);
+                if (!taskbar)
+                {
+                    ShowNotice("Windows doesn't offer Pin to Start for this item. Try Create taskbar shortcut first.");
+                    break;
+                }
+#if WINDOWS
+                StatusText.Text = $"Preparing a taskbar shortcut for {item.Name}…";
+                try
+                {
+                    StatusText.Text = await TaskbarPin.Request(item.Path)
+                        ? $"{item.Name} is pinned to the taskbar" : $"Windows didn't pin {item.Name}. Keep SP in front and check Windows notifications.";
+                }
+                catch (Exception e)
+                {
+                    StatusText.Text = $"Couldn't pin {item.Name}";
+                    ShowNotice($"{e.Message} You can also drag the shortcut onto the taskbar.");
+                }
+#else
+                ShowNotice("Taskbar pinning requires Windows.");
+#endif
                 break;
         }
     }

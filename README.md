@@ -93,8 +93,10 @@ had last time (or the fixed folders set in Settings), then your home folder.
   On Windows, hold **Alt** as you start dragging one `.lnk` or `.url` onto the taskbar. SP offers a shortcut
   that opens the original through Explorer. Keep the original in place. Windows decides whether to accept the pin.
   **Create taskbar shortcut** in Ctrl+P makes a `- Taskbar.lnk` beside each selected item to drag normally.
-  Select the resulting shortcut and use **Pin to Start** or **Pin to taskbar** in Ctrl+P. If Windows
-  reserves the action for Explorer, SP offers to select the item there. Existing pins stay pinned.
+  Select the resulting shortcut and use **Pin to Start** or **Pin to taskbar** in Ctrl+P.
+  On recent Windows 11 builds, **Pin to taskbar** can also take the original item directly. SP registers
+  a launcher under Start → All apps → Split Personality and asks Windows to confirm the pin. Keep SP
+  in front while Windows indexes the launcher. Declining removes the newly created launcher.
   When everything dropped on a folder is an archive, that menu can also extract it here or into its own folder.
   Copying one item into the folder it's already in asks what to call the copy.
 - Symbolic links (to files or folders) and junctions are copied and moved as links, never as what they lead to.
