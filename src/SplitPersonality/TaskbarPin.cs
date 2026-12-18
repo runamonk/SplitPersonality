@@ -85,16 +85,16 @@ internal static class TaskbarPin
 
     internal static Window PromptWindow(IClassicDesktopStyleApplicationLifetime desktop)
     {
-        var button = new Button
+        var status = new TextBlock
         {
-            Content = "Checking taskbar…", IsEnabled = false, Margin = new Thickness(24),
+            Text = "Checking taskbar…", Margin = new Thickness(24),
             HorizontalAlignment = HorizontalAlignment.Center
         };
         var window = new Window
         {
             Title = "Pin to taskbar", WindowStartupLocation = WindowStartupLocation.CenterScreen,
             SizeToContent = SizeToContent.Height, Width = 360, CanResize = false,
-            Content = button
+            Content = status
         };
         window.Opened += async (_, _) =>
         {
@@ -103,24 +103,23 @@ internal static class TaskbarPin
                 var manager = TaskbarManager.GetDefault();
                 if (!manager.IsSupported) { desktop.Shutdown((int)Result.Unsupported); return; }
                 if (await manager.IsCurrentAppPinnedAsync()) { desktop.Shutdown((int)Result.Pinned); return; }
-                button.Content = "Request pin from Windows";
-                button.IsEnabled = true;
-            }
-            catch (Exception e) { desktop.Shutdown(e.HResult); }
-        };
-        button.Click += async (_, _) =>
-        {
-            button.IsEnabled = false;
-            try
-            {
+                if (!window.IsVisible) return;
+                // Windows only accepts the request from a foreground window.
+                if (GetForegroundWindow() != window.TryGetPlatformHandle()?.Handle)
+                {
+                    status.Text = "Return to this window to continue.";
+                    var active = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    window.Activated += (_, _) => active.TrySetResult();
+                    window.Closed += (_, _) => active.TrySetCanceled();
+                    await active.Task;
+                }
                 if (GetForegroundWindow() != window.TryGetPlatformHandle()?.Handle)
                 {
                     desktop.Shutdown((int)Result.NoFocus);
                     return;
                 }
-                var manager = TaskbarManager.GetDefault();
                 var allowed = manager.IsPinningAllowed;
-                button.Content = "Confirm the pin in Windows.";
+                status.Text = "Confirm the pin in Windows.";
                 var pinned = await manager.RequestPinCurrentAppAsync();
                 var result = pinned ? Result.Pinned : allowed ? Result.Cancelled : Result.NotAllowed;
                 if (result == Result.NotAllowed && ToastNotificationManager.CreateToastNotifier("Windows.SystemToast.PinConsent").Setting
@@ -128,6 +127,7 @@ internal static class TaskbarPin
                     result = Result.NotificationsOff;
                 desktop.Shutdown((int)result);
             }
+            catch (OperationCanceledException) { desktop.Shutdown((int)Result.Cancelled); }
             catch (Exception e) { desktop.Shutdown(e.HResult); }
         };
         return window;
