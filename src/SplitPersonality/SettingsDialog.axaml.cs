@@ -76,9 +76,8 @@ public partial class SettingsDialog : Window
         _commands.AddRange(settings.Commands ?? []);
         _toolbar = ToolbarItems.Parse(display.Toolbar, _commands);
         _menu = MenuItems.Parse(display.Menu, _commands);
-        foreach (var command in _commands) CommandList.Items.Add(new ListBoxItem { Content = command.Name, Tag = command.Id });
         CommandList.SelectionChanged += (_, _) => LoadCommand();
-        CommandList.SelectedIndex = Math.Max(_commands.FindIndex(c => c.Id == commandId), _commands.Count > 0 ? 0 : -1);
+        FillCommands(commandId);
         foreach (var box in new[] { CommandName, CommandLabel, CommandDescription, CommandLine }) box.TextChanged += (_, _) => StoreCommand();
         CommandAdmin.IsCheckedChanged += (_, _) => StoreCommand();
         CommandShortcut.AddHandler(KeyDownEvent, CommandShortcut_KeyDown, RoutingStrategies.Tunnel);
@@ -153,6 +152,15 @@ public partial class SettingsDialog : Window
     private CustomCommand? Chosen =>
         CommandList.SelectedItem is ListBoxItem { Tag: string id } ? _commands.FirstOrDefault(c => c.Id == id) : null;
 
+    private void FillCommands(string? commandId)
+    {
+        CommandList.Items.Clear();
+        foreach (var command in _commands.OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase))
+            CommandList.Items.Add(new ListBoxItem { Content = command.Name, Tag = command.Id });
+        CommandList.SelectedItem = CommandList.Items.OfType<ListBoxItem>().FirstOrDefault(i => Equals(i.Tag, commandId))
+            ?? CommandList.Items.FirstOrDefault();
+    }
+
     private void LoadCommand()
     {
         var command = Chosen;
@@ -225,7 +233,7 @@ public partial class SettingsDialog : Window
         var command = new CustomCommand(CustomCommands.NewId(), "New command", "");
         _commands.Add(command);
         var item = new ListBoxItem { Content = command.Name, Tag = command.Id };
-        CommandList.Items.Add(item);
+        CommandList.Items.Insert(0, item);
         CommandList.SelectedItem = item;
         CommandName.Focus();
         CommandName.SelectAll();
@@ -358,6 +366,7 @@ public partial class SettingsDialog : Window
         if (Collect() is not { } settings || !ApplyExplorer()) return;
         ErrorText.IsVisible = false;
         _apply?.Invoke(settings);
+        FillCommands(Chosen?.Id);
     }
 
     // The Everything picker: whichever is running, each copy running now, and the saved one if it isn't.
@@ -455,7 +464,7 @@ public partial class SettingsDialog : Window
             ErrorText.Text = problem;
             ErrorText.IsVisible = true;
             Tabs.SelectedIndex = CommandsTab;
-            CommandList.SelectedIndex = _commands.IndexOf(command);
+            CommandList.SelectedItem = CommandList.Items.OfType<ListBoxItem>().First(i => Equals(i.Tag, command.Id));
             return null;
         }
         // Store null for the default list, so better defaults in later versions still reach everyone.
