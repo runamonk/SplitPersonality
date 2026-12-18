@@ -859,7 +859,7 @@ public partial class MainWindow : Window
             (Key.Up, _) when alt => () => _active.GoUp(),
             (Key.Left, _) when alt => () => _active.GoBack(),
             (Key.Right, _) when alt => () => _active.GoForward(),
-            (Key.Enter, false) when alt => () => { ShowProperties(); return Task.CompletedTask; },
+            (Key.Enter, false) when alt => ShowProperties,
             (Key.Enter, false) when ctrl => () => OpenInNewTabs(_active),
             (Key.OemComma, _) when ctrl => OpenSettings,
             (Key.S, _) when ctrlShift => () => _active.CalculateSizes(),

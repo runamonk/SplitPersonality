@@ -76,7 +76,7 @@ public static class Devices
         }
         // Cancelling in Windows' own window: the copy engine's cancel, or plain "cancelled".
         catch (COMException e) when ((uint)e.HResult is 0x80270000 or 0x800704C7) { return false; }
-        finally { Marshal.ReleaseComObject(op); }
+        finally { if (OperatingSystem.IsWindows()) Marshal.ReleaseComObject(op); }
     });
 
     private sealed record Child(string Name, string Path, string Parsing, uint Attributes, long? Size, DateTime? Modified);

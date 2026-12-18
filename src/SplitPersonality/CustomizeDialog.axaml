@@ -44,7 +44,7 @@
       </StackPanel>
       <Grid Grid.Column="2" RowDefinitions="Auto,Auto,*" RowSpacing="6">
         <TextBlock Classes="heading" Text="AVAILABLE" />
-        <TextBox Grid.Row="1" x:Name="Filter" Watermark="Filter" AutomationProperties.Name="Filter available" />
+        <TextBox Grid.Row="1" x:Name="Filter" PlaceholderText="Filter" AutomationProperties.Name="Filter available" />
         <ListBox Grid.Row="2" x:Name="Hidden" AutomationProperties.Name="Available" />
       </Grid>
     </Grid>

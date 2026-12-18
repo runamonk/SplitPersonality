@@ -11,6 +11,7 @@ public static class Shortcuts
     // Throws IOException, UnauthorizedAccessException or COMException.
     public static string Create(string target, string folder)
     {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var trimmed = Path.TrimEndingDirectorySeparator(target);
         // A drive's name is its letter.
         var name = Path.GetFileName(trimmed) is { Length: > 0 } n ? n : trimmed.TrimEnd('\\', '/', ':');
@@ -35,6 +36,7 @@ public static class Shortcuts
     // Throws IOException, UnauthorizedAccessException or COMException when it can't be read.
     public static Info Read(string path)
     {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var link = (IShellLinkW)new ShellLink();
         try
         {
@@ -60,6 +62,7 @@ public static class Shortcuts
     // Only what differs from the file is set, so anything it couldn't read whole is left as it was.
     public static void Write(string path, Info info)
     {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var was = Read(path);
         var link = (IShellLinkW)new ShellLink();
         try

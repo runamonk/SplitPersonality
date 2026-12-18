@@ -249,7 +249,7 @@ public sealed class CoreTests : IDisposable
         Assert.False(Network.WantsLogin(@"C:\Secret", new UnauthorizedAccessException()));
 
         // Only where file sharing runs, which build machines may not have.
-        if (Directory.Exists(@"\\localhost\C$")) Assert.DoesNotContain(FolderListing.List(@"\\localhost"), e => e.Name.EndsWith('$'));
+        if (Directory.Exists(@"\\localhost\C$")) Assert.DoesNotContain(FolderListing.List(@"\\localhost", TestContext.Current.CancellationToken), e => e.Name.EndsWith('$'));
     }
 
     [Fact]
@@ -568,21 +568,22 @@ public sealed class CoreTests : IDisposable
         var to = Folder("to");
         var op = new Operation();
         op.Pause();
-        var copying = Task.Run(() => FileOperations.Copy([file], to, op));
-        await Task.Delay(300);
+        var token = TestContext.Current.CancellationToken;
+        var copying = Task.Run(() => FileOperations.Copy([file], to, op), token);
+        await Task.Delay(300, token);
         Assert.False(copying.IsCompleted);
         Assert.False(File.Exists(Path.Combine(to, "big.bin")));
         op.Resume();
-        await copying.WaitAsync(TimeSpan.FromSeconds(10));
+        await copying.WaitAsync(TimeSpan.FromSeconds(10), token);
         Assert.True(File.Exists(Path.Combine(to, "big.bin")));
 
         using var cancel = new CancellationTokenSource();
         var stopped = new Operation(ConflictMode.Overwrite, token: cancel.Token);
         stopped.Pause();
-        var waiting = Task.Run(() => FileOperations.Copy([file], to, stopped));
-        await Task.Delay(200);
+        var waiting = Task.Run(() => FileOperations.Copy([file], to, stopped), token);
+        await Task.Delay(200, token);
         cancel.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(10), token));
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]

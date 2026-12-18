@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
@@ -320,7 +321,7 @@ public sealed class WindowTests : IDisposable
         using (var bitmap = new Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(64, 48), new Vector(96, 96), Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul))
         {
             using (var buffer = bitmap.Lock()) System.Runtime.InteropServices.Marshal.Copy(Enumerable.Repeat((byte)200, 64 * 48 * 4).ToArray(), 0, buffer.Address, 64 * 48 * 4);
-            bitmap.Save(picture);
+            bitmap.Save(picture, PngBitmapEncoderOptions.Default);
         }
         var window = await Open();
         var left = Panel(window, "LeftPanel");
@@ -1086,7 +1087,7 @@ public sealed class WindowTests : IDisposable
         Dispatcher.UIThread.RunJobs();
         Assert.True(faces[0].RenderTransform is Avalonia.Media.TranslateTransform { X: > 0 });
         Assert.True(faces[2].RenderTransform is Avalonia.Media.TranslateTransform { X: < 0 });
-        if (Environment.GetEnvironmentVariable("SP_SHOTS") is { } shots) window.CaptureRenderedFrame()?.Save(Path.Combine(shots, "tab-drag.png"));
+        if (Environment.GetEnvironmentVariable("SP_SHOTS") is { } shots) window.CaptureRenderedFrame()?.Save(Path.Combine(shots, "tab-drag.png"), PngBitmapEncoderOptions.Default);
         window.MouseUp(to, MouseButton.Left);
         await Settle(() => left.TabLocations[2].Path == Left);
         Assert.Equal([Path.Combine(Left, "photos"), Right, Left], left.TabLocations.Select(l => l.Path));
@@ -1122,7 +1123,7 @@ public sealed class WindowTests : IDisposable
             var faces = TabFaces(left);
             foreach (var other in faces.Where(f => f != face))
                 Assert.True(other.RenderTransform is Avalonia.Media.TranslateTransform t && Math.Abs(Math.Abs(t.X) - face.Bounds.Width - 2) < 0.5);
-            if (shot != null && Environment.GetEnvironmentVariable("SP_SHOTS") is { } shots) window.CaptureRenderedFrame()?.Save(Path.Combine(shots, shot));
+            if (shot != null && Environment.GetEnvironmentVariable("SP_SHOTS") is { } shots) window.CaptureRenderedFrame()?.Save(Path.Combine(shots, shot), PngBitmapEncoderOptions.Default);
             window.MouseUp(new Point(from.X + by, from.Y), MouseButton.Left);
         }
         Drag(TabFaces(left)[2], -600, "tab-wide-front.png");
@@ -1645,8 +1646,7 @@ public sealed class WindowTests : IDisposable
             Choice("Create shortcut here").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         }
         await Settle(() => File.Exists(Path.Combine(Right, "report 2.txt - Shortcut.lnk")) && File.Exists(Path.Combine(Right, "report 2.txt - Shortcut (2).lnk")), tries: 200);
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
-        Assert.Equal(report, (string)shell.CreateShortcut(Path.Combine(Right, "report 2.txt - Shortcut.lnk")).TargetPath, ignoreCase: true);
+        Assert.Equal(report, Shortcuts.Read(Path.Combine(Right, "report 2.txt - Shortcut.lnk")).Target, ignoreCase: true);
 
         Drop(KeyModifiers.None);
         Choice("Move here").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
@@ -1839,7 +1839,7 @@ public sealed class WindowTests : IDisposable
         Assert.StartsWith("That copy of Everything isn't running.", dialog.FindControl<TextBlock>("SearchEverythingState")!.Text);
         Assert.True(dialog.FindControl<HyperlinkButton>("SearchEverythingLink")!.IsVisible);
         var path = Environment.GetEnvironmentVariable("SP_RENDER");
-        if (path != null) dialog.CaptureRenderedFrame()?.Save(path);
+        if (path != null) dialog.CaptureRenderedFrame()?.Save(path, PngBitmapEncoderOptions.Default);
 
         choice.SelectedIndex = 0;
         await Settle(() => !shown.Text!.StartsWith("That copy"));
@@ -1848,7 +1848,7 @@ public sealed class WindowTests : IDisposable
         Assert.Equal(!Everything.IsRunning, state.Contains("Until then"));
         Assert.Equal(!Everything.IsRunning, dialog.FindControl<HyperlinkButton>("SearchEverythingLink")!.IsVisible);
         Assert.Equal(!Everything.IsRunning, dialog.FindControl<HyperlinkButton>("EverythingLink")!.IsVisible);
-        if (path != null) dialog.CaptureRenderedFrame()?.Save(path.Replace(".png", "-running.png"));
+        if (path != null) dialog.CaptureRenderedFrame()?.Save(path.Replace(".png", "-running.png"), PngBitmapEncoderOptions.Default);
         dialog.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Save").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await Settle(() => window.OwnedWindows.Count == 0);
         Assert.Null(window.Settings.Search!.EverythingInstance);
@@ -3281,12 +3281,12 @@ public sealed class WindowTests : IDisposable
             Panel(window, "LeftPanel").Select("report 2.txt");
             Panel(window, "LeftPanel").FocusList();
             Dispatcher.UIThread.RunJobs();
-            window.CaptureRenderedFrame()?.Save(Path.Combine(folder!, $"window-{theme}.png"));
+            window.CaptureRenderedFrame()?.Save(Path.Combine(folder!, $"window-{theme}.png"), PngBitmapEncoderOptions.Default);
             if (theme == "Dark")
             {
                 window.KeyTextInput("*rep");
                 Dispatcher.UIThread.RunJobs();
-                window.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "window-filter.png"));
+                window.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "window-filter.png"), PngBitmapEncoderOptions.Default);
                 Key(window, Avalonia.Input.Key.Escape);
                 var left = Panel(window, "LeftPanel");
                 await left.CalculateSizes();
@@ -3294,20 +3294,20 @@ public sealed class WindowTests : IDisposable
                 var menu = window.ShowContextMenu(left, left.List);
                 await Task.Delay(500, TestContext.Current.CancellationToken);
                 Dispatcher.UIThread.RunJobs();
-                window.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "window-menu.png"));
+                window.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "window-menu.png"), PngBitmapEncoderOptions.Default);
                 menu.Close();
                 // Tabs above the list, then standing up between the panels.
                 await left.NewTab(Location.Folder(Path.Combine(Left, "photos")));
                 await Panel(window, "RightPanel").NewTab(Location.Computer);
                 Dispatcher.UIThread.RunJobs();
-                window.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "window-tabs.png"));
+                window.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "window-tabs.png"), PngBitmapEncoderOptions.Default);
                 var center = await Open(new AppSettings(ColorTheme: theme, Display: new DisplaySettings(Tabs: TabPlacement.Center)));
                 center.Width = 1100;
                 center.Height = 620;
                 await Panel(center, "LeftPanel").NewTab(Location.Folder(Path.Combine(Left, "photos")));
                 await Panel(center, "RightPanel").NewTab(Location.Computer);
                 Dispatcher.UIThread.RunJobs();
-                center.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "window-tabs-center.png"));
+                center.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "window-tabs-center.png"), PngBitmapEncoderOptions.Default);
                 center.Close();
                 window.Activate();
                 foreach (var density in Enum.GetValues<Density>())
@@ -3318,7 +3318,7 @@ public sealed class WindowTests : IDisposable
                     Dispatcher.UIThread.RunJobs();
                     await Task.Delay(300, TestContext.Current.CancellationToken);
                     Dispatcher.UIThread.RunJobs();
-                    favorites.CaptureRenderedFrame()?.Save(Path.Combine(folder!, $"dialog-favorites-{density}.png"));
+                    favorites.CaptureRenderedFrame()?.Save(Path.Combine(folder!, $"dialog-favorites-{density}.png"), PngBitmapEncoderOptions.Default);
                     favorites.Close();
                 }
                 DensityStyles.Apply(Density.Comfortable);
@@ -3327,7 +3327,7 @@ public sealed class WindowTests : IDisposable
                 Dispatcher.UIThread.RunJobs();
                 await Task.Delay(300, TestContext.Current.CancellationToken);
                 Dispatcher.UIThread.RunJobs();
-                searching.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "dialog-search.png"));
+                searching.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "dialog-search.png"), PngBitmapEncoderOptions.Default);
                 searching.Close();
                 await DeviceShots(window, folder!);
                 await DialogShots(window, folder!);
@@ -3338,7 +3338,7 @@ public sealed class WindowTests : IDisposable
                 editor.GetVisualDescendants().OfType<ScrollViewer>().First(v => v.Content is StackPanel { Name: "ColorRows" }).ScrollToEnd();
                 await Task.Delay(500, TestContext.Current.CancellationToken);
                 Dispatcher.UIThread.RunJobs();
-                editor.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "dialog-theme-editor.png"));
+                editor.CaptureRenderedFrame()?.Save(Path.Combine(folder!, "dialog-theme-editor.png"), PngBitmapEncoderOptions.Default);
                 editor.Close();
             }
             window.Close();
@@ -3350,7 +3350,7 @@ public sealed class WindowTests : IDisposable
     {
         var right = Panel(window, "RightPanel");
         await right.Navigate(Location.Computer);
-        window.CaptureRenderedFrame()?.Save(Path.Combine(folder, "window-drives.png"));
+        window.CaptureRenderedFrame()?.Save(Path.Combine(folder, "window-drives.png"), PngBitmapEncoderOptions.Default);
         if (Devices.List().FirstOrDefault() is not { } device)
         {
             await right.Navigate(Location.Folder(Right));
@@ -3364,7 +3364,7 @@ public sealed class WindowTests : IDisposable
             await right.OpenCurrent();
         }
         Dispatcher.UIThread.RunJobs();
-        window.CaptureRenderedFrame()?.Save(Path.Combine(folder, "window-device.png"));
+        window.CaptureRenderedFrame()?.Save(Path.Combine(folder, "window-device.png"), PngBitmapEncoderOptions.Default);
         await right.Navigate(Location.Folder(Right));
     }
 
@@ -3377,7 +3377,7 @@ public sealed class WindowTests : IDisposable
             fill?.Invoke(dialog);
             await Task.Delay(1200, TestContext.Current.CancellationToken);
             Dispatcher.UIThread.RunJobs();
-            dialog.CaptureRenderedFrame()?.Save(Path.Combine(folder, $"dialog-{name}.png"));
+            dialog.CaptureRenderedFrame()?.Save(Path.Combine(folder, $"dialog-{name}.png"), PngBitmapEncoderOptions.Default);
             dialog.Close();
             await Settle(() => window.OwnedWindows.Count == 0);
         }

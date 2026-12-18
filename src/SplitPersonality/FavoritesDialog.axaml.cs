@@ -72,7 +72,7 @@ public partial class FavoritesDialog : Window
         if (Owner is not MainWindow main) return null;
         string? warned = null;
         var pathBox = new TextBox { Text = path };
-        var nameBox = new TextBox { Text = name ?? "", Watermark = "Leave empty for the folder's own name" };
+        var nameBox = new TextBox { Text = name ?? "", PlaceholderText = "Leave empty for the folder's own name" };
         var error = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
         error.Bind(TextBlock.ForegroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppErrorBrush"));
         var dialog = MainWindow.Dialog(title);

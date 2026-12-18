@@ -21,7 +21,7 @@ public partial class MainWindow
     {
         if (panel.Location.Kind == LocationKind.Device) return [];
         if (panel.Location.Kind == LocationKind.Archive)
-            return panel.Current == null ? [panel.Location.ArchivePath] : [];
+            return panel.Current == null && panel.Location.ArchivePath is { } archive ? [archive] : [];
         var picked = panel.SelectedEntries.Where(e => !Devices.IsDevicePath(e.Path)).Select(e => e.Path).ToList();
         if (picked.Count == 0 && panel.Location.Kind == LocationKind.Folder) picked.Add(panel.Location.Path);
         return picked.Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
