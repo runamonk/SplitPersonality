@@ -22,13 +22,6 @@ class Program
         // Started from VS Code (its debugger or terminal), this is set, and every program launched from
         // here inherits it. VS Code itself then runs files as Node scripts and quits without a window.
         Environment.SetEnvironmentVariable("ELECTRON_RUN_AS_NODE", null);
-#if WINDOWS
-        if (args is [TaskbarPin.RequestSwitch, var id])
-        {
-            Environment.ExitCode = TaskbarPin.RunPrompt(id);
-            return;
-        }
-#endif
         // Held for the whole run, so a later copy can tell one is already open.
         using var running = new Mutex(false, InstanceName, out var first);
         OwnsSession = first;

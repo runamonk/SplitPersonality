@@ -25,14 +25,6 @@ public partial class App : Application
         {
             // SplitPersonality.exe [--new-window] [left folder] [right folder]
             var given = desktop.Args ?? [];
-#if WINDOWS
-            if (given is [TaskbarPin.RequestSwitch, _])
-            {
-                desktop.MainWindow = TaskbarPin.PromptWindow(desktop);
-                base.OnFrameworkInitializationCompleted();
-                return;
-            }
-#endif
             var args = given.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToArray();
             desktop.MainWindow = new MainWindow(args.ElementAtOrDefault(0), args.ElementAtOrDefault(1), newWindow: given.Contains(Program.NewWindow) && !Program.OwnsSession);
         }
