@@ -875,6 +875,30 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task TaskbarShortcutOpensTheOriginalLinkAndCanBeUndone()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var original = Shortcuts.Create(Path.Combine(Left, "report 2.txt"), Left);
+        var icon = Path.Combine(Environment.SystemDirectory, "shell32.dll");
+        Shortcuts.Write(original, Shortcuts.Read(original) with { IconFile = icon, IconIndex = 3, Arguments = "one two" });
+        var before = File.ReadAllBytes(original);
+        await left.Refresh();
+        left.Select(Path.GetFileName(original));
+        var command = MainWindow.FindCommand("CreateTaskbarShortcut")!;
+        await command.Run(window, left);
+        var made = Path.Combine(Left, "report 2.txt - Shortcut - Taskbar.lnk");
+        var link = Shortcuts.Read(made);
+        Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), link.Target, ignoreCase: true);
+        Assert.Equal($"\"{original}\"", link.Arguments);
+        Assert.Equal(icon, link.IconFile, ignoreCase: true);
+        Assert.Equal(3, link.IconIndex);
+        await window.Undo();
+        Assert.False(File.Exists(made));
+        Assert.Equal(before, File.ReadAllBytes(original));
+    }
+
+    [AvaloniaFact]
     public async Task OnBlankSpaceOrATabTheFileCodesMeanTheFolder()
     {
         // Leaves an empty file in the other panel named after whatever {name} stands for.

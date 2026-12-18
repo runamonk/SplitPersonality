@@ -9,25 +9,54 @@ public static class Shortcuts
 {
     // Makes "<name> - Shortcut.lnk" in the folder, or "(2)" and up when that's taken. Returns its path.
     // Throws IOException, UnauthorizedAccessException or COMException.
-    public static string Create(string target, string folder)
+    public static string Create(string target, string folder, bool taskbar = false)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var trimmed = Path.TrimEndingDirectorySeparator(target);
         // A drive's name is its letter.
         var name = Path.GetFileName(trimmed) is { Length: > 0 } n ? n : trimmed.TrimEnd('\\', '/', ':');
-        var path = Path.Combine(folder, name + " - Shortcut.lnk");
+        if (taskbar && IsShortcut(target)) name = Path.GetFileNameWithoutExtension(name);
+        name += taskbar ? " - Taskbar" : " - Shortcut";
+        var path = Path.Combine(folder, name + ".lnk");
         for (var i = 2; File.Exists(path) || Directory.Exists(path); i++)
-            path = Path.Combine(folder, $"{name} - Shortcut ({i}).lnk");
+            path = Path.Combine(folder, $"{name} ({i}).lnk");
         var link = (IShellLinkW)new ShellLink();
         try
         {
-            link.SetPath(target);
-            link.SetWorkingDirectory(Directory.Exists(target) ? target : Path.GetDirectoryName(target) ?? "");
+            if (taskbar) SetTaskbarTarget(link, target);
+            else
+            {
+                link.SetPath(target);
+                link.SetWorkingDirectory(Directory.Exists(target) ? target : Path.GetDirectoryName(target) ?? "");
+            }
             ((IPersistFile)link).Save(path, true);
         }
         finally { Marshal.ReleaseComObject(link); }
         if (!File.Exists(path)) throw new IOException($"Windows didn't make {Path.GetFileName(path)}.");
         return path;
+    }
+
+    public static bool IsShortcut(string path) => path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".url", StringComparison.OrdinalIgnoreCase);
+
+    // Explorer opens the original link, keeping its arguments, working folder and elevation settings.
+    private static void SetTaskbarTarget(IShellLinkW link, string target)
+    {
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        link.SetPath(Path.Combine(windows, "explorer.exe"));
+        link.SetWorkingDirectory(windows);
+        link.SetArguments($"\"{target}\"");
+        if (target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && Read(target) is { IconFile.Length: > 0 } info)
+            link.SetIconLocation(info.IconFile, info.IconIndex);
+        else if (target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            link.SetIconLocation(target, 0);
+
+        // Give each pin its own identity instead of grouping them all with File Explorer.
+        var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(target.ToUpperInvariant()));
+        var key = new PropertyKey { Format = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = 5 };
+        var id = new PropVariant { Type = 31, Pointer = Marshal.StringToCoTaskMemUni("SplitPersonality.Pin." + Convert.ToHexString(hash)) };
+        try { Marshal.ThrowExceptionForHR(((IPropertyStore)link).SetValue(ref key, ref id)); }
+        finally { PropVariantClear(ref id); }
     }
 
     // What a shortcut holds. Show is 1 normal, 3 maximized, 7 minimized.

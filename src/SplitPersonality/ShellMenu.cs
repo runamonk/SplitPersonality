@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using SplitPersonality.Core;
 
 namespace SplitPersonality;
 
@@ -112,6 +113,28 @@ internal static class ShellMenu
         [MarshalAs(UnmanagedType.LPWStr)] public string? DirectoryW;
         [MarshalAs(UnmanagedType.LPWStr)] public string? TitleW;
         public Point At;
+    }
+
+    internal static void DragTaskbarShortcut(IntPtr window, string source)
+    {
+        var folder = Directory.CreateTempSubdirectory("sp-pin-");
+        string? path = null;
+        var accepted = false;
+        try
+        {
+            path = Shortcuts.Create(source, folder.FullName, taskbar: true);
+            var result = Drag(window, [path]) ?? throw new IOException("Windows couldn't start the drag.");
+            // The taskbar may still be reading the shortcut when the drop returns.
+            accepted = result != DragEffect.None;
+        }
+        finally
+        {
+            if (!accepted)
+            {
+                if (path != null) File.Delete(path);
+                folder.Delete();
+            }
+        }
     }
 
     // Drags these items (all in one folder) out the way Explorer does, so any program that takes files from
