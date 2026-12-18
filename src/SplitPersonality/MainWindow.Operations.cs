@@ -1298,6 +1298,31 @@ public partial class MainWindow
         return null;
     }
 
+    private async Task PinItem(FilePanel panel, bool taskbar)
+    {
+        if (panel.Location.Kind is not (LocationKind.Folder or LocationKind.Search) ||
+            panel.SelectedEntries is not [var item] || Devices.IsDevicePath(item.Path))
+        {
+            ShowNotice("Select one shortcut, program or folder to pin.");
+            return;
+        }
+        var destination = taskbar ? "the taskbar" : "Start";
+        switch (ShellMenu.Pin(OwnerHandle, item.Path, taskbar))
+        {
+            case ShellMenu.MenuResult.Handled:
+                StatusText.Text = $"Asked Windows to pin {item.Name} to {destination}";
+                break;
+            case ShellMenu.MenuResult.AlreadyPinned:
+                StatusText.Text = $"{item.Name} is already pinned to {destination}";
+                break;
+            default:
+                if (await Confirm(taskbar ? "Pin to taskbar" : "Pin to Start",
+                    $"Windows didn't allow SP to pin {item.Name} to {destination}. Select it in Explorer to try there?",
+                    "Show in Explorer")) ShowInExplorer(item.Path);
+                break;
+        }
+    }
+
     private void ShowInExplorer(string path)
     {
         try { Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { "/select," + path }, UseShellExecute = true }); }

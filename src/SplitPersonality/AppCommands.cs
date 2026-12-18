@@ -243,6 +243,12 @@ public partial class MainWindow
         new("CreateTaskbarShortcut", "Create taskbar shortcut", "M 2,3 H 18 V 17 H 2 Z M 2,13 H 18 M 6,15 H 8 M 10,15 H 12 M 7,10 V 7 H 13 M 10,4 L 13,7 L 10,10",
             (h, p) => h.CreateShortcutsBeside(p, taskbar: true))
             { Tip = "Make a shortcut beside each picked item to drag onto the Windows taskbar", InMenu = s => When(!s.Blank && s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Create taskbar shortcut") },
+        new("PinToStart", "Pin to Start", "M 2,2 H 9 V 9 H 2 Z M 11,2 H 18 V 9 H 11 Z M 2,11 H 9 V 18 H 2 Z M 11,11 H 18 V 18 H 11 Z",
+            (h, p) => h.PinItem(p, taskbar: false))
+            { InMenu = s => When(!s.Blank && s.Selected.Count == 1 && s.Kind is LocationKind.Folder or LocationKind.Search && !s.OnDevice, "Pin to Start") },
+        new("PinToTaskbar", "Pin to taskbar", "M 2,14 H 18 V 18 H 2 Z M 7,2 H 13 V 6 L 15,9 H 5 L 7,6 Z M 10,9 V 12",
+            (h, p) => h.PinItem(p, taskbar: true))
+            { InMenu = s => When(!s.Blank && s.Selected.Count == 1 && s.Kind is LocationKind.Folder or LocationKind.Search && !s.OnDevice, "Pin to taskbar") },
         new("WindowsMenu", "More Windows options", "M 3,3 L 17,3 L 17,17 L 3,17 Z M 6,7 L 14,7 M 6,10 L 14,10 M 6,13 L 14,13",
             Do((h, p) => h.ShowWindowsMenu(p, blank: false, extended: false)))
             { Tip = "Windows' own right-click menu, with what other programs add (Shift+right-click)", InMenu = s => When(!s.OnDevice && s.Kind is LocationKind.Folder or LocationKind.Search or LocationKind.Computer, "More Windows options") },
