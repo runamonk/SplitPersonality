@@ -12,9 +12,9 @@ internal static class TaskbarPin
 {
     private static bool _pending;
     internal const string RequestSwitch = "--request-taskbar-pin";
-    private enum Result { Failed = 100, Pinned, Cancelled, LostFocus, NotAllowed, Unsupported, NotificationsOff, Unverified }
+    private enum Result { Failed = 100, Pinned, Cancelled, LostFocus, NotAllowed, Unsupported, NotificationsOff, Unverified, NoFocus, NotRegistered }
 
-    internal static async Task<bool> Request(string path, IntPtr owner)
+    internal static async Task<bool> Request(string path, IntPtr owner, Action<string> showStatus)
     {
         if (_pending) throw new InvalidOperationException("A taskbar pin request is already open.");
         _pending = true;
@@ -40,17 +40,21 @@ internal static class TaskbarPin
                 }
             }
             var app = Path.Combine(AppContext.BaseDirectory, "SplitPersonality.exe");
-            while (IsWindow(owner))
+            while (true)
             {
                 if (GetForegroundWindow() != owner)
                 {
-                    await Task.Delay(200);
-                    continue;
+                    showStatus("Return to Split Personality to continue pinning.");
+                    while (IsWindow(owner) && GetForegroundWindow() != owner)
+                        await Task.Delay(200);
                 }
+                if (!IsWindow(owner)) return false;
+                showStatus("Waiting for Windows to confirm the taskbar pin…");
                 using var prompt = Process.Start(new ProcessStartInfo(app)
                 {
                     UseShellExecute = false, ArgumentList = { RequestSwitch, id, owner.ToString() }
                 }) ?? throw new IOException("The taskbar prompt couldn't start.");
+                AllowSetForegroundWindow(prompt.Id);
                 await prompt.WaitForExitAsync();
                 switch ((Result)prompt.ExitCode)
                 {
@@ -59,6 +63,10 @@ internal static class TaskbarPin
                         return true;
                     case Result.Cancelled: return false;
                     case Result.LostFocus: continue;
+                    case Result.NoFocus:
+                        throw new InvalidOperationException("Windows couldn't give the pin request focus.");
+                    case Result.NotRegistered:
+                        throw new InvalidOperationException("Windows couldn't find the launcher in Start.");
                     case Result.Failed:
                         throw new InvalidOperationException("Couldn't start the Windows pin request.");
                     case Result.NotificationsOff:
@@ -76,7 +84,6 @@ internal static class TaskbarPin
                         throw new InvalidOperationException($"Couldn't verify the taskbar pin (0x{prompt.ExitCode:X8}).");
                 }
             }
-            return false;
         }
         finally
         {
@@ -93,9 +100,10 @@ internal static class TaskbarPin
     {
         const string prefix = "SplitPersonality.Pin.";
         if (!id.StartsWith(prefix, StringComparison.Ordinal) || id.Length != prefix.Length + 64 ||
-            !id.Skip(prefix.Length).All(char.IsAsciiHexDigit) || !Registered(id) ||
+            !id.Skip(prefix.Length).All(char.IsAsciiHexDigit) ||
             !IntPtr.TryParse(handle, out var owner) || !IsWindow(owner) ||
             SetCurrentProcessExplicitAppUserModelID(id) != 0) return (int)Result.Failed;
+        if (!Registered(id)) return (int)Result.NotRegistered;
 
         Program.BuildAvaloniaApp().SetupWithoutStarting();
         using var done = new CancellationTokenSource();
@@ -126,7 +134,7 @@ internal static class TaskbarPin
             if (GetForegroundWindow() != owner) return Result.LostFocus;
             ShowWindow(window, 4); // SW_SHOWNOACTIVATE
             if (!SetForegroundWindow(window) || GetForegroundWindow() != window)
-                return GetForegroundWindow() == owner ? Result.Failed : Result.LostFocus;
+                return GetForegroundWindow() == owner ? Result.NoFocus : Result.LostFocus;
             var allowed = manager.IsPinningAllowed;
             // Keep the helper active until Windows takes over the confirmation.
             if (await manager.RequestPinCurrentAppAsync())
@@ -165,6 +173,9 @@ internal static class TaskbarPin
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr window, int command);
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr window);
