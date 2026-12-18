@@ -1326,7 +1326,7 @@ public partial class MainWindow
                 try
                 {
                     StatusText.Text = await TaskbarPin.Request(item.Path)
-                        ? $"{item.Name} is pinned to the taskbar" : $"Windows didn't pin {item.Name}. Keep SP in front and check Windows notifications.";
+                        ? $"{item.Name} is pinned to the taskbar" : $"Pinning {item.Name} was cancelled";
                 }
                 catch (Exception e)
                 {

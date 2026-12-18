@@ -1,5 +1,10 @@
 #if WINDOWS
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Layout;
 using SplitPersonality.Core;
 using Windows.UI.Shell;
 
@@ -9,7 +14,9 @@ internal static class TaskbarPin
 {
     private static bool _pending;
 
-    // Called on the foreground UI thread. The app ID belongs to the whole process.
+    internal const string RequestSwitch = "--request-taskbar-pin";
+    private enum Result { Cancelled, Pinned, NoFocus, NotAllowed, Unsupported, Failed, Declined }
+
     internal static async Task<bool> Request(string path)
     {
         if (_pending) throw new InvalidOperationException("A taskbar pin request is already open.");
@@ -45,24 +52,70 @@ internal static class TaskbarPin
         }
     }
 
+    // A process's taskbar identity must be in place before it creates a window.
     private static async Task<bool> RequestForId(string id)
     {
-        // E_FAIL means the process has no explicit ID. An empty string restores that state.
-        var hr = GetCurrentProcessExplicitAppUserModelID(out var previous);
-        if (hr != unchecked((int)0x80004005)) Marshal.ThrowExceptionForHR(hr);
-        Task<bool> result;
-        Marshal.ThrowExceptionForHR(SetCurrentProcessExplicitAppUserModelID(id));
-        try
+        var app = Path.Combine(AppContext.BaseDirectory, "SplitPersonality.exe");
+        using var prompt = Process.Start(new ProcessStartInfo(app)
         {
-            var manager = TaskbarManager.GetDefault();
-            // IsPinningAllowed can be stale for a newly registered desktop shortcut.
-            if (!manager.IsSupported) throw new InvalidOperationException("Windows doesn't support taskbar pin requests here.");
-            result = manager.RequestPinCurrentAppAsync().AsTask();
-            // Windows reads the ID shortly after the request. Restore it before waiting for the user.
-            await Task.Delay(150);
-        }
-        finally { Marshal.ThrowExceptionForHR(SetCurrentProcessExplicitAppUserModelID(previous ?? "")); }
-        return await result;
+            UseShellExecute = false, ArgumentList = { RequestSwitch, id }
+        }) ?? throw new IOException("The taskbar prompt couldn't start.");
+        await prompt.WaitForExitAsync();
+        return (Result)prompt.ExitCode switch
+        {
+            Result.Pinned => true,
+            Result.Cancelled => false,
+            Result.NoFocus => throw new InvalidOperationException("The pin window didn't get focus."),
+            Result.NotAllowed => throw new InvalidOperationException("Windows disabled pin requests for this launcher even with the pin window in front."),
+            Result.Unsupported => throw new InvalidOperationException("Windows doesn't support taskbar pin requests here."),
+            Result.Declined => throw new InvalidOperationException("Windows allowed the request but returned no pin."),
+            _ => throw new InvalidOperationException($"The Windows taskbar prompt failed (0x{prompt.ExitCode:X8}).")
+        };
+    }
+
+    internal static int RunPrompt(string id)
+    {
+        const string prefix = "SplitPersonality.Pin.";
+        if (!id.StartsWith(prefix, StringComparison.Ordinal) || id.Length != prefix.Length + 64 ||
+            !id.Skip(prefix.Length).All(char.IsAsciiHexDigit) || !Registered(id) ||
+            SetCurrentProcessExplicitAppUserModelID(id) != 0) return (int)Result.Failed;
+        return Program.BuildAvaloniaApp().StartWithClassicDesktopLifetime([RequestSwitch, id]);
+    }
+
+    internal static Window PromptWindow(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        var button = new Button
+        {
+            Content = "Request pin from Windows", Margin = new Thickness(24),
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        var window = new Window
+        {
+            Title = "Pin to taskbar", WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            SizeToContent = SizeToContent.Height, Width = 360, CanResize = false,
+            Content = button
+        };
+        button.Click += async (_, _) =>
+        {
+            button.IsEnabled = false;
+            try
+            {
+                var manager = TaskbarManager.GetDefault();
+                if (!manager.IsSupported) { desktop.Shutdown((int)Result.Unsupported); return; }
+                if (await manager.IsCurrentAppPinnedAsync()) { desktop.Shutdown((int)Result.Pinned); return; }
+                if (GetForegroundWindow() != window.TryGetPlatformHandle()?.Handle)
+                {
+                    desktop.Shutdown((int)Result.NoFocus);
+                    return;
+                }
+                var allowed = manager.IsPinningAllowed;
+                button.Content = "Confirm the pin in Windows.";
+                var pinned = await manager.RequestPinCurrentAppAsync();
+                desktop.Shutdown((int)(pinned ? Result.Pinned : allowed ? Result.Declined : Result.NotAllowed));
+            }
+            catch (Exception e) { desktop.Shutdown(e.HResult); }
+        };
+        return window;
     }
 
     private static bool Registered(string id)
@@ -75,8 +128,8 @@ internal static class TaskbarPin
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHParseDisplayName(string name, IntPtr bind, out IntPtr item, uint want, out uint attributes);
 
-    [DllImport("shell32.dll")]
-    private static extern int GetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] out string? id);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SetCurrentProcessExplicitAppUserModelID(string id);
