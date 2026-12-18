@@ -10,9 +10,17 @@ internal static class ShellMenu
 {
     // Shows it at the mouse for these items, which must all be in one folder. Extended adds what
     // Shift+right-click adds in Explorer. Returns false when Windows couldn't make a menu for them.
-    public static bool Show(IntPtr window, IReadOnlyList<string> paths, bool extended)
+    public static bool Show(IntPtr window, IReadOnlyList<string> paths, bool extended) =>
+        RunMenu(window, paths, extended, null) == MenuResult.Handled;
+
+    internal enum MenuResult { Unavailable, Handled, AlreadyPinned }
+
+    internal static MenuResult Pin(IntPtr window, string path, bool taskbar) =>
+        RunMenu(window, [path], true, taskbar);
+
+    private static MenuResult RunMenu(IntPtr window, IReadOnlyList<string> paths, bool extended, bool? pinTaskbar)
     {
-        if (!OperatingSystem.IsWindows() || paths.Count == 0) return false;
+        if (!OperatingSystem.IsWindows() || paths.Count == 0) return MenuResult.Unavailable;
         var absolute = new List<IntPtr>();
         IShellFolder? parent = null;
         IContextMenu? menu = null;
@@ -22,22 +30,29 @@ internal static class ShellMenu
             var children = new IntPtr[paths.Count];
             for (var i = 0; i < paths.Count; i++)
             {
-                if (SHParseDisplayName(paths[i], IntPtr.Zero, out var pidl, 0, out _) != 0 || pidl == IntPtr.Zero) return false;
+                if (SHParseDisplayName(paths[i], IntPtr.Zero, out var pidl, 0, out _) != 0 || pidl == IntPtr.Zero) return MenuResult.Unavailable;
                 absolute.Add(pidl);
                 var shellFolder = typeof(IShellFolder).GUID;
-                if (SHBindToParent(pidl, ref shellFolder, out var folder, out children[i]) != 0) return false;
+                if (SHBindToParent(pidl, ref shellFolder, out var folder, out children[i]) != 0) return MenuResult.Unavailable;
                 // Every item gets the same parent; the first one's is kept.
                 if (parent == null) parent = (IShellFolder)folder;
                 else Marshal.ReleaseComObject(folder);
             }
             var contextMenu = typeof(IContextMenu).GUID;
-            if (parent!.GetUIObjectOf(window, (uint)children.Length, children, ref contextMenu, IntPtr.Zero, out var ui) != 0) return false;
+            if (parent!.GetUIObjectOf(window, (uint)children.Length, children, ref contextMenu, IntPtr.Zero, out var ui) != 0) return MenuResult.Unavailable;
             menu = (IContextMenu)ui;
             handle = CreatePopupMenu();
             const uint normal = 0, extendedVerbs = 0x100;
-            if (menu.QueryContextMenu(handle, 0, First, Last, normal | (extended ? extendedVerbs : 0)) < 0) return false;
+            if (menu.QueryContextMenu(handle, 0, First, Last, normal | (extended ? extendedVerbs : 0)) < 0) return MenuResult.Unavailable;
             GetCursorPos(out var at);
-            var chosen = WithMenuMessages(window, menu, () =>
+            int chosen;
+            if (pinTaskbar is bool taskbar)
+            {
+                chosen = FindPin(handle, menu, taskbar);
+                if (chosen < 0) return MenuResult.AlreadyPinned;
+                if (chosen == 0) return MenuResult.Unavailable;
+            }
+            else chosen = WithMenuMessages(window, menu, () =>
                 TrackPopupMenuEx(handle, 0x0100 /* return the choice */ | 0x0002 /* right button too */, at.X, at.Y, window, IntPtr.Zero));
             if (chosen >= First)
             {
@@ -47,11 +62,11 @@ internal static class ShellMenu
                     Window = window, Verb = chosen - (int)First, VerbW = chosen - (int)First, Show = 1,
                     Directory = Path.GetDirectoryName(paths[0]), DirectoryW = Path.GetDirectoryName(paths[0]), At = at
                 };
-                menu.InvokeCommand(ref invoke);
+                if (menu.InvokeCommand(ref invoke) != 0 && pinTaskbar != null) return MenuResult.Unavailable;
             }
-            return true;
+            return MenuResult.Handled;
         }
-        catch (COMException) { return false; }
+        catch (COMException) { return MenuResult.Unavailable; }
         finally
         {
             if (handle != IntPtr.Zero) DestroyMenu(handle);
@@ -62,6 +77,29 @@ internal static class ShellMenu
     }
 
     private const uint First = 1, Last = 0x7FFF;
+
+    // Use canonical verbs, not translated menu labels. Never invoke the reverse action.
+    private static int FindPin(IntPtr handle, IContextMenu menu, bool taskbar)
+    {
+        var pin = taskbar ? "taskbarpin" : "PinToStartScreen";
+        var unpin = taskbar ? "taskbarunpin" : "UnpinFromStartScreen";
+        var buffer = Marshal.AllocHGlobal(256 * sizeof(char));
+        try
+        {
+            var count = GetMenuItemCount(handle);
+            for (var i = 0; i < count; i++)
+            {
+                var id = GetMenuItemID(handle, i);
+                if (id < First || id > Last || (GetMenuState(handle, id, 0) & 3) != 0) continue;
+                if (menu.GetCommandString(id - (int)First, 4 /* GCS_VERBW */, IntPtr.Zero, buffer, 256) != 0) continue;
+                var verb = Marshal.PtrToStringUni(buffer);
+                if (pin.Equals(verb, StringComparison.OrdinalIgnoreCase)) return id;
+                if (unpin.Equals(verb, StringComparison.OrdinalIgnoreCase)) return -1;
+            }
+            return 0;
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
 
     // While the menu is open, the window's messages go past the menu first, so its own submenus can fill and draw.
     private static int WithMenuMessages(IntPtr window, IContextMenu menu, Func<int> track)
@@ -252,6 +290,9 @@ internal static class ShellMenu
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterClipboardFormat(string name);
     [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();
+    [DllImport("user32.dll")] private static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll")] private static extern int GetMenuItemID(IntPtr menu, int index);
+    [DllImport("user32.dll")] private static extern uint GetMenuState(IntPtr menu, int id, uint flags);
     [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr menu);
     [DllImport("user32.dll")] private static extern int TrackPopupMenuEx(IntPtr menu, uint flags, int x, int y, IntPtr window, IntPtr parameters);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point at);

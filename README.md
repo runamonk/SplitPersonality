@@ -93,6 +93,8 @@ had last time (or the fixed folders set in Settings), then your home folder.
   On Windows, hold **Alt** as you start dragging one `.lnk` or `.url` onto the taskbar. SP offers a shortcut
   that opens the original through Explorer. Keep the original in place. Windows decides whether to accept the pin.
   **Create taskbar shortcut** in Ctrl+P makes a `- Taskbar.lnk` beside each selected item to drag normally.
+  Select the resulting shortcut and use **Pin to Start** or **Pin to taskbar** in Ctrl+P. If Windows
+  reserves the action for Explorer, SP offers to select the item there. Existing pins stay pinned.
   When everything dropped on a folder is an archive, that menu can also extract it here or into its own folder.
   Copying one item into the folder it's already in asks what to call the copy.
 - Symbolic links (to files or folders) and junctions are copied and moved as links, never as what they lead to.
