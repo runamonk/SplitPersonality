@@ -286,9 +286,10 @@ public partial class MainWindow
 
             if (link != null && single != null)
             {
+                var (newTarget, newArguments) = SplitTarget(target!.Text ?? "", arguments!.Text ?? "");
                 var edited = link with
                 {
-                    Target = target!.Text ?? "", Arguments = arguments!.Text ?? "", StartIn = startIn!.Text ?? "", Comment = comment!.Text ?? "",
+                    Target = newTarget, Arguments = newArguments, StartIn = startIn!.Text ?? "", Comment = comment!.Text ?? "",
                     Show = show!.SelectedIndex switch { 1 => 7, 2 => 3, _ => 1 }, IconFile = linkIcon.File, IconIndex = linkIcon.Index,
                     RunAsAdmin = linkAdmin!.IsChecked == true
                 };
@@ -304,9 +305,10 @@ public partial class MainWindow
                         link = edited;
                         changed = true;
                     }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+                    // Windows turns down a target it can't make sense of with ArgumentException.
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException)
                     {
-                        problems.Add("Couldn't save the shortcut: " + e.Message);
+                        problems.Add("Couldn't save the shortcut: " + (e is ArgumentException ? "Windows won't take that target." : e.Message));
                     }
                 }
             }
@@ -382,5 +384,34 @@ public partial class MainWindow
         };
         dialog.Opened += (_, _) => ok.Focus();
         return await ShowOwnedDialogAsync<bool>(dialog);
+    }
+
+    // Explorer takes a whole command line in Target, so this does too: the program stays,
+    // the rest goes in front of the arguments. A bare name like cmd.exe is found on PATH.
+    internal static (string Target, string Arguments) SplitTarget(string target, string arguments)
+    {
+        static bool There(string path)
+        {
+            var full = Environment.ExpandEnvironmentVariables(path);
+            return File.Exists(full) || Directory.Exists(full);
+        }
+        var text = target.Trim();
+        if (text.Length == 0 || There(text)) return (target, arguments);
+        string program, rest;
+        if (text.StartsWith('"') && text.IndexOf('"', 1) is var close and > 0)
+            (program, rest) = (text[1..close], text[(close + 1)..]);
+        else
+        {
+            // Longest start that names something, so C:\Program Files\x.exe -a splits after x.exe.
+            var cut = -1;
+            for (var i = text.LastIndexOf(' '); i > 0 && cut < 0; i = text.LastIndexOf(' ', i - 1))
+                if (There(text[..i])) cut = i;
+            if (cut < 0) cut = text.IndexOf(' ') is var space and >= 0 ? space : text.Length;
+            (program, rest) = (text[..cut], text[cut..]);
+        }
+        if (!There(program) && Path.GetFileName(program) == program)
+            program = FindOnPath(program) ?? (Path.HasExtension(program) ? null : FindOnPath(program + ".exe")) ?? program;
+        rest = rest.Trim();
+        return (program, rest.Length == 0 ? arguments : arguments.Length == 0 ? rest : rest + " " + arguments);
     }
 }

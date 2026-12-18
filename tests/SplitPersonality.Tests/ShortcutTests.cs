@@ -44,4 +44,33 @@ public sealed class ShortcutTests
         }
         finally { Directory.Delete(folder, true); }
     }
+
+    // A command line typed into Target is split the way Explorer splits it, and saves.
+    [Fact]
+    public void ACommandLineInTargetIsSplitIntoProgramAndArguments()
+    {
+        var folder = Directory.CreateTempSubdirectory("sp lnk").FullName;
+        try
+        {
+            var script = Path.Combine(folder, "start it.cmd");
+            File.WriteAllText(script, "@echo hi");
+            var cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+
+            var (target, arguments) = MainWindow.SplitTarget($"cmd.exe /c \"{script}\"", "");
+            Assert.Equal(cmd, target, ignoreCase: true);
+            Assert.Equal($"/c \"{script}\"", arguments);
+            // Unquoted with spaces: the longest start that exists is the program, and old arguments stay after.
+            Assert.Equal((script, "-x -y"), MainWindow.SplitTarget($"{script} -x", "-y"));
+            Assert.Equal((script, "-x"), MainWindow.SplitTarget($"\"{script}\" -x", ""));
+            // Something real is left alone.
+            Assert.Equal((script, "-y"), MainWindow.SplitTarget(script, "-y"));
+
+            var made = Shortcuts.Create(script, folder);
+            Shortcuts.Write(made, Shortcuts.Read(made) with { Target = target, Arguments = arguments });
+            var back = Shortcuts.Read(made);
+            Assert.Equal(cmd, back.Target, ignoreCase: true);
+            Assert.Equal(arguments, back.Arguments);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
 }
