@@ -240,6 +240,9 @@ public partial class MainWindow
         new("CreateShortcut", "Create shortcut", "M 3,3 L 17,3 L 17,17 L 3,17 Z M 7,14 L 7,10 Q 7,7 10,7 L 13,7 M 11,5 L 13,7 L 11,9",
             (h, p) => h.CreateShortcutsBeside(p))
             { Tip = "A shortcut to each picked item, beside it", InMenu = s => When(!s.Blank && s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Create shortcut") },
+        new("CreateTaskbarShortcut", "Create taskbar shortcut", "M 2,3 H 18 V 17 H 2 Z M 2,13 H 18 M 6,15 H 8 M 10,15 H 12 M 7,10 V 7 H 13 M 10,4 L 13,7 L 10,10",
+            (h, p) => h.CreateShortcutsBeside(p, taskbar: true))
+            { Tip = "Make a shortcut beside each picked item to drag onto the Windows taskbar", InMenu = s => When(!s.Blank && s.Picked && s.Kind is LocationKind.Folder or LocationKind.Search, "Create taskbar shortcut") },
         new("WindowsMenu", "More Windows options", "M 3,3 L 17,3 L 17,17 L 3,17 Z M 6,7 L 14,7 M 6,10 L 14,10 M 6,13 L 14,13",
             Do((h, p) => h.ShowWindowsMenu(p, blank: false, extended: false)))
             { Tip = "Windows' own right-click menu, with what other programs add (Shift+right-click)", InMenu = s => When(!s.OnDevice && s.Kind is LocationKind.Folder or LocationKind.Search or LocationKind.Computer, "More Windows options") },

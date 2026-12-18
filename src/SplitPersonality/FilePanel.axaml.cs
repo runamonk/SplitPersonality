@@ -1379,7 +1379,17 @@ public partial class FilePanel : UserControl
             var paths = SelectedEntries.Select(entry => entry.Path).ToList();
             press.Pointer.Capture(null);
             _dragging = true;
-            try { if (ShellMenu.Drag(window, paths) != null) return; }
+            try
+            {
+                if (buttons.IsLeftButtonPressed && e.KeyModifiers == KeyModifiers.Alt &&
+                    paths.Count == 1 && Shortcuts.IsShortcut(paths[0]) && File.Exists(paths[0]))
+                {
+                    try { ShellMenu.DragTaskbarShortcut(window, paths[0]); }
+                    catch (Exception error) { Host?.ShowNotice($"Couldn't drag the taskbar shortcut: {error.Message}"); }
+                    return;
+                }
+                if (ShellMenu.Drag(window, paths) != null) return;
+            }
             finally { _dragging = false; }
             if (!buttons.IsLeftButtonPressed) return;
         }

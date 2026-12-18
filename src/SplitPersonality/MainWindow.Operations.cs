@@ -649,13 +649,13 @@ public partial class MainWindow
     // Archives on disk into a folder, or each into a new folder there named after it. Also used by a drop.
     // False when it was stopped part way.
     // A shortcut in the folder for each, named the way Explorer names them.
-    internal async Task CreateShortcuts(IReadOnlyList<string> sources, string folder)
+    internal async Task CreateShortcuts(IReadOnlyList<string> sources, string folder, bool taskbar = false)
     {
         string? last = null;
         var made = new List<string>();
         foreach (var source in sources)
         {
-            try { made.Add(last = Shortcuts.Create(source, folder)); }
+            try { made.Add(last = Shortcuts.Create(source, folder, taskbar)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or COMException)
             {
                 ShowNotice($"Couldn't make a shortcut to {Path.GetFileName(source)}: {e.Message}");
@@ -667,14 +667,14 @@ public partial class MainWindow
     }
 
     // A shortcut to each picked item, in the folder it's in, the way Explorer's Create shortcut does.
-    internal async Task CreateShortcutsBeside(FilePanel panel)
+    internal async Task CreateShortcutsBeside(FilePanel panel, bool taskbar = false)
     {
         if (panel.Location.Kind is not (LocationKind.Folder or LocationKind.Search)) { ShowNotice("Shortcuts are made in a folder on disk."); return; }
         var picked = panel.SelectedEntries.Select(e => e.Path).ToList();
         if (picked.Count == 0) { ShowNotice("Pick something to make a shortcut to."); return; }
         // Results come from many folders; each gets its shortcut beside it.
         foreach (var group in picked.GroupBy(p => Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(p)) ?? "", StringComparer.OrdinalIgnoreCase))
-            if (group.Key.Length > 0) await CreateShortcuts(group.ToList(), group.Key);
+            if (group.Key.Length > 0) await CreateShortcuts(group.ToList(), group.Key, taskbar);
     }
 
     internal async Task<bool> ExtractArchiveFiles(IReadOnlyList<string> archives, string folder, bool ownFolder)
