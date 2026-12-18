@@ -1504,6 +1504,24 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task TabMenuCopiesTheClickedFolderWithoutSwitchingTabs()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        await left.NewTab(Location.Folder(Right));
+        await Settle(() => TabFaces(left).Count == 2 && left.ShowingTab == 1);
+        var items = TabFaces(left)[0].ContextMenu!.Items.OfType<MenuItem>();
+        void Click(string label) => items.Single(i => i.IsVisible && (string?)i.Header == label)
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+
+        Click("Copy path");
+        Assert.Equal(Left, await window.Clipboard!.TryGetTextAsync());
+        Click("Copy name");
+        Assert.Equal(Path.GetFileName(Left), await window.Clipboard!.TryGetTextAsync());
+        Assert.Equal(1, left.ShowingTab);
+    }
+
+    [AvaloniaFact]
     public async Task APinnedTabStaysOnItsFolderAndKeepsToTheFront()
     {
         var window = await Open();

@@ -475,6 +475,8 @@ public partial class FilePanel
             {
                 Item("New tab", () => NewTab(showing ? null : tab.Location), "Ctrl+T"),
                 Item("Open in new window", () => { Host?.OpenWindow(folder); return Task.CompletedTask; }, visible: folder != null),
+                Item("Copy path", () => Host!.CopyPaths(place), visible: place.Kind is not (LocationKind.Computer or LocationKind.Device)),
+                Item("Copy name", () => Host!.CopyNames(place), visible: place.Kind is LocationKind.Folder or LocationKind.Archive),
                 Item(tab.Pinned ? "Unpin tab" : "Pin tab", () => { TogglePin(tab); return Task.CompletedTask; }),
                 Item("Move to the other panel", () => MoveTabToOther(tab), visible: Host?.SinglePane != true),
                 Item("Close tab", () => CloseTab(tab), "Ctrl+W", visible: !tab.Pinned),
