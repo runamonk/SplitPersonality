@@ -122,6 +122,37 @@ public sealed class ExplorerIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void PluggedInDrivesOpenHereInsteadOfExplorersOpenFolder()
+    {
+        const string autoPlay = @"Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers";
+        string? Chosen(string name)
+        {
+            using var key = _root.OpenSubKey($@"{autoPlay}\UserChosenExecuteHandlers\{name}");
+            return key?.GetValue("") as string;
+        }
+        using (var storage = _root.CreateSubKey($@"{autoPlay}\UserChosenExecuteHandlers\StorageOnArrival")) storage.SetValue("", "MSOpenFolder");
+        using (var mixed = _root.CreateSubKey($@"{autoPlay}\UserChosenExecuteHandlers\MixedContentOnArrival")) mixed.SetValue("", "MSTakeNoAction");
+        var integration = new ExplorerIntegration(_root, _helper);
+        integration.TurnOn();
+        Assert.Equal("SplitPersonalityOpenFolder", Chosen("StorageOnArrival"));
+        // Any other choice is theirs.
+        Assert.Equal("MSTakeNoAction", Chosen("MixedContentOnArrival"));
+        using (var command = _root.OpenSubKey(@"Software\Classes\SplitPersonality.AutoPlay\shell\open\command"))
+            Assert.Equal($"\"{_helper}\" \"AutoPlay\" \"%1\"", command!.GetValue(""));
+
+        // Turned on before this, it gets it on repair.
+        _root.DeleteSubKeyTree($@"{autoPlay}\Handlers\SplitPersonalityOpenFolder");
+        Assert.True(integration.NeedsRepair);
+        integration.TurnOn();
+        Assert.False(integration.NeedsRepair);
+
+        integration.TurnOff();
+        Assert.Equal("MSOpenFolder", Chosen("StorageOnArrival"));
+        Assert.Null(_root.OpenSubKey($@"{autoPlay}\Handlers\SplitPersonalityOpenFolder"));
+        Assert.Null(_root.OpenSubKey(@"Software\Classes\SplitPersonality.AutoPlay"));
+    }
+
+    [Fact]
     public void ItWontTurnOnWithoutTheHelper()
     {
         var integration = new ExplorerIntegration(_root, Path.Combine(_folder, "missing.exe"));

@@ -19,6 +19,16 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        // A drive just plugged in, from AutoPlay: whatever is in front, nobody double-clicked it there.
+        // The drive comes last, since its "D:\" swallows the quote after it.
+        if (args.Length > 1 && args[0] == AutoPlay)
+        {
+            var drive = Repair(args[1]);
+            var found = Target(drive);
+            Log($"AutoPlay [{args[1]}]: " + (found == null ? "not a folder, so Explorer" : $"sending {found}"));
+            if (found == null || !Send(found)) OpenInExplorer(drive);
+            return;
+        }
         // A double-click inside an Explorer window stays in that window: only folders opened from
         // elsewhere (the desktop, other programs) come to Split Personality. Win+E asks for This PC or
         // Home, which still comes here even with an Explorer window in front.
@@ -197,6 +207,9 @@ static class Program
         }
         Process.Start(new ProcessStartInfo(app) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })?.Dispose();
     }
+
+    // Matches ExplorerIntegration.AutoPlayArgument.
+    internal const string AutoPlay = "AutoPlay";
 
     // Tells Split Personality not to ask for administrator rights this time. Matches its Program.NoElevate.
     internal const string NoElevate = "--no-elevate";
