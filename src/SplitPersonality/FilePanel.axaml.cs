@@ -1001,11 +1001,18 @@ public partial class FilePanel : UserControl
         if (Host is not { } host) return;
         e.Handled = true;
         var menu = new ContextMenu();
-        if ((e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true)?.Tag is CustomCommand command)
+        var button = (e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true);
+        if (button?.Tag is CustomCommand command)
         {
             var edit = new MenuItem { Header = $"Edit {command.Name}…" };
             edit.Click += async (_, _) => await host.Run(() => host.OpenSettings(SettingsDialog.CommandsTab, command.Id));
             menu.Items.Add(edit);
+        }
+        // The drive button: the drive this panel is on.
+        if (button != null && _driveText?.FindAncestorOfType<Button>() == button && host.DriveItems(Location) is { Count: > 0 } drive)
+        {
+            foreach (var item in drive) menu.Items.Add(item);
+            menu.Items.Add(new Separator());
         }
         var customize = new MenuItem { Header = "Customize the toolbar…" };
         customize.Click += async (_, _) => await host.Run(() => host.Customize(menu: false));

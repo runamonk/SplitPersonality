@@ -1,4 +1,6 @@
+using Avalonia.Controls;
 using SplitPersonality.Core;
+using Location = SplitPersonality.Core.Location;
 
 namespace SplitPersonality;
 
@@ -36,6 +38,40 @@ public partial class MainWindow
             else DiscMounts.Eject(drive, OwnerHandle);
             StatusText.Text = $"{drive[..2]} is unmounted";
         }
+        catch (IOException e) { ShowNotice(e.Message); }
+    }
+
+    // Eject and Properties for the drive a place is on, for the tab's and the drive button's right-click menus.
+    // Nothing for places not on a lettered drive (network shares, devices, the drive list).
+    internal List<MenuItem> DriveItems(Location place)
+    {
+        var root = Path.GetPathRoot(place.DiskFolder ?? "") ?? "";
+        if (root.Length != 3 || root[1] != ':') return [];
+        var drive = root.ToUpperInvariant();
+        DriveType kind;
+        try { kind = new DriveInfo(drive).DriveType; }
+        catch (Exception e) when (e is IOException or ArgumentException) { return []; }
+        var items = new List<MenuItem>();
+        if (kind is DriveType.Removable or DriveType.CDRom)
+        {
+            var eject = new MenuItem { Header = $"Eject {drive[..2]}" };
+            eject.Click += async (_, _) => await Run(() => EjectDrive(drive));
+            items.Add(eject);
+        }
+        var properties = new MenuItem { Header = $"{drive[..2]} properties" };
+        properties.Click += (_, _) => ShowWindowsProperties(drive);
+        items.Add(properties);
+        return items;
+    }
+
+    // Panels on it go to the drive list first: one still watching it would keep Windows from letting it go.
+    private async Task EjectDrive(string drive)
+    {
+        foreach (var each in new[] { LeftPanel, RightPanel })
+        {
+            if (each.Location.DiskFolder is { } folder && PathRules.AreEqual(Path.GetPathRoot(folder) ?? "", drive)) await each.Navigate(Location.Computer);
+        }
+        try { DiscMounts.Eject(drive, OwnerHandle); }
         catch (IOException e) { ShowNotice(e.Message); }
     }
 }

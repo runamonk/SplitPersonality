@@ -489,7 +489,13 @@ public partial class FilePanel
         {
             var items = face.ContextMenu.Items;
             while (items.Count > fixedItems) items.RemoveAt(fixedItems);
-            if (Host is not { } host || host.Settings.Commands?.ToList() is not { Count: > 0 } commands) return;
+            if (Host is not { } host) return;
+            if (host.DriveItems(showing ? Location : tab.Location) is { Count: > 0 } drive)
+            {
+                items.Add(new Separator());
+                foreach (var item in drive) items.Add(item);
+            }
+            if (host.Settings.Commands?.ToList() is not { Count: > 0 } commands) return;
             items.Add(new Separator());
             foreach (var command in commands)
             {
