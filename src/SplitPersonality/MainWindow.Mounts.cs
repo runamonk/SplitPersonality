@@ -52,14 +52,14 @@ public partial class MainWindow
         try { kind = new DriveInfo(drive).DriveType; }
         catch (Exception e) when (e is IOException or ArgumentException) { return []; }
         var items = new List<MenuItem>();
-        if (kind is DriveType.Removable or DriveType.CDRom || kind == DriveType.Fixed && DriveEject.IsHotplug(drive))
+        if (Ejectable(drive, kind))
         {
             var eject = new MenuItem { Header = $"Eject {drive[..2]}" };
             eject.Click += async (_, _) => await Run(() => EjectDrive(drive));
             items.Add(eject);
         }
         var properties = new MenuItem { Header = $"{drive[..2]} properties" };
-        properties.Click += (_, _) => ShowWindowsProperties(drive);
+        properties.Click += async (_, _) => await Run(() => ShowDrivePropertiesDialog(drive));
         items.Add(properties);
         return items;
     }

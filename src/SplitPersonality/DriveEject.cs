@@ -22,6 +22,40 @@ internal static class DriveEject
         finally { CloseHandle(volume); }
     }
 
+    // The device a drive is on and how it's connected: ("Kingston DataTraveler 3.0", "USB"). Either may be null.
+    public static (string? Model, string? Bus) Device(string drive)
+    {
+        if (!OperatingSystem.IsWindows()) return (null, null);
+        var volume = OpenVolume(drive);
+        if (volume == Invalid) return (null, null);
+        try
+        {
+            // STORAGE_PROPERTY_QUERY for STORAGE_DEVICE_DESCRIPTOR: vendor and product at the offsets it gives, bus type at 28.
+            var query = new byte[12];
+            var answer = new byte[1024];
+            if (!DeviceIoControl(volume, QueryProperty, query, query.Length, answer, answer.Length, out var got, IntPtr.Zero) || got < 32) return (null, null);
+            string? Text(int at)
+            {
+                var offset = BitConverter.ToInt32(answer, at);
+                if (offset <= 0 || offset >= got) return null;
+                var end = Array.IndexOf(answer, (byte)0, offset);
+                var text = Encoding.ASCII.GetString(answer, offset, (end < 0 ? got : end) - offset).Trim();
+                return text.Length > 0 ? text : null;
+            }
+            var bus = BitConverter.ToInt32(answer, 28) switch
+            {
+                1 => "SCSI", 2 => "ATAPI", 3 => "ATA", 4 => "FireWire", 7 => "USB", 8 => "RAID", 9 => "iSCSI", 10 => "SAS", 11 => "SATA",
+                12 => "SD card", 13 => "MMC", 14 or 15 => "Virtual", 17 => "NVMe", 19 => "UFS", _ => null
+            };
+            // NVMe disks give "NVMe" as their vendor, which says nothing the bus doesn't.
+            var vendor = Text(12);
+            if (string.Equals(vendor, bus, StringComparison.OrdinalIgnoreCase)) vendor = null;
+            var model = string.Join(" ", new[] { vendor, Text(16) }.OfType<string>());
+            return (model.Length > 0 ? model : null, bus);
+        }
+        finally { CloseHandle(volume); }
+    }
+
     // Asks Windows to let the device go, like Safely Remove Hardware. Null when it's gone; otherwise why not.
     public static string? Eject(string drive)
     {
@@ -46,7 +80,7 @@ internal static class DriveEject
         };
     }
 
-    private const uint GetHotplugInfo = 0x2D0C14, GetDeviceNumber = 0x2D1080;
+    private const uint GetHotplugInfo = 0x2D0C14, GetDeviceNumber = 0x2D1080, QueryProperty = 0x2D1400;
     private static readonly IntPtr Invalid = new(-1);
     private static readonly Guid DiskInterface = new("53f56307-b6bf-11d0-94f2-00a0c91efb8b");
 

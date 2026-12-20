@@ -60,6 +60,7 @@ public partial class MainWindow
     internal async Task<bool> ShowPropertiesDialog(IReadOnlyList<string> paths)
     {
         var single = paths.Count == 1 ? paths[0] : null;
+        if (single != null && IsDriveRoot(single)) return await ShowDrivePropertiesDialog(single);
         var name = single != null ? (Path.GetFileName(Path.TrimEndingDirectorySeparator(single)) is { Length: > 0 } n ? n : single) : $"{paths.Count} items";
         var dialog = Dialog(name + " properties");
         dialog.Width = 540;
