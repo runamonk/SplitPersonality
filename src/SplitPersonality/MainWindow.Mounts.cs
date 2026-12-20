@@ -52,7 +52,7 @@ public partial class MainWindow
         try { kind = new DriveInfo(drive).DriveType; }
         catch (Exception e) when (e is IOException or ArgumentException) { return []; }
         var items = new List<MenuItem>();
-        if (kind is DriveType.Removable or DriveType.CDRom)
+        if (kind is DriveType.Removable or DriveType.CDRom || kind == DriveType.Fixed && DriveEject.IsHotplug(drive))
         {
             var eject = new MenuItem { Header = $"Eject {drive[..2]}" };
             eject.Click += async (_, _) => await Run(() => EjectDrive(drive));
@@ -71,7 +71,19 @@ public partial class MainWindow
         {
             if (each.Location.DiskFolder is { } folder && PathRules.AreEqual(Path.GetPathRoot(folder) ?? "", drive)) await each.Navigate(Location.Computer);
         }
-        try { DiscMounts.Eject(drive, OwnerHandle); }
-        catch (IOException e) { ShowNotice(e.Message); }
+        // Discs and card readers keep their drive and lose the disc, so those go through Windows' own Eject.
+        if (!DriveEject.IsHotplug(drive))
+        {
+            try { DiscMounts.Eject(drive, OwnerHandle); }
+            catch (IOException e) { ShowNotice(e.Message); }
+            return;
+        }
+        StatusText.Text = $"Ejecting {drive[..2]}…";
+        if (await Task.Run(() => DriveEject.Eject(drive)) is { } problem)
+        {
+            StatusText.Text = "";
+            ShowNotice(problem);
+        }
+        else StatusText.Text = $"{drive[..2]} can be unplugged now";
     }
 }

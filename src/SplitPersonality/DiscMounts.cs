@@ -82,7 +82,7 @@ internal static class DiscMounts
             Size = Marshal.SizeOf<ShellExecuteInfo>(), Mask = 0x0000000C /* SEE_MASK_INVOKEIDLIST */, Window = owner,
             Verb = "eject", File = drive[..2] + @"\", Show = 1
         };
-        if (!ShellExecuteExW(ref info)) throw new IOException($"Windows couldn't unmount {drive[..2]}.");
+        if (!ShellExecuteExW(ref info)) throw new IOException($"Windows couldn't eject {drive[..2]}.");
     }
 
     private const uint GetInfo = 0x80000, Detach = 0x40000, ReadAccess = 0xd0000;
