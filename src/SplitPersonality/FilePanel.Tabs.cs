@@ -490,10 +490,22 @@ public partial class FilePanel
             var items = face.ContextMenu.Items;
             while (items.Count > fixedItems) items.RemoveAt(fixedItems);
             if (Host is not { } host) return;
-            if (host.DriveItems(showing ? Location : tab.Location) is { Count: > 0 } drive)
+            // A drive's tab gets the drive's Eject and Properties; a folder's tab, the folder's Properties.
+            var at = showing ? Location : tab.Location;
+            if (at.Kind == LocationKind.Folder && MainWindow.IsDriveRoot(at.Path))
+            {
+                if (host.DriveItems(at) is { Count: > 0 } drive)
+                {
+                    items.Add(new Separator());
+                    foreach (var item in drive) items.Add(item);
+                }
+            }
+            else if (at.Kind == LocationKind.Folder)
             {
                 items.Add(new Separator());
-                foreach (var item in drive) items.Add(item);
+                var properties = new MenuItem { Header = "Properties" };
+                properties.Click += async (_, _) => await host.Run(() => host.ShowPropertiesDialog([at.Path]));
+                items.Add(properties);
             }
             if (host.Settings.Commands?.ToList() is not { Count: > 0 } commands) return;
             items.Add(new Separator());

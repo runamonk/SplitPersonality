@@ -1549,6 +1549,30 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task OnlyADrivesTabOffersTheDrivesProperties()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var drive = Path.GetPathRoot(Left)!;
+        await left.NewTab(Location.Folder(drive));
+        await Settle(() => TabFaces(left).Count == 2);
+        List<string?> Labels(int index)
+        {
+            var menu = TabFaces(left)[index].ContextMenu!;
+            menu.Open(TabFaces(left)[index]);
+            var labels = menu.Items.OfType<MenuItem>().Select(i => i.Header as string).ToList();
+            menu.Close();
+            return labels;
+        }
+        var folder = Labels(0);
+        Assert.Contains("Properties", folder);
+        Assert.DoesNotContain(drive[..2] + " properties", folder);
+        var root = Labels(1);
+        Assert.Contains(drive[..2] + " properties", root);
+        Assert.DoesNotContain("Properties", root);
+    }
+
+    [AvaloniaFact]
     public async Task APinnedTabStaysOnItsFolderAndKeepsToTheFront()
     {
         var window = await Open();
