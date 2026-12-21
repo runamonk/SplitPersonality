@@ -3104,6 +3104,7 @@ public sealed class WindowTests : IDisposable
         Click("Type");
         Click("Folder");
         Assert.Equal(["Name", "Size", "Type", "Modified"], Shown());
+        Assert.True(panel.List.Columns.First(c => c.SortMemberPath == "Name").Width.IsStar);
 
         // Back in the folder, its own choice still holds.
         await panel.SwitchTab(0);
@@ -3111,15 +3112,19 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task InResultsNameComesBeforeFolder()
+    public async Task InResultsNameFitsTheFilesAndFolderGetsTheRest()
     {
+        Write("left/a longer report name for the search results.txt", "");
         var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));
+        window.Width = 1200;
+        Key(window, Avalonia.Input.Key.F9);
         var list = (await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "*.txt")).List;
         var name = list.Columns.First(c => c.SortMemberPath == "Name");
         var folder = list.Columns.First(c => c.SortMemberPath == "Folder");
         var others = list.Columns.Where(c => c.IsVisible && c != name).Select(c => c.ActualWidth).ToList();
         var start = name.ActualWidth;
-        Assert.True(name.ActualWidth > folder.ActualWidth);
+        Assert.InRange(name.ActualWidth, 200, 400);
+        Assert.True(folder.ActualWidth > name.ActualWidth);
 
         // Dragging Name wider pushes the rest over; none of them shrink.
         var header = list.GetVisualDescendants().OfType<DataGridColumnHeader>().First(h => Equals(h.Content, name.Header));
@@ -3132,6 +3137,10 @@ public sealed class WindowTests : IDisposable
         Assert.False(name.Width.IsStar);
         Assert.Equal(start + 200, name.ActualWidth, 1);
         Assert.Equal(others, list.Columns.Where(c => c.IsVisible && c != name).Select(c => c.ActualWidth));
+
+        await SearchFor(window, d => d.FindControl<ComboBox>("NameBox")!.Text = "report*.txt");
+        Assert.InRange(name.ActualWidth, 120, 180);
+        Assert.True(folder.ActualWidth > others[0]);
     }
 
     [AvaloniaFact]

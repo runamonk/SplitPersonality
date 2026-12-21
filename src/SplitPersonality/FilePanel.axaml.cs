@@ -1170,6 +1170,7 @@ public partial class FilePanel : UserControl
         var display = Host?.Settings.Display ?? new();
         Classes.Set("byname", display.PickByName);
         var hidden = search != null ? display.HiddenResultColumns ?? HiddenInResultsAtFirst : display.HiddenColumns ?? [];
+        var hadFolder = FolderColumn.IsVisible;
         foreach (var column in List.Columns)
         {
             var key = ColumnKey(column);
@@ -1179,6 +1180,11 @@ public partial class FilePanel : UserControl
                 "Modified" => Location.Kind is not (LocationKind.Computer or LocationKind.Network),
                 _ => true
             });
+        }
+        if (hadFolder != FolderColumn.IsVisible || (search != _search && FolderColumn.IsVisible))
+        {
+            NameColumn.Width = FolderColumn.IsVisible ? DataGridLength.SizeToCells : new DataGridLength(3, DataGridLengthUnitType.Star);
+            FolderColumn.Width = new DataGridLength(2, DataGridLengthUnitType.Star);
         }
         Dispatcher.UIThread.Post(NameFillsAgain, DispatcherPriority.Background);
     }
@@ -1209,7 +1215,7 @@ public partial class FilePanel : UserControl
     private void NameHeader_Pressed(object? sender, PointerPressedEventArgs e)
     {
         var column = NameColumn;
-        if (!column.Width.IsStar || (e.Source as Visual)?.FindAncestorOfType<DataGridColumnHeader>(includeSelf: true) is not { } header) return;
+        if ((!column.Width.IsStar && !column.Width.IsSizeToCells) || (e.Source as Visual)?.FindAncestorOfType<DataGridColumnHeader>(includeSelf: true) is not { } header) return;
         // Its own header, or the left edge of the next one, which drags the same line.
         var next = List.Columns.Where(c => c.IsVisible && c.DisplayIndex > column.DisplayIndex).MinBy(c => c.DisplayIndex);
         if (!Equals(header.Content, column.Header) && (next == null || !Equals(header.Content, next.Header) || e.GetPosition(header).X >= 8)) return;
@@ -1221,11 +1227,11 @@ public partial class FilePanel : UserControl
     private void NameFillsAgain()
     {
         var name = NameColumn;
-        if (name.Width.IsStar) return;
+        if (name.Width.IsStar || (name.Width.IsSizeToCells && FolderColumn.Width.IsStar)) return;
         var bar = List.GetVisualDescendants().OfType<ScrollBar>().FirstOrDefault(b => b.Orientation == Orientation.Vertical && b.IsVisible);
         var room = List.Bounds.Width - (bar?.Bounds.Width ?? 0) - List.Columns.Where(c => c.IsVisible && c != name).Sum(c => c.ActualWidth);
         if (name.ActualWidth > room + 1) return;
-        name.Width = new DataGridLength(3, DataGridLengthUnitType.Star);
+        name.Width = FolderColumn.IsVisible ? DataGridLength.SizeToCells : new DataGridLength(3, DataGridLengthUnitType.Star);
         FolderColumn.Width = new DataGridLength(2, DataGridLengthUnitType.Star);
     }
 

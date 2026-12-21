@@ -135,7 +135,7 @@
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <!-- Search results only. It shares the free room with Name, which gets the larger part. -->
+          <!-- In results, Folder fills the space left by the filenames. -->
           <DataGridTemplateColumn Tag="Folder" Header="Folder" Width="2*" MinWidth="100" SortMemberPath="Folder" CanUserSort="True" IsVisible="False">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="local:FileRow">
