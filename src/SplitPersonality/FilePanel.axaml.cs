@@ -103,6 +103,8 @@ public partial class FilePanel : UserControl
                 _wholeFile = false;
                 _extraLines = 0;
             }
+            // Rebuilding the grid briefly clears selection while more results arrive.
+            if ((Current != null || Location.Search == null) && !ReferenceEquals(_indexedHit, Current?.Hit)) IndexMatches();
             UpdatePreview();
             UpdateStatus();
         };
@@ -110,7 +112,7 @@ public partial class FilePanel : UserControl
         DragDrop.SetAllowDrop(List, true);
         List.AddHandler(DragDrop.DragOverEvent, List_DragOver);
         List.AddHandler(DragDrop.DropEvent, List_Drop);
-        DetachedFromVisualTree += (_, _) => { _watcher?.Dispose(); _refreshSoon.Stop(); };
+        DetachedFromVisualTree += (_, _) => { _watcher?.Dispose(); _refreshSoon.Stop(); _indexing?.Cancel(); _readingPreview?.Cancel(); };
     }
 
     internal bool IsActive
@@ -1039,6 +1041,7 @@ public partial class FilePanel : UserControl
     // A folder on disk refreshes itself when something in it changes, a moment after the changes stop.
     private void Watch()
     {
+        _refreshSoon.Stop();
         _watcher?.Dispose();
         _watcher = null;
         if (Location.Kind != LocationKind.Folder || !(Host?.Settings.Display ?? new()).AutoRefresh) return;
@@ -1049,7 +1052,12 @@ public partial class FilePanel : UserControl
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.Attributes,
                 IncludeSubdirectories = false
             };
-            FileSystemEventHandler changed = (_, _) => Dispatcher.UIThread.Post(() => { _refreshSoon.Stop(); _refreshSoon.Start(); });
+            FileSystemEventHandler changed = (sender, _) => Dispatcher.UIThread.Post(() =>
+            {
+                if (sender != _watcher) return;
+                _refreshSoon.Stop();
+                _refreshSoon.Start();
+            });
             _watcher.Changed += changed;
             _watcher.Created += changed;
             _watcher.Deleted += changed;
@@ -1138,6 +1146,55 @@ public partial class FilePanel : UserControl
         Grid.SetRow(SearchPreview, right ? 0 : 2);
     }
 
+    private CancellationTokenSource? _indexing;
+    private SearchHit? _indexedHit;
+    private List<(int Row, int Column, int Length)> _matches = [];
+    private int _matchIndex;
+    private SearchHit? _activeMatch;
+    internal SearchHit? CurrentMatch => Current?.Hit == null ? null : _activeMatch;
+
+    private async void IndexMatches()
+    {
+        _indexing?.Cancel();
+        _matches = [];
+        _matchIndex = 0;
+        MatchNavigation.IsVisible = false;
+        var entry = Current;
+        _indexedHit = _activeMatch = entry?.Hit;
+        if (entry?.Hit is not { } hit || Location.Search is not { } search) return;
+        using var reading = new CancellationTokenSource();
+        _indexing = reading;
+        var token = reading.Token;
+        try
+        {
+            await Task.Delay(150, token);
+            var matches = await Task.Run(() => search.Query.TextMatcher() is { } matcher
+                ? SearchRun.FindMatches(entry.Path, matcher, token) : [], token);
+            if (token.IsCancellationRequested || matches.Count < 2) return;
+            var index = matches.FindIndex(m => m.Row == hit.Row && m.Column == hit.Column);
+            if (index < 0) return;
+            _matches = matches;
+            _matchIndex = index;
+            MatchCount.Text = $"{index + 1} of {matches.Count}";
+            MatchNavigation.IsVisible = true;
+            _firstDrawn = -1;
+            DrawPreview();
+        }
+        catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException
+            or ArgumentException or System.Text.RegularExpressions.RegexMatchTimeoutException) { }
+        finally { if (_indexing == reading) _indexing = null; }
+    }
+
+    private void MoveMatch_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_matches.Count < 2 || _indexedHit == null) return;
+        _matchIndex = (_matchIndex + (sender == NextMatch ? 1 : -1) + _matches.Count) % _matches.Count;
+        MatchCount.Text = $"{_matchIndex + 1} of {_matches.Count}";
+        var (row, column, length) = _matches[_matchIndex];
+        _activeMatch = new SearchHit(row, column, row, [], column - 1, length);
+        UpdatePreview(moving: true);
+    }
+
     private CancellationTokenSource? _readingPreview;
     private const int PreviewLineHeight = 16;
     private int _extraLines, _requestedLines, _firstDrawn = -1, _lastDrawn;
@@ -1160,15 +1217,17 @@ public partial class FilePanel : UserControl
         UpdatePreview();
     }
 
-    private async void UpdatePreview()
+    private async void UpdatePreview(bool moving = false)
     {
         _readingPreview?.Cancel();
+        var previous = _shownHit;
         _shownHit = null;
         _firstDrawn = -1;
+        MatchBands.Children.Clear();
         PreviewBody.Height = double.NaN;
         PreviewText.Margin = default;
         var entry = Current;
-        var hit = entry?.Hit;
+        var hit = CurrentMatch;
         SearchPreview.IsVisible = hit != null;
         PlacePreview();
         var runs = PreviewText.Inlines!;
@@ -1179,7 +1238,10 @@ public partial class FilePanel : UserControl
         MoreContext.IsVisible = !_wholeFile;
         ExpandPreview.Content = _wholeFile ? "Back to match" : "Show entire file";
         PreviewScroll.Offset = default;
-        if ((hit.Lines.Count == 0 || _requestedLines > 7) && Location.Search is { } search)
+        if (moving && _wholeFile && previous != null && previous.Lines.Count >= hit.Row &&
+            previous.Lines[hit.Row - 1].Length >= hit.HighlightStart + hit.HighlightLength)
+            hit = hit with { FirstRow = 1, Lines = previous.Lines };
+        else if ((hit.Lines.Count == 0 || _requestedLines > 7) && Location.Search is { } search)
         {
             using var reading = new CancellationTokenSource();
             _readingPreview = reading;
@@ -1191,7 +1253,7 @@ public partial class FilePanel : UserControl
             {
                 if (!_wholeFile && _extraLines == 0) await Task.Delay(80, token);
                 found = await Task.Run(() => search.Query.TextMatcher() is { } matcher
-                    ? SearchRun.FindText(entry.Path, matcher, token, hit.Row, count) : null, token);
+                    ? SearchRun.FindText(entry.Path, matcher, token, hit.Row, count, hit.Column) : null, token);
             }
             catch (OperationCanceledException) { return; }
             catch (ArgumentException) { }
@@ -1238,6 +1300,8 @@ public partial class FilePanel : UserControl
         var runs = PreviewText.Inlines!;
         runs.Clear();
         var syntax = PreviewSyntax.For(entry.Extension);
+        MatchBands.Children.Clear();
+        var next = ~_matches.BinarySearch((hit.FirstRow + first, 0, 0));
         for (var i = first; i < last; i++)
         {
             var line = hit.Lines[i];
@@ -1245,6 +1309,16 @@ public partial class FilePanel : UserControl
             if (i > first) runs.Add(new LineBreak());
             runs.Add(new Run($"{(row == hit.Row ? '>' : ' ')} {row,5}  "));
             var matched = row == hit.Row;
+            if (matched || (next < _matches.Count && _matches[next].Row == row))
+            {
+                MatchBands.Children.Add(new Border
+                {
+                    Height = PreviewLineHeight, VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, i * (double)PreviewLineHeight, 0, 0), Opacity = matched ? 0.65 : 0.35,
+                    [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("AppSelectionBrush")
+                });
+                while (next < _matches.Count && _matches[next].Row == row) next++;
+            }
             PreviewSyntax.AddLine(runs, line.Length > 4096 ? null : syntax, line,
                 matched ? hit.HighlightStart : 0, matched ? hit.HighlightLength : 0);
         }

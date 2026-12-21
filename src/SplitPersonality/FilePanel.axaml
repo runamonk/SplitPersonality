@@ -194,16 +194,24 @@
       </GridSplitter>
       <Border x:Name="SearchPreview" Grid.Row="2" IsVisible="False" Padding="10,5">
         <Grid RowDefinitions="Auto,*" RowSpacing="3">
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
-            <TextBlock x:Name="MatchPosition" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
-                       TextTrimming="CharacterEllipsis" Foreground="{DynamicResource AppAccentBrush}" />
-            <Button x:Name="MoreContext" Grid.Column="1" Classes="quiet" Content="+20 lines" Padding="5,1" MinHeight="0"
+          <WrapPanel>
+            <TextBlock x:Name="MatchPosition" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"
+                       Foreground="{DynamicResource AppAccentBrush}" />
+            <StackPanel x:Name="MatchNavigation" Orientation="Horizontal" IsVisible="False" Spacing="3" Margin="0,0,8,0">
+              <Button x:Name="PreviousMatch" Classes="quiet" Content="↑" Padding="5,0" MinHeight="0" Focusable="False"
+                      AutomationProperties.Name="Previous match" ToolTip.Tip="Previous match in this file" Click="MoveMatch_Click" />
+              <TextBlock x:Name="MatchCount" VerticalAlignment="Center" FontSize="11" />
+              <Button x:Name="NextMatch" Classes="quiet" Content="↓" Padding="5,0" MinHeight="0" Focusable="False"
+                      AutomationProperties.Name="Next match" ToolTip.Tip="Next match in this file" Click="MoveMatch_Click" />
+            </StackPanel>
+            <Button x:Name="MoreContext" Classes="quiet" Content="+20 lines" Padding="5,1" MinHeight="0"
                     FontSize="11" Focusable="False" ToolTip.Tip="Show 10 more lines on each side" Click="MoreContext_Click" />
-            <Button x:Name="ExpandPreview" Grid.Column="2" Classes="quiet" Content="Show entire file" Padding="5,1" MinHeight="0"
+            <Button x:Name="ExpandPreview" Classes="quiet" Content="Show entire file" Padding="5,1" MinHeight="0"
                     FontSize="11" Focusable="False" Click="ExpandPreview_Click" />
-          </Grid>
+          </WrapPanel>
           <ScrollViewer x:Name="PreviewScroll" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
             <Grid x:Name="PreviewBody" VerticalAlignment="Top">
+              <Panel x:Name="MatchBands" IsHitTestVisible="False" />
               <TextBlock x:Name="PreviewText" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" LineHeight="16" VerticalAlignment="Top" />
             </Grid>
           </ScrollViewer>

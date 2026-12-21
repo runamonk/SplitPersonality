@@ -191,7 +191,7 @@ Directory Opus's `{sourcepath}`, `{destpath}` and `{filepath}` work too, so its 
 | --- | --- |
 | `{folder}` / `{foldername}` | This panel's folder, as a path / just its name |
 | `{file}` / `{name}` | The item under the cursor, as a path / just its name |
-| `{row}` / `{column}` | Line and column of the first text match, counting from 1. Both default to 1 outside text results. `{line}` also works for `{row}`. |
+| `{row}` / `{column}` | Line and column of the current text match, counting from 1. Both default to 1 outside text results. `{line}` also works for `{row}`. |
 | `{basename}` / `{ext}` | Its name without the extension / the extension without the dot |
 | `{files}` / `{names}` | Everything picked, as paths / just names |
 | `{eachfile}` | Runs the command once per picked item, one after another, with that item's path. `{name}`, `{basename}`, `{ext}` and `{file}` follow the same item, so `docker cp {eachfile} box:/app/{name}` copies each one |
@@ -255,7 +255,9 @@ in MB, or when it was modified (today, the last 7 or 30 days, the last year, or 
 
 The search runs in the dialog, and the results open in a new tab once something turns up; if nothing does, the
 dialog says so and keeps what you typed, to fix and try again. Results show the folder each one is in, its size and date.
-Select a text result to preview the first match with enough context to fill the pane. **+20 lines** adds
+Select a text result to preview the first match with enough context to fill the pane. If the file has
+several matches, use **↑** and **↓** beside the match count to step through them, including matches
+on the same line. Matching lines are tinted and the current match is bold and underlined. **+20 lines** adds
 more context, **Show entire file** lets you scroll through the file, and **Back to match** restores the
 compact view. Extra lines are loaded only for the selected file. In **Settings > Search**,
 put the preview below the results, on the right, or choose **Auto** (the default). Auto moves it to the right when

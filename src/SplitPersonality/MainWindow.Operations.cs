@@ -1168,7 +1168,7 @@ public partial class MainWindow
             var selected = OnDisk(panel) ? panel.SelectedEntries : [];
             if (panel.Location.Kind == LocationKind.Search) results = selected;
             context = new CommandContext(FolderOf(panel), otherFolder,
-                OnDisk(panel) ? panel.Current?.Path : null, selected.Select(e => e.Path).ToList(), otherFile, panel.Current?.Hit);
+                OnDisk(panel) ? panel.Current?.Path : null, selected.Select(e => e.Path).ToList(), otherFile, panel.CurrentMatch);
         }
         if (CustomCommands.RunsForEach(command.Command))
         {
@@ -1234,7 +1234,7 @@ public partial class MainWindow
         for (var i = 0; i < context.Files.Count; i++)
         {
             var item = context.Files[i];
-            var one = context with { File = item, Files = [item], Hit = results?[i].Hit,
+            var one = context with { File = item, Files = [item], Hit = item == context.File ? context.Hit : results?[i].Hit,
                 Folder = results != null ? Path.GetDirectoryName(item) : context.Folder };
             var (line, missing) = CustomCommands.Expand(command.Command, one);
             if (line == null) { ShowNotice($"{command.Name} needs {missing}."); return; }

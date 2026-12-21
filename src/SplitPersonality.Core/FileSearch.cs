@@ -212,9 +212,31 @@ public sealed class SearchRun
         }
     }
 
+    // Only the selected result needs every occurrence.
+    public static List<(int Row, int Column, int Length)> FindMatches(string file, Regex text, CancellationToken token)
+    {
+        var matches = new List<(int, int, int)>();
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+        if (LooksBinary(stream)) return matches;
+        stream.Position = 0;
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        var row = 0;
+        while (reader.ReadLine() is { } line)
+        {
+            token.ThrowIfCancellationRequested();
+            row++;
+            foreach (var match in text.EnumerateMatches(line))
+            {
+                token.ThrowIfCancellationRequested();
+                matches.Add((row, match.Index + 1, match.Length));
+            }
+        }
+        return matches;
+    }
+
     // Editor positions are one-based. Only the preview is clipped.
     public static SearchHit? FindText(string file, Regex text, CancellationToken token = default, int? savedRow = null,
-        int previewLines = 7)
+        int previewLines = 7, int savedColumn = 1)
     {
         const int context = 3;
         ArgumentOutOfRangeException.ThrowIfLessThan(previewLines, 1);
@@ -239,7 +261,8 @@ public sealed class SearchRun
                     if (number > savedRow - previewLines) expanded!.Add(line);
                     continue;
                 }
-                var match = text.Match(line);
+                if (savedRow != null && savedColumn > line.Length + 1) return null;
+                var match = text.Match(line, savedRow == null ? 0 : savedColumn - 1);
                 if (!match.Success)
                 {
                     if (previous.Count == context) previous.Dequeue();

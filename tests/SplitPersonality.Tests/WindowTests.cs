@@ -3283,6 +3283,40 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task PreviewStepsThroughMatchesOnTheSameAndDifferentLines()
+    {
+        Write("left/matches.cs", "test1 Test2\nbetween\ntest3\n");
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));
+        var panel = await SearchFor(window, d =>
+        {
+            d.FindControl<ComboBox>("TextQuery")!.Text = @"test\d";
+            d.FindControl<CheckBox>("UseRegex")!.IsChecked = true;
+        });
+        var count = panel.FindControl<TextBlock>("MatchCount")!;
+        var text = panel.FindControl<TextBlock>("PreviewText")!;
+        var bands = panel.FindControl<Panel>("MatchBands")!;
+        void Click(string name) => panel.FindControl<Button>(name)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        bool Active(string value) => text.Inlines!.OfType<Avalonia.Controls.Documents.Run>()
+            .Any(run => run.Text == value && run.FontWeight == Avalonia.Media.FontWeight.Bold);
+        await Settle(() => count.Text == "1 of 3" && count.Bounds.Width > 0);
+        await Settle(() => Active("test1") && bands.Children.Count == 2);
+        Assert.True(bands.Children[0].Opacity > bands.Children[1].Opacity);
+        Click("NextMatch");
+        await Settle(() => count.Text == "2 of 3" && Active("Test2"));
+        Assert.Equal((1, 7), (panel.CurrentMatch!.Row, panel.CurrentMatch.Column));
+        Click("ExpandPreview");
+        await Settle(() => Active("Test2"));
+        Click("NextMatch");
+        await Settle(() => count.Text == "3 of 3" && Active("test3"));
+        Assert.Equal((3, 1), (panel.CurrentMatch!.Row, panel.CurrentMatch.Column));
+        Assert.True(bands.Children[1].Opacity > bands.Children[0].Opacity);
+        Click("NextMatch");
+        await Settle(() => Active("test1"));
+        Click("PreviousMatch");
+        await Settle(() => Active("test3"));
+    }
+
+    [AvaloniaFact]
     public async Task PreviewFillsThePaneAndExpandsAroundTheMatch()
     {
         Write("left/long.cs", string.Join('\n', Enumerable.Range(1, 500).Select(i => i == 240 ? "needle" : $"row {i}")));

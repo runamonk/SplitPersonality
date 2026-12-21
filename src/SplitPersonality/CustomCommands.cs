@@ -33,8 +33,8 @@ internal static partial class CustomCommands
     [
         ("This panel", [("{folder}", "Its folder"), ("{foldername}", "Its folder's name")]),
         ("Under the cursor", [("{file}", "Its full path"), ("{name}", "Its name"), ("{basename}", "Its name without the extension"),
-            ("{ext}", "Its extension, without the dot"), ("{row}", "First matching line, otherwise 1"),
-            ("{column}", "First matching column, otherwise 1")]),
+            ("{ext}", "Its extension, without the dot"), ("{row}", "Current matching line, otherwise 1"),
+            ("{column}", "Current matching column, otherwise 1")]),
         ("Everything picked", [("{files}", "Their full paths"), ("{names}", "Their names")]),
         ("Once per picked item", [("{eachfile}", "Runs the command for each one in turn, with its full path; {name} and the rest follow it")]),
         ("The other panel", [("{other}", "Its folder"), ("{otherfile}", "The full path under its cursor")]),
