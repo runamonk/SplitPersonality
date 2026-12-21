@@ -1101,16 +1101,27 @@ public partial class FilePanel : UserControl
 
     private static string ColumnKey(DataGridColumn column) => column.SortMemberPath ?? column.Tag as string ?? "";
 
+    private GridLength _previewWidth = new(2, GridUnitType.Star);
+
     private void PlacePreview()
     {
         var placement = Host?.Settings.Search?.Preview;
         var right = SearchPreview.IsVisible && (placement == PreviewPlacement.Right ||
             placement == PreviewPlacement.Auto && ResultsLayout.Bounds.Width >= 1000);
-        if (right == (Grid.GetColumn(SearchPreview) == 1)) return;
-        ResultsLayout.ColumnDefinitions[1].Width = right ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
-        Grid.SetColumn(SearchPreview, right ? 1 : 0);
-        Grid.SetRow(SearchPreview, right ? 0 : 1);
-        SearchPreview.BorderThickness = right ? new Thickness(1, 0, 0, 0) : new Thickness(0, 1, 0, 0);
+        var below = SearchPreview.IsVisible && !right;
+        if (PreviewRightSplitter.IsVisible == right && PreviewBelowSplitter.IsVisible == below) return;
+        PreviewRightSplitter.IsVisible = right;
+        PreviewBelowSplitter.IsVisible = below;
+        // Collapse the unused side without losing the size set by dragging.
+        var column = ResultsLayout.ColumnDefinitions[2];
+        var row = ResultsLayout.RowDefinitions[2];
+        if (column.Width.IsStar) _previewWidth = column.Width;
+        column.Width = right ? _previewWidth : new GridLength(0);
+        column.MinWidth = right ? 100 : 0;
+        row.MinHeight = below ? 55 : 0;
+        row.MaxHeight = below ? double.PositiveInfinity : 0;
+        Grid.SetColumn(SearchPreview, right ? 2 : 0);
+        Grid.SetRow(SearchPreview, right ? 0 : 2);
     }
 
     private void UpdatePreview()

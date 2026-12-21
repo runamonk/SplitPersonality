@@ -95,7 +95,17 @@
     <!-- Tabs show once there's more than one, in one of these depending on settings. -->
     <Border x:Name="TabsTop" Grid.Row="2" IsVisible="False" Padding="6,0,6,4" />
 
-    <Grid x:Name="ResultsLayout" Grid.Row="3" ColumnDefinitions="3*,0" RowDefinitions="*,Auto">
+    <Grid x:Name="ResultsLayout" Grid.Row="3">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="3*" MinWidth="120" />
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="0" />
+      </Grid.ColumnDefinitions>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="*" MinHeight="70" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" MaxHeight="0" />
+      </Grid.RowDefinitions>
       <!-- A file's thumbnail, by the mouse after it rests on the row a moment. -->
       <Popup x:Name="Preview" Placement="Pointer" HorizontalOffset="18" VerticalOffset="18" IsLightDismissEnabled="False" IsHitTestVisible="False">
         <Border Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="1" CornerRadius="4" Padding="4">
@@ -162,8 +172,27 @@
         </DataGrid.Columns>
       </DataGrid>
       <TextBlock x:Name="EmptyText" IsVisible="False" IsHitTestVisible="False" Opacity="0.55" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="24" TextAlignment="Center" />
-      <Border x:Name="SearchPreview" Grid.Row="1" IsVisible="False" Padding="10,5"
-              BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="0,1,0,0">
+      <GridSplitter x:Name="PreviewBelowSplitter" Grid.Row="1" Height="7" IsVisible="False"
+                    ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" ToolTip.Tip="Drag to resize the preview">
+        <GridSplitter.Template>
+          <ControlTemplate>
+            <Grid Background="Transparent">
+              <Border Height="1" VerticalAlignment="Center" Background="{DynamicResource AppLineBrush}" />
+            </Grid>
+          </ControlTemplate>
+        </GridSplitter.Template>
+      </GridSplitter>
+      <GridSplitter x:Name="PreviewRightSplitter" Grid.Column="1" Width="7" IsVisible="False"
+                    ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ToolTip.Tip="Drag to resize the preview">
+        <GridSplitter.Template>
+          <ControlTemplate>
+            <Grid Background="Transparent">
+              <Border Width="1" HorizontalAlignment="Center" Background="{DynamicResource AppLineBrush}" />
+            </Grid>
+          </ControlTemplate>
+        </GridSplitter.Template>
+      </GridSplitter>
+      <Border x:Name="SearchPreview" Grid.Row="2" IsVisible="False" Padding="10,5">
         <Grid RowDefinitions="Auto,*" RowSpacing="3">
           <TextBlock x:Name="MatchPosition" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppAccentBrush}" />
           <ScrollViewer x:Name="PreviewScroll" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">

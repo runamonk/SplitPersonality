@@ -3215,15 +3215,31 @@ public sealed class WindowTests : IDisposable
         var panel = await SearchFor(window, d => d.FindControl<ComboBox>("TextQuery")!.Text = "notes");
         var preview = panel.FindControl<Border>("SearchPreview")!;
         await Settle(() => preview.Bounds.Height > 0);
-        Assert.Equal(1, Grid.GetRow(preview));
+        void Drag(string name, Point delta)
+        {
+            var splitter = panel.FindControl<GridSplitter>(name)!;
+            var start = splitter.TranslatePoint(new Point(splitter.Bounds.Width / 2, splitter.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(start + delta);
+            window.MouseUp(start + delta, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.Equal(2, Grid.GetRow(preview));
+        var height = preview.Bounds.Height;
+        Drag("PreviewBelowSplitter", new Point(0, -40));
+        Assert.True(preview.Bounds.Height > height);
+        var resized = preview.Bounds.Height;
         Key(window, Avalonia.Input.Key.F9);
-        await Settle(() => Grid.GetColumn(preview) == 1 && preview.Bounds.Width > 0);
+        await Settle(() => Grid.GetColumn(preview) == 2 && preview.Bounds.Width > 0);
         Assert.Equal(0, Grid.GetRow(preview));
+        var width = preview.Bounds.Width;
+        Drag("PreviewRightSplitter", new Point(-40, 0));
+        Assert.True(preview.Bounds.Width > width);
         window.Width = 900;
-        await Settle(() => Grid.GetRow(preview) == 1);
+        await Settle(() => Grid.GetRow(preview) == 2 && preview.Bounds.Height == resized);
         Assert.Equal(0, Grid.GetColumn(preview));
         window.ApplySettings(window.Settings with { Search = window.Settings.Search! with { Preview = PreviewPlacement.Right } });
-        await Settle(() => Grid.GetColumn(preview) == 1);
+        await Settle(() => Grid.GetColumn(preview) == 2);
     }
 
     [AvaloniaFact]
