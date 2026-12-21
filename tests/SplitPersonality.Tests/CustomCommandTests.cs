@@ -17,10 +17,21 @@ public sealed class CustomCommandTests
     [InlineData("tool {foldername}", "tool \"My Repo\"")]
     [InlineData("ffmpeg -i {file} {basename}.mp3", "ffmpeg -i \"C:\\Work\\My Repo\\read me.txt\" \"read me\".mp3")]
     [InlineData("tool {ext}", "tool txt")]
+    [InlineData("tool {row}:{column}", "tool 1:1")]
     [InlineData("tool {names}", "tool \"read me.txt\" a.txt")]
     [InlineData("docker cp {eachfile} box:/app/{name}", "docker cp \"C:\\Work\\My Repo\\read me.txt\" box:/app/\"read me.txt\"")]
     [InlineData("diff {file} {otherfile}", "diff \"C:\\Work\\My Repo\\read me.txt\" D:\\Out\\old.txt")]
     public void CodesAreFilledIn(string command, string expected) => Assert.Equal(expected, CustomCommands.Expand(command, Here).Line);
+
+    [Fact]
+    public void EditorsGetTheSearchPosition()
+    {
+        var here = Here with { Hit = new(12, 7, 12, ["      test"], 6, 4) };
+        Assert.Equal(@"code --goto ""C:\Work\My Repo\read me.txt"":12:7",
+            CustomCommands.Expand("code --goto {file}:{row}:{column}", here).Line);
+        Assert.Equal(@"notepad++ -n12 -c7 ""C:\Work\My Repo\read me.txt""",
+            CustomCommands.Expand("notepad++ -n{row} -c{column} {file}", here).Line);
+    }
 
     // The menu in Settings only offers codes that really get filled in.
     [Fact]

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -85,9 +86,11 @@ public partial class FilePanel : UserControl
         List.AddHandler(PointerPressedEvent, NameHeader_Pressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         List.AddHandler(PointerReleasedEvent, (_, _) => Dispatcher.UIThread.Post(NameFillsAgain, DispatcherPriority.Background), RoutingStrategies.Bubble, handledEventsToo: true);
         List.SizeChanged += (_, _) => NameFillsAgain();
+        ResultsLayout.SizeChanged += (_, _) => PlacePreview();
         List.SelectionChanged += (_, _) =>
         {
             if (List.SelectedItems.Count > 0) SetCaret(null);
+            UpdatePreview();
             UpdateStatus();
         };
         List.ContextRequested += List_ContextRequested;
@@ -593,7 +596,6 @@ public partial class FilePanel : UserControl
         // Columns are found by their sort name: the person may have dragged them into another order.
         foreach (var column in List.Columns)
         {
-            // Match can't be sorted and keeps its own header.
             if (column.SortMemberPath is not { } label) continue;
             column.Header = label == Sort.ToString() ? SortedHeader(label) : label;
         }
@@ -1099,8 +1101,46 @@ public partial class FilePanel : UserControl
 
     private static string ColumnKey(DataGridColumn column) => column.SortMemberPath ?? column.Tag as string ?? "";
 
-    // Name always shows. Folder and Match only belong to results, Match only to a text search,
-    // Modified not to the drives list (drives have no date), and any of them can be turned off from the header's right-click menu.
+    private void PlacePreview()
+    {
+        var placement = Host?.Settings.Search?.Preview;
+        var right = SearchPreview.IsVisible && (placement == PreviewPlacement.Right ||
+            placement == PreviewPlacement.Auto && ResultsLayout.Bounds.Width >= 1000);
+        if (right == (Grid.GetColumn(SearchPreview) == 1)) return;
+        ResultsLayout.ColumnDefinitions[1].Width = right ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
+        Grid.SetColumn(SearchPreview, right ? 1 : 0);
+        Grid.SetRow(SearchPreview, right ? 0 : 1);
+        SearchPreview.BorderThickness = right ? new Thickness(1, 0, 0, 0) : new Thickness(0, 1, 0, 0);
+    }
+
+    private void UpdatePreview()
+    {
+        var hit = Current?.Hit;
+        SearchPreview.IsVisible = hit != null;
+        PlacePreview();
+        var runs = PreviewText.Inlines!;
+        runs.Clear();
+        if (hit == null) return;
+        MatchPosition.Text = $"Line {hit.Row}, column {hit.Column}";
+        PreviewScroll.Offset = default;
+        var row = hit.FirstRow;
+        foreach (var line in hit.Lines)
+        {
+            if (row > hit.FirstRow) runs.Add(new LineBreak());
+            runs.Add(new Run($"{(row == hit.Row ? '>' : ' ')} {row,5}  "));
+            if (row++ != hit.Row)
+            {
+                runs.Add(new Run(line));
+                continue;
+            }
+            runs.Add(new Run(line[..hit.HighlightStart]));
+            runs.Add(new Run(line.Substring(hit.HighlightStart, hit.HighlightLength))
+                { FontWeight = FontWeight.Bold, TextDecorations = TextDecorations.Underline });
+            runs.Add(new Run(line[(hit.HighlightStart + hit.HighlightLength)..]));
+        }
+    }
+
+    // Name always shows. Folder only belongs to results, and drives have no date.
     internal void ShowColumns(SearchRun? search)
     {
         // Drives show "2.45 TB free of 3.64 TB" under Size and their kind under Type, so those two share Modified's room;
@@ -1130,7 +1170,6 @@ public partial class FilePanel : UserControl
             column.IsVisible = key == "Name" || (!hidden.Contains(key) && key switch
             {
                 "Folder" => search != null,
-                "Match" => search?.Query.Text is { Length: > 0 },
                 "Modified" => Location.Kind is not (LocationKind.Computer or LocationKind.Network),
                 _ => true
             });
@@ -1147,7 +1186,7 @@ public partial class FilePanel : UserControl
         foreach (var column in List.Columns.OrderBy(c => c.DisplayIndex))
         {
             var key = ColumnKey(column);
-            if (key == "Name" || (search == null && key is "Folder" or "Match") || (key == "Match" && search?.Query.Text is not { Length: > 0 })
+            if (key == "Name" || (search == null && key == "Folder")
                 || (key == "Modified" && Location.Kind is LocationKind.Computer or LocationKind.Network)) continue;
             var item = new MenuItem { Header = key, ToggleType = MenuItemToggleType.CheckBox, IsChecked = !hidden.Contains(key) };
             item.Click += (_, _) => Host?.ToggleColumn(search != null, key);

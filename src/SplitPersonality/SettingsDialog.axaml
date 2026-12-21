@@ -252,6 +252,14 @@
             <NumericUpDown x:Name="MaxTextMB" Width="120" Minimum="1" Maximum="4096" Increment="10" FormatString="0" AutomationProperties.Name="Largest file to read, in MB" />
             <TextBlock Text="MB" VerticalAlignment="Center" Opacity="0.65" />
           </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Text match preview" VerticalAlignment="Center" />
+            <ComboBox x:Name="PreviewWhere" Width="300" AutomationProperties.Name="Text match preview">
+              <ComboBoxItem Content="Below the results" />
+              <ComboBoxItem Content="Right of the results" />
+              <ComboBoxItem Content="Auto (right in wide panels, below otherwise)" />
+            </ComboBox>
+          </StackPanel>
           <TextBlock Text="Leave out these folders, unless the search starts inside one (one per line: a folder name, part of a path, or a full path)" TextWrapping="Wrap" />
           <TextBox x:Name="SearchExcluded" AcceptsReturn="True" Height="110" TextWrapping="NoWrap" AutomationProperties.Name="Folders search leaves out" />
         </StackPanel>

@@ -3024,7 +3024,7 @@ public sealed class WindowTests : IDisposable
         Assert.Equal(2, panel.TabCount);
         Assert.Equal(["notes.md", "beach.jpg"], Names(panel).Order().Reverse());
         Assert.True(panel.List.Columns.Single(c => c.Tag as string == "Folder").IsVisible);
-        Assert.False(panel.List.Columns.Single(c => c.Tag as string == "Match").IsVisible);
+        Assert.False(panel.FindControl<Border>("SearchPreview")!.IsVisible);
         Assert.Equal("Search: *.jpg *.md", FilePanel.TabTitle(panel.Location));
         Assert.Equal(["*.jpg *.md"], window.Settings.RecentNames!);
 
@@ -3208,6 +3208,25 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task AutoPreviewFollowsPanelWidth()
+    {
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false, Preview: PreviewPlacement.Auto)));
+        window.Width = 1200;
+        var panel = await SearchFor(window, d => d.FindControl<ComboBox>("TextQuery")!.Text = "notes");
+        var preview = panel.FindControl<Border>("SearchPreview")!;
+        await Settle(() => preview.Bounds.Height > 0);
+        Assert.Equal(1, Grid.GetRow(preview));
+        Key(window, Avalonia.Input.Key.F9);
+        await Settle(() => Grid.GetColumn(preview) == 1 && preview.Bounds.Width > 0);
+        Assert.Equal(0, Grid.GetRow(preview));
+        window.Width = 900;
+        await Settle(() => Grid.GetRow(preview) == 1);
+        Assert.Equal(0, Grid.GetColumn(preview));
+        window.ApplySettings(window.Settings with { Search = window.Settings.Search! with { Preview = PreviewPlacement.Right } });
+        await Settle(() => Grid.GetColumn(preview) == 1);
+    }
+
+    [AvaloniaFact]
     public async Task TextSearchShowsTheMatchAndDeletedResultsGo()
     {
         var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false),
@@ -3215,10 +3234,14 @@ public sealed class WindowTests : IDisposable
         var panel = await SearchFor(window, d => d.FindControl<ComboBox>("TextQuery")!.Text = "t");
         // "ten", "two" and "notes" have a t; "sand" doesn't.
         Assert.Equal(["notes.md", "report 10.txt", "report 2.txt"], Names(panel).Order());
-        Assert.True(panel.List.Columns.Single(c => c.Tag as string == "Match").IsVisible);
-        Assert.Equal("1: ten", ((IList<FileRow>)panel.List.ItemsSource!).Single(r => r.Name == "report 10.txt").MatchLabel);
+        panel.Select("report 10.txt");
+        Assert.True(panel.FindControl<Border>("SearchPreview")!.IsVisible);
+        var position = panel.FindControl<TextBlock>("MatchPosition")!;
+        Assert.Equal("Line 1, column 1", position.Text);
+        Assert.Contains("ten", panel.FindControl<TextBlock>("PreviewText")!.Inlines!.Text);
 
         panel.Select("notes.md");
+        Assert.Equal("Line 1, column 3", position.Text);
         Key(window, Avalonia.Input.Key.Delete);
         // Without the Recycle Bin it always asks.
         var confirm = await DialogOf(window);

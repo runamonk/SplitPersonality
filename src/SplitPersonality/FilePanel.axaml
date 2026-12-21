@@ -95,7 +95,7 @@
     <!-- Tabs show once there's more than one, in one of these depending on settings. -->
     <Border x:Name="TabsTop" Grid.Row="2" IsVisible="False" Padding="6,0,6,4" />
 
-    <Grid Grid.Row="3">
+    <Grid x:Name="ResultsLayout" Grid.Row="3" ColumnDefinitions="3*,0" RowDefinitions="*,Auto">
       <!-- A file's thumbnail, by the mouse after it rests on the row a moment. -->
       <Popup x:Name="Preview" Placement="Pointer" HorizontalOffset="18" VerticalOffset="18" IsLightDismissEnabled="False" IsHitTestVisible="False">
         <Border Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="1" CornerRadius="4" Padding="4">
@@ -133,14 +133,6 @@
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <DataGridTemplateColumn Tag="Match" Header="Match" Width="260" CanUserSort="False" IsVisible="False">
-            <DataGridTemplateColumn.CellTemplate>
-              <DataTemplate x:DataType="local:FileRow">
-                <TextBlock Text="{Binding MatchLabel}" ToolTip.Tip="{Binding MatchLabel}" VerticalAlignment="Center" Margin="8,0,4,0" Opacity="0.85"
-                           FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" TextTrimming="CharacterEllipsis" />
-              </DataTemplate>
-            </DataGridTemplateColumn.CellTemplate>
-          </DataGridTemplateColumn>
           <DataGridTemplateColumn Header="Size" Width="90" SortMemberPath="Size" CanUserSort="True">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="local:FileRow">
@@ -170,6 +162,15 @@
         </DataGrid.Columns>
       </DataGrid>
       <TextBlock x:Name="EmptyText" IsVisible="False" IsHitTestVisible="False" Opacity="0.55" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="24" TextAlignment="Center" />
+      <Border x:Name="SearchPreview" Grid.Row="1" IsVisible="False" Padding="10,5"
+              BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="0,1,0,0">
+        <Grid RowDefinitions="Auto,*" RowSpacing="3">
+          <TextBlock x:Name="MatchPosition" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppAccentBrush}" />
+          <ScrollViewer x:Name="PreviewScroll" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+            <TextBlock x:Name="PreviewText" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" />
+          </ScrollViewer>
+        </Grid>
+      </Border>
     </Grid>
 
     <Border x:Name="TabsBottom" Grid.Row="4" IsVisible="False" Padding="6,4,6,4" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="0,1,0,0" />

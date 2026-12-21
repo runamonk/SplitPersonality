@@ -156,10 +156,12 @@ internal sealed record OperationSettings(bool ConfirmDelete = true, bool UseRecy
 internal sealed record ArchiveSettings(bool OpenAsFolders = true, ArchiveFormat Format = ArchiveFormat.Zip, int Level = 6,
     ZipEncryption Encryption = ZipEncryption.Aes256, bool RememberPasswords = true);
 
+internal enum PreviewPlacement { Below, Right, Auto }
+
 // Ctrl+F. Excluded null means the defaults; text is only looked for in files up to MaxTextMB.
 // EverythingInstance: null for whichever Everything is running, "" for the main one, or an -instance name.
 internal sealed record SearchSettings(string[]? Excluded = null, int MaxTextMB = 50, bool UseEverything = true,
-    string? EverythingInstance = null)
+    string? EverythingInstance = null, PreviewPlacement Preview = PreviewPlacement.Below)
 {
     [JsonIgnore] public IReadOnlyList<string> ExcludedList => Excluded ?? SearchRun.DefaultExcluded;
 }

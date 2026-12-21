@@ -191,6 +191,7 @@ Directory Opus's `{sourcepath}`, `{destpath}` and `{filepath}` work too, so its 
 | --- | --- |
 | `{folder}` / `{foldername}` | This panel's folder, as a path / just its name |
 | `{file}` / `{name}` | The item under the cursor, as a path / just its name |
+| `{row}` / `{column}` | Line and column of the first text match, counting from 1. Both default to 1 outside text results. `{line}` also works for `{row}`. |
 | `{basename}` / `{ext}` | Its name without the extension / the extension without the dot |
 | `{files}` / `{names}` | Everything picked, as paths / just names |
 | `{eachfile}` | Runs the command once per picked item, one after another, with that item's path. `{name}`, `{basename}`, `{ext}` and `{file}` follow the same item, so `docker cp {eachfile} box:/app/{name}` copies each one |
@@ -208,6 +209,8 @@ Commands start in the panel's folder. A command that needs a code with nothing t
 "C:\Program Files\Git\git-bash.exe" --cd={sourcepath}
 "%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe" new-tab --startingDirectory {sourcepath}
 "C:\Program Files\WinMerge\WinMergeU.exe" {file} {otherfile}
+code --goto {file}:{row}:{column}
+"C:\Program Files\Notepad++\notepad++.exe" -n{row} -c{column} {file}
 ```
 
 ### Archives
@@ -251,8 +254,12 @@ Ctrl+F searches the folder you're in and its subfolders. Look for names (like th
 in MB, or when it was modified (today, the last 7 or 30 days, the last year, or between two dates).
 
 The search runs in the dialog, and the results open in a new tab once something turns up; if nothing does, the
-dialog says so and keeps what you typed, to fix and try again. Results show the folder each one is in, its size and date, and for text the first line that
-matched. They come in as they're found; Esc stops a search, and Ctrl+R runs it again. Enter or a double-click
+dialog says so and keeps what you typed, to fix and try again. Results show the folder each one is in, its size and date.
+Select a text result to preview the first match with up to three lines before and after it. In **Settings > Search**,
+put the preview below the results (default), on the right, or choose **Auto**. Auto moves it to the right when
+the panel is at least 1,000 logical pixels wide. Assign one of the editor commands above to F4 to jump to the match.
+
+Results come in as they're found; Esc stops a search, and Ctrl+R runs it again. Enter or a double-click
 on a result opens it as it would in its folder, except that a folder or archive opens in a new tab, so the results
 stay where they are. The right-click menu always starts with Show in its folder, which opens the folder it's in
 in a new tab with it picked. Copy and move to the other panel, delete and the clipboard work on results as in a folder.

@@ -1154,6 +1154,7 @@ public partial class MainWindow
         var otherFile = !_single && OnDisk(other) ? other.Current?.Path : null;
         var otherFolder = _single ? null : FolderOf(other);
         CommandContext context;
+        List<FileEntry>? results = null;
         if (forFolder || place != null)
         {
             // Results search a folder too; it's where the search started. Inside an archive there's no real
@@ -1163,11 +1164,15 @@ public partial class MainWindow
             context = new CommandContext(itself ?? at.DiskFolder, otherFolder, itself, itself == null ? [] : [itself], otherFile);
         }
         else
+        {
+            var selected = OnDisk(panel) ? panel.SelectedEntries : [];
+            if (panel.Location.Kind == LocationKind.Search) results = selected;
             context = new CommandContext(FolderOf(panel), otherFolder,
-                OnDisk(panel) ? panel.Current?.Path : null, OnDisk(panel) ? panel.SelectedEntries.Select(e => e.Path).ToList() : [], otherFile);
+                OnDisk(panel) ? panel.Current?.Path : null, selected.Select(e => e.Path).ToList(), otherFile, panel.Current?.Hit);
+        }
         if (CustomCommands.RunsForEach(command.Command))
         {
-            _ = RunForEach(command, panel.Location.Kind == LocationKind.Search && !forFolder && place == null, context, elevate);
+            _ = RunForEach(command, results, context, elevate);
             return;
         }
         var (line, missing) = CustomCommands.Expand(command.Command, context);
@@ -1222,14 +1227,15 @@ public partial class MainWindow
 
     // Runs the command once per picked item, one after another so they don't trip over each other.
     // In each run the item is the file under the cursor too, so {name}, {ext} and the rest follow it.
-    private async Task RunForEach(CustomCommand command, bool inResults, CommandContext context, bool elevate)
+    private async Task RunForEach(CustomCommand command, List<FileEntry>? results, CommandContext context, bool elevate)
     {
         if (context.Files.Count == 0) { ShowNotice($"{command.Name} needs something picked."); return; }
         var failed = new List<string>();
         for (var i = 0; i < context.Files.Count; i++)
         {
             var item = context.Files[i];
-            var one = context with { File = item, Files = [item], Folder = inResults ? Path.GetDirectoryName(item) : context.Folder };
+            var one = context with { File = item, Files = [item], Hit = results?[i].Hit,
+                Folder = results != null ? Path.GetDirectoryName(item) : context.Folder };
             var (line, missing) = CustomCommands.Expand(command.Command, one);
             if (line == null) { ShowNotice($"{command.Name} needs {missing}."); return; }
             var (file, arguments) = SplitCommand(line);

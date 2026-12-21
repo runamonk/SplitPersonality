@@ -13,7 +13,8 @@ internal sealed record CustomCommand(string Id, string Name, string Command, str
     string? Shortcut = null, string? IconFile = null, int IconIndex = 0, bool RunAsAdmin = false);
 
 // What the codes stand for when a command runs. Null when there's nothing on disk to point at.
-internal sealed record CommandContext(string? Folder, string? OtherFolder, string? File, IReadOnlyList<string> Files, string? OtherFile = null);
+internal sealed record CommandContext(string? Folder, string? OtherFolder, string? File, IReadOnlyList<string> Files, string? OtherFile = null,
+    Core.SearchHit? Hit = null);
 
 internal static partial class CustomCommands
 {
@@ -32,7 +33,8 @@ internal static partial class CustomCommands
     [
         ("This panel", [("{folder}", "Its folder"), ("{foldername}", "Its folder's name")]),
         ("Under the cursor", [("{file}", "Its full path"), ("{name}", "Its name"), ("{basename}", "Its name without the extension"),
-            ("{ext}", "Its extension, without the dot")]),
+            ("{ext}", "Its extension, without the dot"), ("{row}", "First matching line, otherwise 1"),
+            ("{column}", "First matching column, otherwise 1")]),
         ("Everything picked", [("{files}", "Their full paths"), ("{names}", "Their names")]),
         ("Once per picked item", [("{eachfile}", "Runs the command for each one in turn, with its full path; {name} and the rest follow it")]),
         ("The other panel", [("{other}", "Its folder"), ("{otherfile}", "The full path under its cursor")]),
@@ -63,6 +65,8 @@ internal static partial class CustomCommands
                 "folder" or "sourcepath" => Value(context.Folder, "a folder on disk"),
                 "other" or "destpath" => Value(context.OtherFolder, "a folder on disk in the other panel"),
                 "file" or "filepath" => Value(context.File, "a file under the cursor"),
+                "row" or "line" => (context.Hit?.Row ?? 1).ToString(),
+                "column" => (context.Hit?.Column ?? 1).ToString(),
                 "eachfile" => Value(context.File, "something picked"),
                 "foldername" => Value(context.Folder == null ? null : NameOf(context.Folder), "a folder on disk"),
                 "name" => Value(context.File == null ? null : NameOf(context.File), "a file under the cursor"),

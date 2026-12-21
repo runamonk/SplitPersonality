@@ -4,6 +4,8 @@ using System.Text.RegularExpressions;
 
 namespace SplitPersonality.Core;
 
+public sealed record SearchHit(int Row, int Column, int FirstRow, IReadOnlyList<string> Lines, int HighlightStart, int HighlightLength);
+
 // What Ctrl+F looks for. Name works like the panel filter ("*.pdf report", "!thumb*"); empty matches everything.
 // Text, when set, has to be in the file. Sizes are bytes; dates are local and After/Before are inclusive days.
 public sealed record SearchQuery(string Root, string Name = "", string? Text = null, bool MatchCase = false, bool WholeWord = false,
@@ -100,7 +102,7 @@ public sealed class SearchRun
                     if (entry.Size > Query.MaxTextBytes) return;
                     Interlocked.Increment(ref _read);
                     if (ViaEverything) Looking = Path.GetDirectoryName(entry.Path);
-                    if (FindText(entry.Path, text, _stop.Token) is { } snippet) Add(entry with { Snippet = snippet });
+                    if (FindText(entry.Path, text, _stop.Token) is { } hit) Add(entry with { Hit = hit });
                     else Tick();
                 });
         }
@@ -199,23 +201,40 @@ public sealed class SearchRun
         }
     }
 
-    // The first line with a match, as "12: the line". Null when there's none, or the file isn't text.
-    public static string? FindText(string file, Regex text, CancellationToken token = default)
+    // Editor positions are one-based. Only the preview is clipped.
+    public static SearchHit? FindText(string file, Regex text, CancellationToken token = default)
     {
+        const int context = 3;
+        const int width = 200;
+        static string Clip(string line, int start = 0) =>
+            line.Length - start > width ? line.Substring(start, width) + "…" : line[start..];
         try
         {
             using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
             if (LooksBinary(stream)) return null;
             stream.Position = 0;
             using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            var previous = new Queue<string>(context);
             var number = 0;
             while (reader.ReadLine() is { } line)
             {
                 number++;
                 if ((number & 1023) == 0) token.ThrowIfCancellationRequested();
-                if (!text.IsMatch(line)) continue;
-                var shown = line.Trim();
-                return $"{number}: {(shown.Length > 200 ? shown[..200] + "…" : shown)}";
+                var match = text.Match(line);
+                if (!match.Success)
+                {
+                    if (previous.Count == context) previous.Dequeue();
+                    previous.Enqueue(line);
+                    continue;
+                }
+                var lines = previous.Select(s => Clip(s)).ToList();
+                var start = Math.Max(0, match.Index - 32);
+                var prefix = start > 0 ? "…" : "";
+                lines.Add(prefix + Clip(line, start));
+                for (var i = 0; i < context && reader.ReadLine() is { } next; i++) lines.Add(Clip(next));
+                var offset = match.Index - start;
+                return new SearchHit(number, match.Index + 1, number - previous.Count, lines,
+                    prefix.Length + offset, Math.Min(match.Length, width - offset));
             }
         }
         catch (RegexMatchTimeoutException) { }

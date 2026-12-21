@@ -66,11 +66,25 @@ public class FileSearchTests : IDisposable
     {
         var run = new SearchRun(Query(text: "invoice") with { UseEverything = false });
         await run.Start();
-        var found = run.Snapshot().ToDictionary(e => Path.GetRelativePath(_root, e.Path), e => e.Snippet);
+        var found = run.Snapshot().ToDictionary(e => Path.GetRelativePath(_root, e.Path), e => e.Hit!);
         // The UTF-16 file counts; bin.dat has zero bytes and the folder can't hold text.
         Assert.Equal([@"notes\todo.txt", @"notes\wide.txt"], found.Keys.Order());
-        Assert.Equal("2: Invoice 42 is due", found[@"notes\todo.txt"]);
-        Assert.Equal("2: the Invoice here", found[@"notes\wide.txt"]);
+        Assert.Equal(["buy milk", "Invoice 42 is due"], found[@"notes\todo.txt"].Lines);
+        var wide = found[@"notes\wide.txt"];
+        Assert.Equal((2, 5), (wide.Row, wide.Column));
+        Assert.Equal(["line one", "the Invoice here"], wide.Lines);
+    }
+
+    [Fact]
+    public void PreviewKeepsTheFirstMatchInViewAndItsOriginalColumn()
+    {
+        Write("long.txt", "0\n1\n2\n3\n" + new string(' ', 500) + "abc42 abc43\n5\n6\n7\n8");
+        var hit = SearchRun.FindText(Path.Combine(_root, "long.txt"), new(@"abc\d+"), TestContext.Current.CancellationToken)!;
+        Assert.Equal((5, 501, 2), (hit.Row, hit.Column, hit.FirstRow));
+        Assert.Equal(7, hit.Lines.Count);
+        Assert.Equal("1", hit.Lines[0]);
+        Assert.Equal("7", hit.Lines[^1]);
+        Assert.Equal("abc42", hit.Lines[3].Substring(hit.HighlightStart, hit.HighlightLength));
     }
 
     [Fact]

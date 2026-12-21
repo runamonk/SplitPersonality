@@ -107,6 +107,7 @@ public partial class SettingsDialog : Window
         var search = settings.Search ?? new();
         SearchEverything.IsChecked = search.UseEverything;
         MaxTextMB.Value = search.MaxTextMB;
+        PreviewWhere.SelectedIndex = (int)search.Preview;
         SearchExcluded.Text = string.Join(Environment.NewLine, search.ExcludedList);
 
         var quick = settings.QuickOpen ?? new();
@@ -498,7 +499,7 @@ public partial class SettingsDialog : Window
                 excluded.SequenceEqual(QuickOpenSearch.DefaultExcluded) ? null : excluded),
             Search = new SearchSettings(searchExcluded.SequenceEqual(SearchRun.DefaultExcluded) ? null : searchExcluded,
                 (int)(MaxTextMB.Value ?? 50), SearchEverything.IsChecked == true,
-                (EverythingChoice.SelectedItem as ComboBoxItem)?.Tag as string),
+                (EverythingChoice.SelectedItem as ComboBoxItem)?.Tag as string, (PreviewPlacement)PreviewWhere.SelectedIndex),
             Commands = _commands.Count == 0 ? null : _commands.ToArray()
         };
     }
