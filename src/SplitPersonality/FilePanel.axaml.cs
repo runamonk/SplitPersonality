@@ -87,9 +87,22 @@ public partial class FilePanel : UserControl
         List.AddHandler(PointerReleasedEvent, (_, _) => Dispatcher.UIThread.Post(NameFillsAgain, DispatcherPriority.Background), RoutingStrategies.Bubble, handledEventsToo: true);
         List.SizeChanged += (_, _) => NameFillsAgain();
         ResultsLayout.SizeChanged += (_, _) => PlacePreview();
+        PreviewScroll.SizeChanged += (_, _) =>
+        {
+            if (!SearchPreview.IsVisible) return;
+            if (PreviewLineCount != _requestedLines) UpdatePreview();
+            else DrawPreview();
+        };
+        PreviewScroll.ScrollChanged += (_, _) => DrawPreview();
         List.SelectionChanged += (_, _) =>
         {
             if (List.SelectedItems.Count > 0) SetCaret(null);
+            if (Current is { Hit: not null } selected && selected.Path != _previewPath)
+            {
+                _previewPath = selected.Path;
+                _wholeFile = false;
+                _extraLines = 0;
+            }
             UpdatePreview();
             UpdateStatus();
         };
@@ -1126,10 +1139,34 @@ public partial class FilePanel : UserControl
     }
 
     private CancellationTokenSource? _readingPreview;
+    private const int PreviewLineHeight = 16;
+    private int _extraLines, _requestedLines, _firstDrawn = -1, _lastDrawn;
+    private bool _wholeFile;
+    private SearchHit? _shownHit;
+    private string? _previewPath;
+    private int PreviewLineCount => _wholeFile ? int.MaxValue :
+        Math.Max(7, (int)(PreviewScroll.Bounds.Height / PreviewLineHeight)) + _extraLines;
+
+    private void MoreContext_Click(object? sender, RoutedEventArgs e)
+    {
+        _extraLines += 20;
+        UpdatePreview();
+    }
+
+    private void ExpandPreview_Click(object? sender, RoutedEventArgs e)
+    {
+        _wholeFile = !_wholeFile;
+        _extraLines = 0;
+        UpdatePreview();
+    }
 
     private async void UpdatePreview()
     {
         _readingPreview?.Cancel();
+        _shownHit = null;
+        _firstDrawn = -1;
+        PreviewBody.Height = double.NaN;
+        PreviewText.Margin = default;
         var entry = Current;
         var hit = entry?.Hit;
         SearchPreview.IsVisible = hit != null;
@@ -1138,18 +1175,23 @@ public partial class FilePanel : UserControl
         runs.Clear();
         if (entry == null || hit == null) return;
         MatchPosition.Text = $"Line {hit.Row}, column {hit.Column}";
+        _requestedLines = PreviewLineCount;
+        MoreContext.IsVisible = !_wholeFile;
+        ExpandPreview.Content = _wholeFile ? "Back to match" : "Show entire file";
         PreviewScroll.Offset = default;
-        if (hit.Lines.Count == 0 && Location.Search is { } search)
+        if ((hit.Lines.Count == 0 || _requestedLines > 7) && Location.Search is { } search)
         {
             using var reading = new CancellationTokenSource();
             _readingPreview = reading;
             var token = reading.Token;
             runs.Add(new Run("Reading preview…"));
             SearchHit? found = null;
+            var count = _requestedLines;
             try
             {
+                if (!_wholeFile && _extraLines == 0) await Task.Delay(80, token);
                 found = await Task.Run(() => search.Query.TextMatcher() is { } matcher
-                    ? SearchRun.FindText(entry.Path, matcher, token, hit.Row) : null, token);
+                    ? SearchRun.FindText(entry.Path, matcher, token, hit.Row, count) : null, token);
             }
             catch (OperationCanceledException) { return; }
             catch (ArgumentException) { }
@@ -1163,15 +1205,48 @@ public partial class FilePanel : UserControl
             }
             hit = found;
         }
-        var syntax = PreviewSyntax.For(entry.Extension);
-        var row = hit.FirstRow;
-        foreach (var line in hit.Lines)
+        _shownHit = hit;
+        PreviewBody.Height = (double)hit.Lines.Count * PreviewLineHeight;
+        DrawPreview();
+        Dispatcher.UIThread.Post(() =>
         {
-            if (row > hit.FirstRow) runs.Add(new LineBreak());
+            if (!ReferenceEquals(_shownHit, hit)) return;
+            PreviewScroll.UpdateLayout();
+            var center = (hit.Row - hit.FirstRow + 0.5) * PreviewLineHeight - PreviewScroll.Bounds.Height / 2;
+            PreviewScroll.Offset = new Vector(0, Math.Max(0, center));
+            DrawPreview();
+            if (hit.HighlightStart == 0) return;
+            PreviewScroll.UpdateLayout();
+            var before = $"> {hit.Row,5}  " + hit.Lines[hit.Row - hit.FirstRow][..hit.HighlightStart];
+            using var layout = new Avalonia.Media.TextFormatting.TextLayout(before, new Typeface(PreviewText.FontFamily),
+                PreviewText.FontSize, PreviewText.Foreground);
+            if (layout.WidthIncludingTrailingWhitespace > PreviewScroll.Viewport.Width - 80)
+                PreviewScroll.Offset = new Vector(Math.Max(0, layout.WidthIncludingTrailingWhitespace - PreviewScroll.Viewport.Width / 2),
+                    PreviewScroll.Offset.Y);
+        }, DispatcherPriority.Loaded);
+    }
+
+    // Only build syntax runs for visible lines, even when showing the entire file.
+    private void DrawPreview()
+    {
+        if (_shownHit is not { } hit || Current is not { } entry) return;
+        var first = Math.Max(0, (int)(PreviewScroll.Offset.Y / PreviewLineHeight) - 2);
+        var last = Math.Min(hit.Lines.Count, first + Math.Max(7, (int)(PreviewScroll.Bounds.Height / PreviewLineHeight) + 5));
+        if (_firstDrawn == first && _lastDrawn == last) return;
+        (_firstDrawn, _lastDrawn) = (first, last);
+        PreviewText.Margin = new Thickness(0, first * (double)PreviewLineHeight, 0, 0);
+        var runs = PreviewText.Inlines!;
+        runs.Clear();
+        var syntax = PreviewSyntax.For(entry.Extension);
+        for (var i = first; i < last; i++)
+        {
+            var line = hit.Lines[i];
+            var row = hit.FirstRow + i;
+            if (i > first) runs.Add(new LineBreak());
             runs.Add(new Run($"{(row == hit.Row ? '>' : ' ')} {row,5}  "));
             var matched = row == hit.Row;
-            PreviewSyntax.AddLine(runs, syntax, line, matched ? hit.HighlightStart : 0, matched ? hit.HighlightLength : 0);
-            row++;
+            PreviewSyntax.AddLine(runs, line.Length > 4096 ? null : syntax, line,
+                matched ? hit.HighlightStart : 0, matched ? hit.HighlightLength : 0);
         }
     }
 

@@ -3283,6 +3283,35 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task PreviewFillsThePaneAndExpandsAroundTheMatch()
+    {
+        Write("left/long.cs", string.Join('\n', Enumerable.Range(1, 500).Select(i => i == 240 ? "needle" : $"row {i}")));
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false, Preview: PreviewPlacement.Right)));
+        var panel = await SearchFor(window, d => d.FindControl<ComboBox>("TextQuery")!.Text = "needle");
+        var scroll = panel.FindControl<ScrollViewer>("PreviewScroll")!;
+        var text = panel.FindControl<TextBlock>("PreviewText")!;
+        var expand = panel.FindControl<Button>("ExpandPreview")!;
+        bool Shows(string value) => text.Inlines!.Text?.Contains(value) == true;
+        void Click(Button button) => button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+        await Settle(() => Shows("row 230") && Shows("row 250"));
+        Assert.True(scroll.Extent.Height >= scroll.Viewport.Height - 16);
+        Click(panel.FindControl<Button>("MoreContext")!);
+        await Settle(() => scroll.Offset.Y > 100 && Shows("needle"));
+        Click(expand);
+        await Settle(() => scroll.Offset.Y > 3000 && Shows("needle"));
+        Assert.Equal("Back to match", expand.Content);
+        scroll.ScrollToEnd();
+        await Settle(() => Shows("row 500"));
+        Assert.False(Shows("needle"));
+        scroll.ScrollToHome();
+        await Settle(() => Shows("row 1\n") || Shows("row 1\r"));
+        Click(expand);
+        await Settle(() => Shows("needle") && scroll.Offset.Y < 16);
+        Assert.Equal("Show entire file", expand.Content);
+    }
+
+    [AvaloniaFact]
     public async Task AutoPreviewFollowsPanelWidth()
     {
         var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));

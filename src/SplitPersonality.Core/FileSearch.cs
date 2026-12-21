@@ -213,9 +213,11 @@ public sealed class SearchRun
     }
 
     // Editor positions are one-based. Only the preview is clipped.
-    public static SearchHit? FindText(string file, Regex text, CancellationToken token = default, int? savedRow = null)
+    public static SearchHit? FindText(string file, Regex text, CancellationToken token = default, int? savedRow = null,
+        int previewLines = 7)
     {
         const int context = 3;
+        ArgumentOutOfRangeException.ThrowIfLessThan(previewLines, 1);
         const int width = 200;
         static string Clip(string line, int start = 0) =>
             line.Length - start > width ? line.Substring(start, width) + "…" : line[start..];
@@ -225,19 +227,39 @@ public sealed class SearchRun
             if (LooksBinary(stream)) return null;
             stream.Position = 0;
             using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            var previous = new Queue<string>(context);
+            var previous = new Queue<string>();
+            var expanded = savedRow == null ? null : new List<string>();
             var number = 0;
             while ((savedRow == null || number < savedRow) && reader.ReadLine() is { } line)
             {
                 number++;
                 if ((number & 1023) == 0) token.ThrowIfCancellationRequested();
-                if (savedRow != null && number < savedRow - context) continue;
-                var match = savedRow == null || number == savedRow ? text.Match(line) : Match.Empty;
+                if (savedRow != null && number < savedRow)
+                {
+                    if (number > savedRow - previewLines) expanded!.Add(line);
+                    continue;
+                }
+                var match = text.Match(line);
                 if (!match.Success)
                 {
                     if (previous.Count == context) previous.Dequeue();
                     previous.Enqueue(line);
                     continue;
+                }
+                if (expanded != null)
+                {
+                    // Keep extra lines above the match in case we run out below it.
+                    var first = number - expanded.Count;
+                    expanded.Add(line);
+                    var after = Math.Max(previewLines / 2, previewLines - expanded.Count);
+                    while (after-- > 0 && reader.ReadLine() is { } following)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        expanded.Add(following);
+                    }
+                    var skip = Math.Max(0, expanded.Count - previewLines);
+                    if (skip > 0) expanded.RemoveRange(0, skip);
+                    return new SearchHit(number, match.Index + 1, first + skip, expanded, match.Index, match.Length);
                 }
                 var lines = previous.Select(s => Clip(s)).ToList();
                 var start = Math.Max(0, match.Index - 32);

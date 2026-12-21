@@ -104,7 +104,7 @@
       <Grid.RowDefinitions>
         <RowDefinition Height="*" MinHeight="70" />
         <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" MaxHeight="0" />
+        <RowDefinition Height="152" MaxHeight="0" />
       </Grid.RowDefinitions>
       <!-- A file's thumbnail, by the mouse after it rests on the row a moment. -->
       <Popup x:Name="Preview" Placement="Pointer" HorizontalOffset="18" VerticalOffset="18" IsLightDismissEnabled="False" IsHitTestVisible="False">
@@ -194,9 +194,18 @@
       </GridSplitter>
       <Border x:Name="SearchPreview" Grid.Row="2" IsVisible="False" Padding="10,5">
         <Grid RowDefinitions="Auto,*" RowSpacing="3">
-          <TextBlock x:Name="MatchPosition" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppAccentBrush}" />
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+            <TextBlock x:Name="MatchPosition" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" Foreground="{DynamicResource AppAccentBrush}" />
+            <Button x:Name="MoreContext" Grid.Column="1" Classes="quiet" Content="+20 lines" Padding="5,1" MinHeight="0"
+                    FontSize="11" Focusable="False" ToolTip.Tip="Show 10 more lines on each side" Click="MoreContext_Click" />
+            <Button x:Name="ExpandPreview" Grid.Column="2" Classes="quiet" Content="Show entire file" Padding="5,1" MinHeight="0"
+                    FontSize="11" Focusable="False" Click="ExpandPreview_Click" />
+          </Grid>
           <ScrollViewer x:Name="PreviewScroll" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-            <TextBlock x:Name="PreviewText" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" />
+            <Grid x:Name="PreviewBody" VerticalAlignment="Top">
+              <TextBlock x:Name="PreviewText" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" LineHeight="16" VerticalAlignment="Top" />
+            </Grid>
           </ScrollViewer>
         </Grid>
       </Border>
