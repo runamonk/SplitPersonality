@@ -263,8 +263,13 @@ Results come in as they're found; Esc stops a search, and Ctrl+R runs it again. 
 on a result opens it as it would in its folder, except that a folder or archive opens in a new tab, so the results
 stay where they are. The right-click menu always starts with Show in its folder, which opens the folder it's in
 in a new tab with it picked. Copy and move to the other panel, delete and the clipboard work on results as in a folder.
-Ctrl+F in a results tab starts from that search, and in any other tab from what you last searched for there,
-until Split Personality closes. Names and text you searched for are in the boxes' dropdowns.
+Ctrl+F in a results tab starts from that search, and in any other tab from what you last searched for there.
+Names and text you searched for are in the boxes' dropdowns.
+
+With **Open the folders from last time** enabled, closing the app saves each tab's search criteria and
+the open result lists. `settings.searches.json` beside the settings file holds paths, file metadata and
+match positions. Previews are read from disk when selected. Restored lists can be stale or partial;
+press Ctrl+R to run the search again. Close a results tab before quitting to leave it out of the saved list.
 
 When [Everything](https://www.voidtools.com/) is running, it lists what to look at, so name searches are instant
 and a text search only has to read the files that fit, several at a time. Without it the folders are walked one

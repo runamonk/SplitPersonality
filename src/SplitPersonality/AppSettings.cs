@@ -102,7 +102,7 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
         return display == null ? null : display with { Toolbar = display.Toolbar?.Select(Replace).ToArray(), Menu = display.Menu?.Select(Replace).ToArray() };
     }
 
-    private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SplitPersonality", "settings.json");
+    internal static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SplitPersonality", "settings.json");
     private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
 
     public static AppSettings Read(string? filePath = null)
@@ -118,7 +118,7 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
 // Where a panel was and how it was sorted. Path may be inside an archive.
 // With more than one tab, Tabs holds each of them and ActiveTab the one showing, which is also Path.
 internal sealed record PanelState(string? Path = null, SortColumn Sort = SortColumn.Name, bool Descending = false,
-    PanelState[]? Tabs = null, int ActiveTab = 0, bool Pinned = false);
+    PanelState[]? Tabs = null, int ActiveTab = 0, bool Pinned = false, SearchQuery? LastSearch = null, Guid? Results = null);
 
 // Where a panel's tabs go. Center puts them against the splitter, written up and down.
 internal enum TabPlacement { Top, Bottom, Center }

@@ -3017,6 +3017,46 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task SearchTabsRestoreSavedMatchesAndReadPreviewsFromDisk()
+    {
+        Write("left/example.cs", "private context\n  Needle\n");
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));
+        await SearchFor(window, d =>
+        {
+            d.FindControl<ComboBox>("NameBox")!.Text = "*.cs";
+            d.FindControl<ComboBox>("TextQuery")!.Text = "Needle";
+            d.FindControl<CheckBox>("MatchCase")!.IsChecked = true;
+        });
+        window.Close();
+        var cache = Path.ChangeExtension(SettingsFile, "searches.json");
+        Assert.DoesNotContain("private context", File.ReadAllText(cache));
+        Assert.DoesNotContain("private context", File.ReadAllText(SettingsFile));
+        Write("left/example.cs", "changed context\n  Needle\n");
+        Write("left/later.cs", "Needle");
+
+        var again = new MainWindow(null, null, SettingsFile);
+        _windows.Add(again);
+        again.Show();
+        var panel = Panel(again, "LeftPanel");
+        await Settle(() => panel.Location.Search is { Done: true, Restored: true });
+        Assert.Equal(["example.cs"], Names(panel));
+        Assert.Equal(2, panel.Current!.Hit!.Row);
+        Assert.Equal(3, panel.Current.Hit.Column);
+        var preview = panel.FindControl<TextBlock>("PreviewText")!;
+        await Settle(() => preview.Inlines!.Text?.Contains("changed context") == true);
+        await panel.SwitchTab(0);
+        Assert.True(panel.LastSearch!.MatchCase);
+        Assert.Equal("Needle", panel.LastSearch.Text);
+        Assert.Equal("*.cs", panel.LastSearch.Name);
+        await panel.SwitchTab(1);
+        await panel.Refresh();
+        await Settle(() => Names(panel).Count == 2);
+        await panel.CloseTab();
+        again.Close();
+        Assert.False(File.Exists(cache));
+    }
+
+    [AvaloniaFact]
     public async Task CtrlFSearchesHereAndOpensResultsInANewTab()
     {
         var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));

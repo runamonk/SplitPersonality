@@ -57,6 +57,17 @@ public sealed class SearchRun
 
     public SearchRun(SearchQuery query) => Query = query;
 
+    public Guid Id { get; } = Guid.NewGuid();
+    public bool Restored { get; }
+
+    public SearchRun(SearchQuery query, Guid id, IEnumerable<FileEntry> results, bool stopped) : this(query)
+    {
+        Id = id;
+        _found.AddRange(results);
+        Stopped = stopped;
+        Done = Restored = true;
+    }
+
     public SearchQuery Query { get; }
     public bool Done { get; private set; }
     public bool Stopped { get; private set; }
@@ -202,7 +213,7 @@ public sealed class SearchRun
     }
 
     // Editor positions are one-based. Only the preview is clipped.
-    public static SearchHit? FindText(string file, Regex text, CancellationToken token = default)
+    public static SearchHit? FindText(string file, Regex text, CancellationToken token = default, int? savedRow = null)
     {
         const int context = 3;
         const int width = 200;
@@ -216,11 +227,12 @@ public sealed class SearchRun
             using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             var previous = new Queue<string>(context);
             var number = 0;
-            while (reader.ReadLine() is { } line)
+            while ((savedRow == null || number < savedRow) && reader.ReadLine() is { } line)
             {
                 number++;
                 if ((number & 1023) == 0) token.ThrowIfCancellationRequested();
-                var match = text.Match(line);
+                if (savedRow != null && number < savedRow - context) continue;
+                var match = savedRow == null || number == savedRow ? text.Match(line) : Match.Empty;
                 if (!match.Success)
                 {
                     if (previous.Count == context) previous.Dequeue();

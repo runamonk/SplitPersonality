@@ -17,7 +17,7 @@ internal sealed class PanelTab
     public List<Location> Back = [], Forward = [];
     public SortColumn Sort;
     public bool Descending;
-    // What Ctrl+F last looked for from here, until the app closes.
+    // What Ctrl+F last looked for from here.
     public SearchQuery? LastSearch;
     // Stays on its folder: going anywhere else opens a new tab (or window). Pinned tabs come first.
     public bool Pinned;
@@ -205,12 +205,15 @@ public partial class FilePanel
     }
 
     // Last time's tabs. The showing one opens the usual start-up way; the rest only when they're picked.
-    internal void RestoreTabs(IReadOnlyList<PanelState> saved, int showing)
+    internal Location? RestoreTabs(IReadOnlyList<PanelState> saved, int showing, IReadOnlyDictionary<Guid, SavedSearch> searches)
     {
         var home = Location.Folder(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         _tabs = saved.Select(s => new PanelTab
         {
-            Location = s.Path is { } path && Location.Parse(path) is { } at ? at : home,
+            Location = s.Results is { } id && s.LastSearch is { } query && searches.TryGetValue(id, out var result)
+                ? Location.Searching(result.Restore(query, id))
+                : s.Path is { } path && Location.Parse(path) is { } at ? at : home,
+            LastSearch = s.LastSearch,
             Sort = s.Sort,
             Descending = s.Descending,
             Pinned = s.Pinned
@@ -220,16 +223,20 @@ public partial class FilePanel
         _tab = _tabs[Math.Clamp(showing, 0, _tabs.Count - 1)];
         _back = _tab.Back;
         _forward = _tab.Forward;
+        return _tab.Location.Search != null ? _tab.Location : null;
     }
 
     // For the settings file. The drive list and devices can't be found again by path, so they're left blank.
-    internal PanelState SaveState()
+    internal PanelState SaveState(bool rememberSearches = true)
     {
         SaveTab();
         // A nested archive's copy is gone after a restart, so the tab comes back where it was opened.
         static string? PathOf(Location at) => at.Kind is LocationKind.Computer or LocationKind.Device ? null
             : at is { Kind: LocationKind.Archive, Parent: { } outer } ? PathOf(outer) : at.Path;
-        var tabs = _tabs.Count > 1 || PinnedCount > 0 ? _tabs.Select(t => new PanelState(PathOf(t.Location), t.Sort, t.Descending, Pinned: t.Pinned)).ToArray() : null;
+        var tabs = _tabs.Count > 1 || PinnedCount > 0 || (rememberSearches && (LastSearch != null || Location.Search != null))
+            ? _tabs.Select(t => new PanelState(PathOf(t.Location), t.Sort, t.Descending, Pinned: t.Pinned,
+                LastSearch: rememberSearches ? t.Location.Search?.Query ?? t.LastSearch : null,
+                Results: rememberSearches ? t.Location.Search?.Id : null)).ToArray() : null;
         return new PanelState(PathOf(Location), Sort, Descending, tabs, tabs == null ? 0 : ShowingTab);
     }
 

@@ -570,6 +570,7 @@ public partial class FilePanel : UserControl
         if (Location.Search is { } search)
             text = !search.Done ? $"Searching {search.Looking ?? search.Query.Root}…  {Plural(_entries.Count, "match")} so far"
                     + (search.Query.Text is { Length: > 0 } ? $", {search.Read:N0} files read" : "") + " (Esc stops)"
+                : search.Restored ? $"{Plural(_entries.Count, "match")} saved{(search.Stopped ? ", partial" : "")} · Ctrl+R to refresh"
                 : $"{Plural(_entries.Count, "match")} in {search.Took.TotalSeconds:0.0} s"
                     + (search.Query.Text is { Length: > 0 } ? $", {search.Read:N0} files read" : "") + (search.ViaEverything ? " with Everything" : "")
                     + (search.Stopped ? ", stopped" : "");
@@ -1124,17 +1125,45 @@ public partial class FilePanel : UserControl
         Grid.SetRow(SearchPreview, right ? 0 : 2);
     }
 
-    private void UpdatePreview()
+    private CancellationTokenSource? _readingPreview;
+
+    private async void UpdatePreview()
     {
-        var hit = Current?.Hit;
+        _readingPreview?.Cancel();
+        var entry = Current;
+        var hit = entry?.Hit;
         SearchPreview.IsVisible = hit != null;
         PlacePreview();
         var runs = PreviewText.Inlines!;
         runs.Clear();
-        if (hit == null) return;
+        if (entry == null || hit == null) return;
         MatchPosition.Text = $"Line {hit.Row}, column {hit.Column}";
         PreviewScroll.Offset = default;
-        var syntax = PreviewSyntax.For(Current!.Extension);
+        if (hit.Lines.Count == 0 && Location.Search is { } search)
+        {
+            using var reading = new CancellationTokenSource();
+            _readingPreview = reading;
+            var token = reading.Token;
+            runs.Add(new Run("Reading preview…"));
+            SearchHit? found = null;
+            try
+            {
+                found = await Task.Run(() => search.Query.TextMatcher() is { } matcher
+                    ? SearchRun.FindText(entry.Path, matcher, token, hit.Row) : null, token);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (ArgumentException) { }
+            finally { if (_readingPreview == reading) _readingPreview = null; }
+            if (token.IsCancellationRequested) return;
+            runs.Clear();
+            if (found == null || found.Column != hit.Column)
+            {
+                runs.Add(new Run("Saved match unavailable. Ctrl+R to refresh."));
+                return;
+            }
+            hit = found;
+        }
+        var syntax = PreviewSyntax.For(entry.Extension);
         var row = hit.FirstRow;
         foreach (var line in hit.Lines)
         {
@@ -1246,7 +1275,7 @@ public partial class FilePanel : UserControl
         Sort = column;
         UpdateHeaders();
         Rebuild(Current?.Name, SelectedEntries.Select(s => s.Name).ToList());
-        Host?.SavePanels();
+        Host?.SavePanels(saveResults: false);
     }
 
     private async void List_DoubleTapped(object? sender, TappedEventArgs e)

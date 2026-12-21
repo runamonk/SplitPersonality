@@ -200,13 +200,23 @@ public partial class MainWindow : Window
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { Trace.TraceWarning("Could not repair Explorer integration: " + e.Message); }
     }
 
+    private string SearchFile => Path.ChangeExtension(_settingsPath ?? AppSettings.FilePath, "searches.json");
+
     // Command line or tests first, then the start folders from settings, then where each panel was last time.
     private async Task OpenStartFolders()
     {
         var startup = _settings.Startup ?? new();
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var restore = !_newWindow && startup.RememberFolders;
+        Dictionary<Guid, SavedSearch> searches = restore ? await Task.Run(() => SavedSearch.Read(SearchFile)) : [];
         async Task Open(FilePanel panel, string? given, string? fixedFolder, PanelState? last)
         {
+            if (restore && last is { Tabs.Length: > 0 } &&
+                panel.RestoreTabs(last.Tabs, last.ActiveTab, searches) is { } results && string.IsNullOrWhiteSpace(given))
+            {
+                await panel.Navigate(results, record: false);
+                return;
+            }
             foreach (var candidate in new[] { given, startup.RememberFolders ? last?.Path : fixedFolder, home })
                 if (!string.IsNullOrWhiteSpace(candidate) && Location.Parse(candidate) is { } location && await panel.Navigate(location, record: false))
                     return;
@@ -215,8 +225,6 @@ public partial class MainWindow : Window
         // A new window starts on its folder alone, not with the first window's tabs.
         // In single pane the hidden panel opens nothing: it waits on the drive list until F9.
         var hidden = _single ? Other(_active) : null;
-        if (!_newWindow && startup.RememberFolders && hidden != LeftPanel && _settings.Left is { Tabs.Length: > 0 } left) LeftPanel.RestoreTabs(left.Tabs!, left.ActiveTab);
-        if (!_newWindow && startup.RememberFolders && hidden != RightPanel && _settings.Right is { Tabs.Length: > 0 } right) RightPanel.RestoreTabs(right.Tabs!, right.ActiveTab);
         if (hidden == LeftPanel) await LeftPanel.Navigate(Location.Computer, record: false);
         else await Open(LeftPanel, _startPaths.Left, startup.LeftFolder, _settings.Left);
         if (hidden == RightPanel) await RightPanel.Navigate(Location.Computer, record: false);
@@ -407,15 +415,22 @@ public partial class MainWindow : Window
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trace.TraceWarning("Could not save settings: " + e.Message); }
     }
 
-    internal void SavePanels()
+    internal void SavePanels(bool saveResults = true)
     {
         // Only the first copy keeps the tabs and layout; sorting saves too, not just closing.
         if (!Program.OwnsSession || _newWindow) return;
         var share = _single ? _share : CurrentShare();
+        var remember = _settings.Startup?.RememberFolders != false;
+        if (saveResults)
+        {
+            var runs = LeftPanel.TabLocations.Concat(RightPanel.TabLocations).Select(at => at.Search).OfType<SearchRun>();
+            try { SavedSearch.Save(SearchFile, remember ? runs : []); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trace.TraceWarning("Could not save search results: " + e.Message); }
+        }
         Remember(s => s with
         {
-            Left = LeftPanel.SaveState(),
-            Right = RightPanel.SaveState(),
+            Left = LeftPanel.SaveState(remember),
+            Right = RightPanel.SaveState(remember),
             RightActive = _active == RightPanel,
             LeftShare = share,
             SinglePane = _single
