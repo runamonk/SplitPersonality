@@ -161,7 +161,7 @@ internal enum PreviewPlacement { Below, Right, Auto }
 // Ctrl+F. Excluded null means the defaults; text is only looked for in files up to MaxTextMB.
 // EverythingInstance: null for whichever Everything is running, "" for the main one, or an -instance name.
 internal sealed record SearchSettings(string[]? Excluded = null, int MaxTextMB = 50, bool UseEverything = true,
-    string? EverythingInstance = null, PreviewPlacement Preview = PreviewPlacement.Below)
+    string? EverythingInstance = null, PreviewPlacement Preview = PreviewPlacement.Auto)
 {
     [JsonIgnore] public IReadOnlyList<string> ExcludedList => Excluded ?? SearchRun.DefaultExcluded;
 }

@@ -256,7 +256,7 @@ in MB, or when it was modified (today, the last 7 or 30 days, the last year, or 
 The search runs in the dialog, and the results open in a new tab once something turns up; if nothing does, the
 dialog says so and keeps what you typed, to fix and try again. Results show the folder each one is in, its size and date.
 Select a text result to preview the first match with up to three lines before and after it. In **Settings > Search**,
-put the preview below the results (default), on the right, or choose **Auto**. Auto moves it to the right when
+put the preview below the results, on the right, or choose **Auto** (the default). Auto moves it to the right when
 the panel is at least 1,000 logical pixels wide. Assign one of the editor commands above to F4 to jump to the match.
 
 Results come in as they're found; Esc stops a search, and Ctrl+R runs it again. Enter or a double-click

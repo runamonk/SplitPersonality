@@ -1105,7 +1105,7 @@ public partial class FilePanel : UserControl
 
     private void PlacePreview()
     {
-        var placement = Host?.Settings.Search?.Preview;
+        var placement = Host?.Settings.Search?.Preview ?? PreviewPlacement.Auto;
         var right = SearchPreview.IsVisible && (placement == PreviewPlacement.Right ||
             placement == PreviewPlacement.Auto && ResultsLayout.Bounds.Width >= 1000);
         var below = SearchPreview.IsVisible && !right;

@@ -3236,7 +3236,7 @@ public sealed class WindowTests : IDisposable
     [AvaloniaFact]
     public async Task AutoPreviewFollowsPanelWidth()
     {
-        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false, Preview: PreviewPlacement.Auto)));
+        var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false)));
         window.Width = 1200;
         var panel = await SearchFor(window, d => d.FindControl<ComboBox>("TextQuery")!.Text = "notes");
         var preview = panel.FindControl<Border>("SearchPreview")!;
