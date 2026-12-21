@@ -1237,6 +1237,7 @@ public partial class FilePanel : UserControl
         _requestedLines = PreviewLineCount;
         MoreContext.IsVisible = !_wholeFile;
         ExpandPreview.Content = _wholeFile ? "Back to match" : "Show entire file";
+        ToolTip.SetTip(ExpandPreview, $"{ExpandPreview.Content} (Ctrl+E)");
         PreviewScroll.Offset = default;
         if (moving && _wholeFile && previous != null && previous.Lines.Count >= hit.Row &&
             previous.Lines[hit.Row - 1].Length >= hit.HighlightStart + hit.HighlightLength)
@@ -1435,6 +1436,23 @@ public partial class FilePanel : UserControl
 
     private async void List_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (SearchPreview.IsVisible)
+        {
+            var button = (e.Key, e.KeyModifiers) switch
+            {
+                (Key.G, KeyModifiers.Control) when MatchNavigation.IsVisible => NextMatch,
+                (Key.G, KeyModifiers.Control | KeyModifiers.Shift) when MatchNavigation.IsVisible => PreviousMatch,
+                (Key.M, KeyModifiers.Control) when MoreContext.IsVisible => MoreContext,
+                (Key.E, KeyModifiers.Control) => ExpandPreview,
+                _ => null
+            };
+            if (button != null)
+            {
+                e.Handled = true;
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return;
+            }
+        }
         // While filtering, Backspace takes back a letter and Esc drops the filter.
         if (_filter != null && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Escape or Key.Back)
         {

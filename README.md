@@ -326,6 +326,8 @@ Settings can include files too, change the result limit and exclude folders.
 | Alt+F5 / Alt+F9 | Create archive / extract |
 | * | Filter (Esc clears) |
 | Ctrl+F | Search for files |
+| Ctrl+G / Ctrl+Shift+G | Next / previous match in the selected search result |
+| Ctrl+M / Ctrl+E | Show 20 more lines / toggle the entire file in the search preview |
 | Ctrl+L or Alt+D | Edit the path (Alt+Down for recent folders) |
 | Ctrl+D | Favorite this folder |
 | Ctrl+R | Refresh |

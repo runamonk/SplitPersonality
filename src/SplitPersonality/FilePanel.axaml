@@ -199,13 +199,13 @@
                        Foreground="{DynamicResource AppAccentBrush}" />
             <StackPanel x:Name="MatchNavigation" Orientation="Horizontal" IsVisible="False" Spacing="3" Margin="0,0,8,0">
               <Button x:Name="PreviousMatch" Classes="quiet" Content="↑" Padding="5,0" MinHeight="0" Focusable="False"
-                      AutomationProperties.Name="Previous match" ToolTip.Tip="Previous match in this file" Click="MoveMatch_Click" />
+                      AutomationProperties.Name="Previous match" ToolTip.Tip="Previous match in this file (Ctrl+Shift+G)" Click="MoveMatch_Click" />
               <TextBlock x:Name="MatchCount" VerticalAlignment="Center" FontSize="11" />
               <Button x:Name="NextMatch" Classes="quiet" Content="↓" Padding="5,0" MinHeight="0" Focusable="False"
-                      AutomationProperties.Name="Next match" ToolTip.Tip="Next match in this file" Click="MoveMatch_Click" />
+                      AutomationProperties.Name="Next match" ToolTip.Tip="Next match in this file (Ctrl+G)" Click="MoveMatch_Click" />
             </StackPanel>
             <Button x:Name="MoreContext" Classes="quiet" Content="+20 lines" Padding="5,1" MinHeight="0"
-                    FontSize="11" Focusable="False" ToolTip.Tip="Show 10 more lines on each side" Click="MoreContext_Click" />
+                    FontSize="11" Focusable="False" ToolTip.Tip="Show 10 more lines on each side (Ctrl+M)" Click="MoreContext_Click" />
             <Button x:Name="ExpandPreview" Classes="quiet" Content="Show entire file" Padding="5,1" MinHeight="0"
                     FontSize="11" Focusable="False" Click="ExpandPreview_Click" />
           </WrapPanel>

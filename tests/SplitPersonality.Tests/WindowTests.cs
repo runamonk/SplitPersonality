@@ -3310,9 +3310,9 @@ public sealed class WindowTests : IDisposable
         await Settle(() => count.Text == "3 of 3" && Active("test3"));
         Assert.Equal((3, 1), (panel.CurrentMatch!.Row, panel.CurrentMatch.Column));
         Assert.True(bands.Children[1].Opacity > bands.Children[0].Opacity);
-        Click("NextMatch");
+        Key(window, Avalonia.Input.Key.G, RawInputModifiers.Control);
         await Settle(() => Active("test1"));
-        Click("PreviousMatch");
+        Key(window, Avalonia.Input.Key.G, RawInputModifiers.Control | RawInputModifiers.Shift);
         await Settle(() => Active("test3"));
     }
 
@@ -3330,11 +3330,12 @@ public sealed class WindowTests : IDisposable
 
         await Settle(() => Shows("row 230") && Shows("row 250"));
         Assert.True(scroll.Extent.Height >= scroll.Viewport.Height - 16);
-        Click(panel.FindControl<Button>("MoreContext")!);
+        Key(window, Avalonia.Input.Key.M, RawInputModifiers.Control);
         await Settle(() => scroll.Offset.Y > 100 && Shows("needle"));
-        Click(expand);
+        Key(window, Avalonia.Input.Key.E, RawInputModifiers.Control);
         await Settle(() => scroll.Offset.Y > 3000 && Shows("needle"));
         Assert.Equal("Back to match", expand.Content);
+        Assert.Equal("Back to match (Ctrl+E)", ToolTip.GetTip(expand));
         scroll.ScrollToEnd();
         await Settle(() => Shows("row 500"));
         Assert.False(Shows("needle"));
