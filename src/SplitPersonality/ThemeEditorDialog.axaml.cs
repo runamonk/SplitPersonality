@@ -31,6 +31,10 @@ public partial class ThemeEditorDialog : Window
         new("Messages", "Notice", "Notice bar", "Background of the message bar in the main window. Auto suits the background.", true),
         new("Messages", "NoticeText", "Notice text", "Text on the notice bar. Auto suits the background.", true),
         new("Messages", "Error", "Errors", "Problems to fix, like a bad file name. Auto suits the background.", true),
+        new("Search preview", "CodeKeyword", "Keywords", "Language keywords and markup tags.", true),
+        new("Search preview", "CodeString", "Strings", "Quoted text in code.", true),
+        new("Search preview", "CodeNumber", "Numbers", "Numeric values in code.", true),
+        new("Search preview", "CodeComment", "Comments", "Comments in code.", true),
     ];
 
     private static readonly TimeSpan[] RetryDelays =
@@ -93,6 +97,7 @@ public partial class ThemeEditorDialog : Window
         "Surface" => t.Surface, "Text" => t.Text, "Accent" => t.Accent, "Selection" => t.Selection,
         "Icon" => t.Icon, "Line" => t.Line, "Link" => t.Link, "Code" => t.Code, "Tooltip" => t.Tooltip, "Swatch" => t.Swatch,
         "AccentText" => t.AccentText, "Notice" => t.Notice, "NoticeText" => t.NoticeText, "Error" => t.Error, "FileIcon" => t.FileIcon,
+        "CodeKeyword" => t.CodeKeyword, "CodeString" => t.CodeString, "CodeNumber" => t.CodeNumber, "CodeComment" => t.CodeComment,
         _ => null,
     };
 
@@ -104,6 +109,8 @@ public partial class ThemeEditorDialog : Window
         "Link" => t with { Link = value! }, "Code" => t with { Code = value }, "Tooltip" => t with { Tooltip = value }, "Swatch" => t with { Swatch = value },
         "AccentText" => t with { AccentText = value }, "Notice" => t with { Notice = value },
         "NoticeText" => t with { NoticeText = value }, "Error" => t with { Error = value }, "FileIcon" => t with { FileIcon = value },
+        "CodeKeyword" => t with { CodeKeyword = value }, "CodeString" => t with { CodeString = value },
+        "CodeNumber" => t with { CodeNumber = value }, "CodeComment" => t with { CodeComment = value },
         _ => t,
     };
 
@@ -112,6 +119,7 @@ public partial class ThemeEditorDialog : Window
         Get(t, key) ?? key switch
         {
             "Code" => t.CodeOrDefault, "Tooltip" => t.TooltipOrDefault, "AccentText" => t.AccentTextOrDefault,
+            "CodeKeyword" => t.KeywordColor, "CodeString" => t.StringColor, "CodeNumber" => t.NumberColor, "CodeComment" => t.CommentColor,
             "Notice" => t.NoticeOrDefault, "NoticeText" => t.NoticeTextOrDefault, "Error" => t.ErrorOrDefault, "FileIcon" => t.FileIconOrDefault, _ => t.Accent,
         };
 
@@ -357,6 +365,11 @@ public partial class ThemeEditorDialog : Window
             PreviewRows.Children.Add(row);
         }
         // Preview brushes stay local: editing must never change the application's palette.
+        var code = new TextBlock { FontFamily = new FontFamily("Cascadia Mono,Consolas,monospace"), FontSize = 12, Foreground = Brush(theme.Text) };
+        foreach (var (text, color) in new[] { ("return ", theme.KeywordColor), ("\"file\"", theme.StringColor),
+            (" + ", theme.Text), ("42", theme.NumberColor), ("; ", theme.Text), ("// name", theme.CommentColor) })
+            code.Inlines!.Add(new Avalonia.Controls.Documents.Run(text) { Foreground = Brush(color) });
+        PreviewRows.Children.Add(code);
     }
 
     // WCAG contrast ratio between two colors, 1 to 21.

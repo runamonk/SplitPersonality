@@ -3208,6 +3208,32 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task CodePreviewKeepsTheMatchInsideAColoredString()
+    {
+        Write("left/example.cs", "return \"file\" + 42; // name");
+        var window = await Open(new AppSettings(ColorTheme: "Dark", Search: new SearchSettings(UseEverything: false)));
+        var panel = await SearchFor(window, d => d.FindControl<ComboBox>("TextQuery")!.Text = "ile");
+        panel.Select("example.cs");
+        var runs = panel.FindControl<TextBlock>("PreviewText")!.Inlines!.OfType<Avalonia.Controls.Documents.Run>().ToList();
+        var theme = AppThemes.All.Single(t => t.Name == "Dark");
+        var match = runs.Single(r => r.Text == "ile");
+        Assert.Equal(Avalonia.Media.FontWeight.Bold, match.FontWeight);
+        void Check(string token, string color) => Assert.Equal(Avalonia.Media.Color.Parse(color),
+            ((Avalonia.Media.ISolidColorBrush)runs.Single(r => r.Text == token).Foreground!).Color);
+        Check("return", theme.KeywordColor);
+        Check("ile", theme.StringColor);
+        Check("42", theme.NumberColor);
+        Check("// name", theme.CommentColor);
+        try
+        {
+            AppThemes.Apply(theme with { CodeString = "#FF9900" });
+            Dispatcher.UIThread.RunJobs();
+            Check("ile", "#FF9900");
+        }
+        finally { AppThemes.Apply(theme); }
+    }
+
+    [AvaloniaFact]
     public async Task AutoPreviewFollowsPanelWidth()
     {
         var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false, Preview: PreviewPlacement.Auto)));

@@ -1134,20 +1134,15 @@ public partial class FilePanel : UserControl
         if (hit == null) return;
         MatchPosition.Text = $"Line {hit.Row}, column {hit.Column}";
         PreviewScroll.Offset = default;
+        var syntax = PreviewSyntax.For(Current!.Extension);
         var row = hit.FirstRow;
         foreach (var line in hit.Lines)
         {
             if (row > hit.FirstRow) runs.Add(new LineBreak());
             runs.Add(new Run($"{(row == hit.Row ? '>' : ' ')} {row,5}  "));
-            if (row++ != hit.Row)
-            {
-                runs.Add(new Run(line));
-                continue;
-            }
-            runs.Add(new Run(line[..hit.HighlightStart]));
-            runs.Add(new Run(line.Substring(hit.HighlightStart, hit.HighlightLength))
-                { FontWeight = FontWeight.Bold, TextDecorations = TextDecorations.Underline });
-            runs.Add(new Run(line[(hit.HighlightStart + hit.HighlightLength)..]));
+            var matched = row == hit.Row;
+            PreviewSyntax.AddLine(runs, syntax, line, matched ? hit.HighlightStart : 0, matched ? hit.HighlightLength : 0);
+            row++;
         }
     }
 

@@ -16,7 +16,8 @@ namespace SplitPersonality;
 // FileIcon is those outlines' color; without one it is Icon.
 internal sealed record AppColorTheme(string Name, bool Dark, string Surface, string Text, string Accent, string Selection, string Icon, string Line, string Link,
     string? Swatch = null, string? Code = null, string? Tooltip = null, string? AccentText = null, string? Notice = null, string? NoticeText = null, string? Error = null,
-    int? CornerRadius = null, bool? LineIcons = null, string? FileIcon = null)
+    int? CornerRadius = null, bool? LineIcons = null, string? FileIcon = null,
+    string? CodeKeyword = null, string? CodeString = null, string? CodeNumber = null, string? CodeComment = null)
 {
     // Null and 0 are both square. Brain Pending reads the same file and ignores this one.
     public const int MaxCornerRadius = 20;
@@ -28,6 +29,14 @@ internal sealed record AppColorTheme(string Name, bool Dark, string Surface, str
     [JsonIgnore] public string NoticeOrDefault => Notice ?? (Dark ? Selection : "#FFF0CA");
     [JsonIgnore] public string NoticeTextOrDefault => NoticeText ?? (Dark ? Text : "#594718");
     [JsonIgnore] public string ErrorOrDefault => Error ?? (Dark ? "#FF7777" : "#B42318");
+
+    // Older theme files have no syntax colors. Use the matching palette or the light/dark defaults.
+    private AppColorTheme CodeTheme => AppThemes.All.FirstOrDefault(t => t.Name == Name && t.Dark == Dark)
+        ?? AppThemes.All.First(t => t.Name == (Dark ? "Dark" : "Light"));
+    [JsonIgnore] public string KeywordColor => CodeKeyword ?? CodeTheme.CodeKeyword!;
+    [JsonIgnore] public string StringColor => CodeString ?? CodeTheme.CodeString!;
+    [JsonIgnore] public string NumberColor => CodeNumber ?? CodeTheme.CodeNumber!;
+    [JsonIgnore] public string CommentColor => CodeComment ?? CodeTheme.CodeComment!;
 }
 
 internal static class AppThemes
@@ -137,6 +146,10 @@ internal static class AppThemes
         Brush("AppIconBrush", theme.Icon);
         Brush("AppFileIconBrush", theme.FileIconOrDefault);
         Brush("AppLinkBrush", theme.Link);
+        Brush("AppCodeKeywordBrush", theme.KeywordColor);
+        Brush("AppCodeStringBrush", theme.StringColor);
+        Brush("AppCodeNumberBrush", theme.NumberColor);
+        Brush("AppCodeCommentBrush", theme.CommentColor);
         Brush("AppCodeBrush", theme.CodeOrDefault);
         Brush("AppTooltipBrush", theme.TooltipOrDefault);
         Brush("AppSelectionBrush", theme.Selection);

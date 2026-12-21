@@ -402,6 +402,10 @@ editor as Brain Pending. Themes are stored in `%LOCALAPPDATA%\SplitPersonality\t
 in the same format, so a palette can be copied between the two apps.
 The bundled defaults are in `src/SplitPersonality/DefaultThemes.json`.
 
+**Search preview** in the theme editor sets the colors for keywords, strings, numbers and comments.
+The preview highlights common source files, scripts, SQL, JSON and markup one line at a time.
+It keeps the search match bold and underlined. Plain text and logs use the normal text color.
+
 Each theme also has a corner radius (Shape, at the bottom of the editor), used by everything:
 buttons, boxes, lists and menus. 0 is square, and is what the bundled themes use; up to 20 rounds them.
 Brain Pending ignores the radius, so themes still copy between the two apps.

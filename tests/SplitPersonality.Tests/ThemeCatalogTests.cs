@@ -5,6 +5,22 @@ public class ThemeCatalogTests : IDisposable
     private readonly string _folder = Directory.CreateTempSubdirectory("SplitPersonality-themes-").FullName;
 
     [Fact]
+    public void PreviewColorsStayReadableAndOlderThemesPickUpTheirDefaults()
+    {
+        foreach (var theme in AppThemes.All)
+        {
+            var old = theme with { CodeKeyword = null, CodeString = null, CodeNumber = null, CodeComment = null };
+            var loaded = ThemeCatalog.Parse(ThemeCatalog.Serialize([old])).Single();
+            Assert.Equal(theme.CodeKeyword, loaded.KeywordColor);
+            Assert.Equal(theme.CodeString, loaded.StringColor);
+            Assert.Equal(theme.CodeNumber, loaded.NumberColor);
+            Assert.Equal(theme.CodeComment, loaded.CommentColor);
+            foreach (var color in new[] { theme.KeywordColor, theme.StringColor, theme.NumberColor, theme.CommentColor })
+                Assert.True(ThemeEditorDialog.Contrast(color, theme.Surface) >= 4.5, $"{theme.Name}: {color}");
+        }
+    }
+
+    [Fact]
     public void ASavedListGetsNewBuiltInsAndLosesUnchangedRetiredOnes()
     {
         var settings = Path.Combine(_folder, "settings.json");

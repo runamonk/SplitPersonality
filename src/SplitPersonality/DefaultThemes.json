@@ -9,6 +9,7 @@
     "Icon": "#526B59",
     "Line": "#A5B8AB",
     "Link": "#2457A7",
+    "CodeKeyword": "#2457A7", "CodeString": "#21633B", "CodeNumber": "#8F4215", "CodeComment": "#626D66",
     "Code": "#E9E9E9",
     "Swatch": "#FFFFFF"
   },
@@ -22,6 +23,7 @@
     "Icon": "#FFFFFF",
     "Line": "#454545",
     "Link": "#60CDFF",
+    "CodeKeyword": "#60CDFF", "CodeString": "#CE9178", "CodeNumber": "#B5CEA8", "CodeComment": "#84B66F",
     "Code": "#323232",
     "Swatch": "#404040"
   },
@@ -35,6 +37,7 @@
     "Icon": "#D8BC86",
     "Line": "#75644E",
     "Link": "#E6B86A",
+    "CodeKeyword": "#E6B86A", "CodeString": "#B9CC91", "CodeNumber": "#F29B79", "CodeComment": "#B2A697",
     "Code": "#3F3B36"
   },
   {
@@ -47,6 +50,7 @@
     "Icon": "#BFC0D0",
     "Line": "#50505E",
     "Link": "#91B7FF",
+    "CodeKeyword": "#91B7FF", "CodeString": "#A6D8C8", "CodeNumber": "#CFB3F6", "CodeComment": "#9797A9",
     "Code": "#28282D"
   },
   {
@@ -59,6 +63,7 @@
     "Icon": "#8BE9FD",
     "Line": "#6272A4",
     "Link": "#FF79C6",
+    "CodeKeyword": "#FF79C6", "CodeString": "#F1FA8C", "CodeNumber": "#BD93F9", "CodeComment": "#929FC9",
     "Code": "#393A45"
   },
   {
@@ -71,6 +76,7 @@
     "Icon": "#78C3BB",
     "Line": "#32616A",
     "Link": "#2AA198",
+    "CodeKeyword": "#A3B900", "CodeString": "#2AA198", "CodeNumber": "#E39C45", "CodeComment": "#839496",
     "Code": "#0C343F"
   },
   {
@@ -83,6 +89,7 @@
     "Icon": "#39FF14",
     "Line": "#236B16",
     "Link": "#39FF14",
+    "CodeKeyword": "#ACFF44", "CodeString": "#42FFC1", "CodeNumber": "#DEFF80", "CodeComment": "#24A942",
     "Code": "#051402"
   },
   {
@@ -95,6 +102,7 @@
     "Icon": "#61AFEF",
     "Line": "#4B5263",
     "Link": "#C678DD",
+    "CodeKeyword": "#C678DD", "CodeString": "#98C379", "CodeNumber": "#D19A66", "CodeComment": "#929AAA",
     "Code": "#2C313A"
   },
   {
@@ -107,6 +115,7 @@
     "Icon": "#7D8590",
     "Line": "#30363D",
     "Link": "#58A6FF",
+    "CodeKeyword": "#FF7B72", "CodeString": "#A5D6FF", "CodeNumber": "#79C0FF", "CodeComment": "#8B949E",
     "Code": "#161B22"
   },
   {
@@ -119,6 +128,7 @@
     "Icon": "#57606A",
     "Line": "#D0D7DE",
     "Link": "#0969DA",
+    "CodeKeyword": "#CF222E", "CodeString": "#0A3069", "CodeNumber": "#0550AE", "CodeComment": "#57606A",
     "Code": "#F6F8FA"
   },
   {
@@ -131,6 +141,7 @@
     "Icon": "#81A1C1",
     "Line": "#4C566A",
     "Link": "#8FBCBB",
+    "CodeKeyword": "#8DB4D8", "CodeString": "#A3BE8C", "CodeNumber": "#C99BC3", "CodeComment": "#99A5BB",
     "Code": "#3B4252"
   },
   {
@@ -143,6 +154,7 @@
     "Icon": "#83A598",
     "Line": "#665C54",
     "Link": "#8EC07C",
+    "CodeKeyword": "#FB7567", "CodeString": "#B8BB26", "CodeNumber": "#D3869B", "CodeComment": "#A89984",
     "Code": "#3C3836"
   },
   {
@@ -155,6 +167,7 @@
     "Icon": "#076678",
     "Line": "#BDAE93",
     "Link": "#076678",
+    "CodeKeyword": "#9D0006", "CodeString": "#526100", "CodeNumber": "#8F3F71", "CodeComment": "#716454",
     "Code": "#F2E5BC"
   },
   {
@@ -168,6 +181,7 @@
     "Line": "#414868",
     "Link": "#7DCFFF",
     "Swatch": "#F7768E",
+    "CodeKeyword": "#BB9AF7", "CodeString": "#9ECE6A", "CodeNumber": "#FF9E64", "CodeComment": "#8796C0",
     "Code": "#24283B",
     "AccentText": "#1A1B26",
     "FileIcon": "#BB9AF7"
@@ -182,6 +196,7 @@
     "Icon": "#89B4FA",
     "Line": "#585B70",
     "Link": "#89DCEB",
+    "CodeKeyword": "#CBA6F7", "CodeString": "#A6E3A1", "CodeNumber": "#FAB387", "CodeComment": "#9399B2",
     "Code": "#313244"
   },
   {
@@ -194,6 +209,7 @@
     "Icon": "#1E66F5",
     "Line": "#ACB0BE",
     "Link": "#1E66F5",
+    "CodeKeyword": "#782BCC", "CodeString": "#287327", "CodeNumber": "#AF4900", "CodeComment": "#65677D",
     "Code": "#E6E9EF"
   },
   {
@@ -206,6 +222,7 @@
     "Icon": "#9CCFD8",
     "Line": "#524F67",
     "Link": "#C4A7E7",
+    "CodeKeyword": "#C4A7E7", "CodeString": "#F6C177", "CodeNumber": "#EBBCBA", "CodeComment": "#908CAA",
     "Code": "#26233A"
   },
   {
@@ -218,6 +235,7 @@
     "Icon": "#56949F",
     "Line": "#CECACD",
     "Link": "#907AA9",
+    "CodeKeyword": "#286983", "CodeString": "#945312", "CodeNumber": "#AD405C", "CodeComment": "#726D86",
     "Code": "#F2E9E1"
   },
   {
@@ -230,6 +248,7 @@
     "Icon": "#83C092",
     "Line": "#4F585E",
     "Link": "#7FBBB3",
+    "CodeKeyword": "#F28D92", "CodeString": "#A7C080", "CodeNumber": "#D699B6", "CodeComment": "#A2AFA3",
     "Code": "#343F44"
   },
   {
@@ -242,6 +261,7 @@
     "Icon": "#7FB4CA",
     "Line": "#54546D",
     "Link": "#957FB8",
+    "CodeKeyword": "#B49AD9", "CodeString": "#98BB6C", "CodeNumber": "#D27E99", "CodeComment": "#96968A",
     "Code": "#2A2A37"
   },
   {
@@ -254,6 +274,7 @@
     "Icon": "#73D0FF",
     "Line": "#4A5468",
     "Link": "#73D0FF",
+    "CodeKeyword": "#FFA759", "CodeString": "#D5FF80", "CodeNumber": "#DFBFFF", "CodeComment": "#929DAD",
     "Code": "#242936"
   },
   {
@@ -266,6 +287,7 @@
     "Icon": "#399EE6",
     "Line": "#CFD1D2",
     "Link": "#399EE6",
+    "CodeKeyword": "#AA4A00", "CodeString": "#497100", "CodeNumber": "#8840B7", "CodeComment": "#667079",
     "Code": "#F3F4F5",
     "AccentText": "#5C6166"
   },
@@ -279,6 +301,7 @@
     "Icon": "#67D8EF",
     "Line": "#74705D",
     "Link": "#F92472",
+    "CodeKeyword": "#FF6194", "CodeString": "#E6DB74", "CodeNumber": "#BD99FF", "CodeComment": "#A6A28F",
     "Code": "#3E3D32"
   },
   {
@@ -291,6 +314,7 @@
     "Icon": "#6699CC",
     "Line": "#647382",
     "Link": "#5FB4B4",
+    "CodeKeyword": "#D6A4FF", "CodeString": "#A6CE79", "CodeNumber": "#F9AE58", "CodeComment": "#A3AFBD",
     "Code": "#3E4852"
   },
   {
@@ -303,6 +327,7 @@
     "Icon": "#6699CC",
     "Line": "#D5D9DD",
     "Link": "#6699CC",
+    "CodeKeyword": "#345F90", "CodeString": "#246F69", "CodeNumber": "#9B500E", "CodeComment": "#606D77",
     "Code": "#EBEEEF",
     "AccentText": "#333333"
   },
@@ -316,6 +341,7 @@
     "Icon": "#8866CC",
     "Line": "#DDDDDD",
     "Link": "#228EC3",
+    "CodeKeyword": "#B81A61", "CodeString": "#096E92", "CodeNumber": "#7041B0", "CodeComment": "#656577",
     "Code": "#F6F6F6"
   },
   {
@@ -328,6 +354,7 @@
     "Icon": "#FF9D00",
     "Line": "#1D4466",
     "Link": "#0088FF",
+    "CodeKeyword": "#FF9D00", "CodeString": "#A5FF90", "CodeNumber": "#FF80E1", "CodeComment": "#80A7CD",
     "Code": "#00305A"
   },
   {
@@ -340,6 +367,7 @@
     "Icon": "#2AA198",
     "Line": "#93A1A1",
     "Link": "#268BD2",
+    "CodeKeyword": "#536900", "CodeString": "#116E67", "CodeNumber": "#A54716", "CodeComment": "#586E75",
     "Code": "#EEE8D5"
   }
 ]

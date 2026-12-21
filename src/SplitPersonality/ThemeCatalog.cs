@@ -84,7 +84,8 @@ internal sealed class ThemeCatalog
             {
                 var value = (string?)property.GetValue(theme);
                 if (value == null && property.Name is nameof(AppColorTheme.Swatch) or nameof(AppColorTheme.Code) or nameof(AppColorTheme.Tooltip)
-                    or nameof(AppColorTheme.AccentText) or nameof(AppColorTheme.Notice) or nameof(AppColorTheme.NoticeText) or nameof(AppColorTheme.Error) or nameof(AppColorTheme.FileIcon)) continue; // Optional.
+                    or nameof(AppColorTheme.AccentText) or nameof(AppColorTheme.Notice) or nameof(AppColorTheme.NoticeText) or nameof(AppColorTheme.Error) or nameof(AppColorTheme.FileIcon)
+                    or nameof(AppColorTheme.CodeKeyword) or nameof(AppColorTheme.CodeString) or nameof(AppColorTheme.CodeNumber) or nameof(AppColorTheme.CodeComment)) continue; // Optional.
                 if (value == null || !Color.TryParse(value, out _))
                     throw new InvalidDataException($"Theme '{theme.Name}' has an invalid or missing {property.Name} color.");
             }
