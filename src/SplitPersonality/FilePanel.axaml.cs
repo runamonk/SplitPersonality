@@ -1015,7 +1015,7 @@ public partial class FilePanel : UserControl
     // The path box's dropdown: the last folders opened, newest first.
     private void ShowRecent()
     {
-        CloseSuggestions();
+        PathPopup.IsOpen = false;
         var recent = Host?.Settings.RecentFolders ?? [];
         var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
         foreach (var path in recent)
@@ -1087,67 +1087,27 @@ public partial class FilePanel : UserControl
     private void Recent_Click(object? sender, RoutedEventArgs e) => ShowRecent();
     private void ClearFilter_Click(object? sender, RoutedEventArgs e) => SetFilter(null);
 
-    private CancellationTokenSource? _suggestions;
-
-    private void CloseSuggestions()
+    private void SuggestPaths()
     {
-        _suggestions?.Cancel();
-        PathPopup.IsOpen = false;
-    }
-
-    private async void SuggestPaths()
-    {
-        CloseSuggestions();
-        if (!PathBox.IsFocused || PathBox.Text is not { Length: > 0 } text) return;
-        var split = text.LastIndexOfAny(['\\', '/']) + 1;
-        if (split == 0) return;
-        var parent = text[..split];
-        var prefix = text[split..];
-        using var request = _suggestions = new CancellationTokenSource();
-        var token = request.Token;
-        try
+        var matches = PathBox.IsFocused && PathBox.Text is { Length: > 0 } text
+            ? Host?.Settings.RecentFolders?.Where(path => path.StartsWith(text, StringComparison.OrdinalIgnoreCase)).ToArray()
+            : null;
+        if (matches is not { Length: > 0 })
         {
-            await Task.Delay(150, token);
-            if (PathBox.CaretIndex != text.Length) return;
-            var recent = Host?.Settings.RecentFolders ?? [];
-            var display = Host?.Settings.Display ?? new();
-            var matches = await Task.Run(() =>
-            {
-                IEnumerable<string> names;
-                if (parent == @"\\") names = Network.Computers(recent).Select(c => c.Name);
-                else if (Network.IsLinux(parent) && PathRules.IsServer(parent)) names = Network.Distros().Select(d => d.Name);
-                else if (PathRules.IsServer(parent)) names = FolderListing.Shares(parent.TrimEnd('\\', '/')).Select(s => s.Name);
-                else
-                {
-                    var folder = PathRules.Normalize(parent.StartsWith('~')
-                        ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + parent[1..] : parent);
-                    var options = new EnumerationOptions
-                    {
-                        AttributesToSkip = (display.ShowHidden ? 0 : FileAttributes.Hidden) | (display.ShowSystem ? 0 : FileAttributes.System)
-                    };
-                    names = new DirectoryInfo(folder).EnumerateDirectories("*", options).Select(d => d.Name);
-                }
-                return names.Where(name =>
-                {
-                    token.ThrowIfCancellationRequested();
-                    return name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
-                }).Take(100).Order(StringComparer.OrdinalIgnoreCase).Select(name => parent + name).ToArray();
-            }, token);
-            if (token.IsCancellationRequested || matches.Length == 0 || PathBox.CaretIndex != text.Length) return;
-            PathMatches.ItemsSource = matches;
-            PathMatches.SelectedIndex = -1;
-            PathPopup.Width = PathBox.Bounds.Width;
-            PathPopup.IsOpen = true;
+            PathPopup.IsOpen = false;
+            return;
         }
-        catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
-        finally { if (_suggestions == request) _suggestions = null; }
+        PathMatches.ItemsSource = matches;
+        PathMatches.SelectedIndex = -1;
+        PathPopup.Width = PathBox.Bounds.Width;
+        PathPopup.IsOpen = true;
     }
 
     private void CompletePath(string path)
     {
-        CloseSuggestions();
-        PathBox.Text = path + Path.DirectorySeparatorChar;
-        PathBox.CaretIndex = PathBox.Text.Length;
+        PathBox.Text = path;
+        PathBox.CaretIndex = path.Length;
+        PathPopup.IsOpen = false;
     }
 
     private async void PathBox_KeyDown(object? sender, KeyEventArgs e)
@@ -1172,7 +1132,7 @@ public partial class FilePanel : UserControl
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                CloseSuggestions();
+                PathPopup.IsOpen = false;
                 return;
             }
             if (e.Key == Key.Enter && PathMatches.SelectedItem is string path) PathBox.Text = path;
@@ -1191,7 +1151,7 @@ public partial class FilePanel : UserControl
         else if (e.Key == Key.Enter)
         {
             e.Handled = true;
-            CloseSuggestions();
+            PathPopup.IsOpen = false;
             var text = (PathBox.Text ?? "").Trim();
             if (text.StartsWith('~')) text = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + text[1..];
             if (Location.Parse(text) is { } target)
@@ -1204,7 +1164,7 @@ public partial class FilePanel : UserControl
 
     private void PathBox_LostFocus(object? sender, RoutedEventArgs e)
     {
-        CloseSuggestions();
+        PathPopup.IsOpen = false;
         PathBox.Text = Location.Display;
         ShowPathLabel(true);
     }

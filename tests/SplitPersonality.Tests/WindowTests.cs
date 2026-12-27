@@ -1448,9 +1448,10 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task PathBoxCompletesFoldersAndOpensTheSelectedMatch()
+    public async Task PathBoxCompletesRecentFoldersAndOpensTheSelectedMatch()
     {
-        var window = await Open();
+        var photos = Path.Combine(Left, "photos");
+        var window = await Open(new AppSettings(RecentFolders: [photos]));
         var left = Panel(window, "LeftPanel");
         var box = left.FindControl<TextBox>("PathBox")!;
         var popup = left.FindControl<Avalonia.Controls.Primitives.Popup>("PathPopup")!;
@@ -1459,10 +1460,10 @@ public sealed class WindowTests : IDisposable
         box.CaretIndex = box.Text.Length;
         await Settle(() => popup.IsOpen);
         Key(window, Avalonia.Input.Key.Tab);
-        Assert.Equal(Path.Combine(Left, "photos") + Path.DirectorySeparatorChar, box.Text);
+        Assert.Equal(photos, box.Text);
+        Assert.False(popup.IsOpen);
         Assert.True(box.IsFocused);
         Assert.Equal(Left, left.Location.Path);
-        Key(window, Avalonia.Input.Key.Back);
         Key(window, Avalonia.Input.Key.Back);
         await Settle(() => popup.IsOpen);
         Key(window, Avalonia.Input.Key.Down);
@@ -1472,20 +1473,23 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task PathBoxSuggestsKnownServersAndEscapeKeepsTheTypedPath()
+    public async Task PathBoxKeepsRecentPathsInOrderAndEscapeKeepsTheTypedPath()
     {
-        var window = await Open(new AppSettings(RecentFolders: [@"\\sp-test-host\docs"]));
+        string[] recent = [@"\\sp-test-host\docs", @"\\sp-test-host\archive"];
+        var window = await Open(new AppSettings(RecentFolders: recent));
         var left = Panel(window, "LeftPanel");
         var box = left.FindControl<TextBox>("PathBox")!;
         var popup = left.FindControl<Avalonia.Controls.Primitives.Popup>("PathPopup")!;
         box.Focus();
-        box.Text = @"\\sp-test-h";
+        box.Text = Path.Combine(Left, "pho");
+        Assert.False(popup.IsOpen);
+        box.Text = @"\\";
         box.CaretIndex = box.Text.Length;
         await Settle(() => popup.IsOpen);
-        Assert.Contains(@"\\sp-test-host", left.FindControl<ListBox>("PathMatches")!.Items);
+        Assert.Equal(recent, left.FindControl<ListBox>("PathMatches")!.Items.Cast<string>());
         Key(window, Avalonia.Input.Key.Escape);
         Assert.False(popup.IsOpen);
-        Assert.Equal(@"\\sp-test-h", box.Text);
+        Assert.Equal(@"\\", box.Text);
         Assert.True(box.IsFocused);
     }
 
