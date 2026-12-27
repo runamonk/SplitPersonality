@@ -532,12 +532,20 @@ public partial class SettingsDialog : Window
         try
         {
             var integration = ExplorerIntegration.ForThisUser();
-            if (on) integration.TurnOn();
-            else integration.TurnOff();
+            if (on)
+            {
+                integration.TurnOn();
+                integration.StartShortcut();
+            }
+            else
+            {
+                integration.TurnOff();
+                ExplorerIntegration.StopShortcut();
+            }
             _explorerWasOn = on;
             return true;
         }
-        catch (Exception x) when (x is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException or System.Security.SecurityException or System.ComponentModel.Win32Exception)
         {
             ShowError($"Couldn't {(on ? "set Split Personality to open folders" : "give folders back to File Explorer")}: {x.Message}");
             Tabs.SelectedIndex = 0;

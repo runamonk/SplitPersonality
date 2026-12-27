@@ -57,7 +57,7 @@
           <CheckBox x:Name="RunAsAdministrator" Content="Always run as administrator" Margin="0,6,0,0" />
           <TextBlock Classes="hint" TextWrapping="Wrap" Text="Asks Windows for admin rights each time it starts, from the next start. Windows then blocks dragging files in from Explorer. Without this, a copy or move that needs admin rights asks for them on its own." />
           <CheckBox x:Name="ReplaceExplorer" Content="Open folders in Split Personality instead of File Explorer" Margin="0,6,0,0" />
-          <TextBlock x:Name="ReplaceExplorerHint" Classes="hint" TextWrapping="Wrap" Text="Folders and drives opened from the desktop, Win+E and other programs open in a new tab. Control Panel, the Recycle Bin and the like still open in File Explorer, and so does &quot;Show in folder&quot; from other apps. Turn this off before deleting Split Personality." />
+          <TextBlock x:Name="ReplaceExplorerHint" Classes="hint" TextWrapping="Wrap" Text="Folders and drives opened from the desktop and other programs open in a new tab. A small helper starts at sign-in so Win+E opens the drives list even when Split Personality is closed. Control Panel, the Recycle Bin and &quot;Show in folder&quot; still open in File Explorer. Turn this off before deleting Split Personality." />
 
           <TextBlock Classes="heading" Text="UPDATES" Margin="0,10,0,0" />
           <CheckBox x:Name="CheckOnStartup" Content="Check for updates when Split Personality starts" />

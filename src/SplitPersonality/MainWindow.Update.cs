@@ -223,6 +223,7 @@ public partial class MainWindow
         if (_updateZip == null) return;
         try
         {
+            if (OperatingSystem.IsWindows()) ExplorerIntegration.StopShortcut();
             Process.Start(new ProcessStartInfo(Path.Combine(Path.GetDirectoryName(_updateZip)!, UpdaterName))
             {
                 ArgumentList = { "--pid", Environment.ProcessId.ToString(), "--zip", _updateZip,

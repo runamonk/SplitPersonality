@@ -195,9 +195,14 @@ public partial class MainWindow : Window
     {
         if (!OperatingSystem.IsWindows()) return;
         var integration = ExplorerIntegration.ForThisUser();
-        if (!integration.NeedsRepair || !integration.HelperExists) return;
-        try { integration.TurnOn(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { Trace.TraceWarning("Could not repair Explorer integration: " + e.Message); }
+        if (!integration.HelperExists) return;
+        try
+        {
+            if (integration.NeedsRepair) integration.TurnOn();
+            integration.StartShortcut();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or System.ComponentModel.Win32Exception)
+        { Trace.TraceWarning("Could not repair Explorer integration: " + e.Message); }
     }
 
     private string SearchFile => Path.ChangeExtension(_settingsPath ?? AppSettings.FilePath, "searches.json");

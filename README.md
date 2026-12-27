@@ -395,6 +395,10 @@ Split Personality and everything else (Control Panel, the Recycle Bin, folders t
 File Explorer, as it does if Split Personality is gone or doesn't answer. Turning it off puts back whatever
 was the default before.
 
+Newer Windows 11 builds can bypass the folder action for Win+E. With this setting on,
+`SplitPersonalityOpen.exe --win-e` starts at sign-in and stays running after the window closes.
+It handles plain Win+E only. Turning the setting off stops the helper and removes its startup entry.
+
 Not covered: "Show in folder" from browsers and other apps, which asks Explorer directly, and the
 open/save dialogs, which are Windows' own. If the app's folder moves, the next start points Windows at the
 new helper. Turn it off before deleting Split Personality, or folders will open through a helper that's gone.

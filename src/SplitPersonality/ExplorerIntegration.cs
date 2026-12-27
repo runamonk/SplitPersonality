@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32;
@@ -13,7 +14,7 @@ internal sealed class ExplorerIntegration(RegistryKey root, string helper)
     private const string Verb = "SplitPersonality";
     // A default verb that was there before, kept beside ours to put back.
     private const string Previous = "SplitPersonalityPrevious";
-    // Folder covers Win+E and every other folder; Directory and Drive have their own defaults that win over it.
+    // Directory and Drive have their own defaults that win over Folder.
     // CompressedFolder (.zip) and ArchiveFolder (.7z, .tar, .gz… on Windows 11) are Explorer opening archives as folders.
     private static readonly string[] Classes = ["Folder", "Directory", "Drive", "CompressedFolder", "ArchiveFolder"];
     internal static readonly string[] ArchiveClasses = ["CompressedFolder", "ArchiveFolder"];
@@ -34,6 +35,10 @@ internal sealed class ExplorerIntegration(RegistryKey root, string helper)
     public bool HelperExists => File.Exists(helper);
 
     private string Command => $"\"{helper}\" \"%1\"";
+    private const string Startup = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string Shortcut = "Split Personality Win+E";
+    private const string StopEvent = "SplitPersonality.WinE.Stop";
+    private string ShortcutCommand => $"\"{helper}\" --win-e";
     // Archives name their class, so the helper can hand one back to that class's own Open, not to this verb again.
     private string CommandFor(string name) => ArchiveClasses.Contains(name) ? $"{Command} \"{name}\"" : Command;
 
@@ -63,7 +68,12 @@ internal sealed class ExplorerIntegration(RegistryKey root, string helper)
             using (var handler = root.OpenSubKey($@"{AutoPlay}\Handlers\{Handler}"))
                 if (handler == null) return true;
             using var command = root.OpenSubKey(ShellKey("Directory") + $@"\{Verb}\command");
-            if (command?.GetValue("") is not string line || line == Command) return false;
+            if (command?.GetValue("") is not string line) return false;
+            if (line == Command)
+            {
+                using var startup = root.OpenSubKey(Startup);
+                return startup?.GetValue(Shortcut) as string != ShortcutCommand;
+            }
             var registered = line.StartsWith('"') && line.IndexOf('"', 1) is var end and > 0 ? line[1..end] : line;
             return !File.Exists(registered);
         }
@@ -87,7 +97,26 @@ internal sealed class ExplorerIntegration(RegistryKey root, string helper)
             shell.SetValue("", Verb);
         }
         TurnOnAutoPlay();
+        using (var startup = root.CreateSubKey(Startup)) startup.SetValue(Shortcut, ShortcutCommand);
         AssociationsChanged();
+    }
+
+    public void StartShortcut()
+    {
+        using var startup = root.OpenSubKey(Startup);
+        if (startup?.GetValue(Shortcut) as string != ShortcutCommand || !IsOn) return;
+        if (EventWaitHandle.TryOpenExisting(StopEvent, out var running))
+        {
+            running.Dispose();
+            return;
+        }
+        Process.Start(new ProcessStartInfo(helper) { ArgumentList = { "--win-e" } })?.Dispose();
+    }
+
+    public static void StopShortcut()
+    {
+        if (EventWaitHandle.TryOpenExisting(StopEvent, out var stop))
+            using (stop) stop.Set();
     }
 
     private void TurnOnAutoPlay()
@@ -122,6 +151,8 @@ internal sealed class ExplorerIntegration(RegistryKey root, string helper)
 
     public void TurnOff()
     {
+        using (var startup = root.OpenSubKey(Startup, writable: true))
+            startup?.DeleteValue(Shortcut, throwOnMissingValue: false);
         foreach (var name in Classes)
         {
             using (var shell = root.OpenSubKey(ShellKey(name), writable: true))

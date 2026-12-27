@@ -19,6 +19,14 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--win-e"] && OperatingSystem.IsWindows())
+        {
+            WinEShortcut.Run(() =>
+            {
+                if (!Send("Computer")) OpenInExplorer("");
+            });
+            return;
+        }
         // A drive just plugged in, from AutoPlay: whatever is in front, nobody double-clicked it there.
         // The drive comes last, since its "D:\" swallows the quote after it.
         if (args.Length > 1 && args[0] == AutoPlay)

@@ -58,6 +58,26 @@ public sealed class ExplorerIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void WinEStartsAtSignInAndGoesAwayWithExplorerReplacement()
+    {
+        const string run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        const string name = "Split Personality Win+E";
+        var integration = new ExplorerIntegration(_root, _helper);
+        integration.TurnOn();
+        using var startup = _root.OpenSubKey(run, writable: true)!;
+        Assert.Equal($"\"{_helper}\" --win-e", startup.GetValue(name));
+        startup.DeleteValue(name);
+        Assert.True(integration.NeedsRepair);
+        integration.TurnOn();
+        Assert.False(integration.NeedsRepair);
+        startup.SetValue("Other", "other.exe");
+        integration.TurnOff();
+        Assert.Null(startup.GetValue(name));
+        Assert.Equal("other.exe", startup.GetValue("Other"));
+        Assert.False(integration.NeedsRepair);
+    }
+
+    [Fact]
     public void TurnedOnBeforeArchivesItTakesThemOnRepair()
     {
         var integration = new ExplorerIntegration(_root, _helper);
