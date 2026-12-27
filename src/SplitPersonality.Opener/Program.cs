@@ -9,7 +9,7 @@ using System.Text;
 // File Explorer, so folders still open with Split Personality broken or deleted.
 static class Program
 {
-    // This PC, Home and Quick access. Win+E opens one of these; Split Personality shows its drives list.
+    // This PC, Home and Quick access show the drives list.
     private static readonly string[] ComputerFolders =
     [
         "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}", "::{679F85CB-0220-4080-B29B-5540CC05AAB6}"
@@ -23,7 +23,9 @@ static class Program
         {
             WinEShortcut.Run(() =>
             {
-                if (!Send("Computer")) OpenInExplorer("");
+                var app = Path.Combine(AppContext.BaseDirectory, "SplitPersonality.exe");
+                try { Process.Start(new ProcessStartInfo(app) { WorkingDirectory = AppContext.BaseDirectory })?.Dispose(); }
+                catch (System.ComponentModel.Win32Exception) { OpenInExplorer(""); }
             });
             return;
         }
@@ -38,8 +40,8 @@ static class Program
             return;
         }
         // A double-click inside an Explorer window stays in that window: only folders opened from
-        // elsewhere (the desktop, other programs) come to Split Personality. Win+E asks for This PC or
-        // Home, which still comes here even with an Explorer window in front.
+        // elsewhere (the desktop, other programs) come to Split Personality. This PC and Home still
+        // come here even with an Explorer window in front.
         if (args.Length > 0 && (args.Length > 1 || Target(Repair(args[0])) != "Computer") && ExplorerWindowInFront() is { } explorer)
         {
             var path = args.Length > 1 ? args[0].Trim('"') : Repair(args[0]).Trim('"');

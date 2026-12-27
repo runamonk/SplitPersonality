@@ -384,8 +384,8 @@ it changes Windows, so turn it on per PC.
 ### Instead of File Explorer
 
 With "Open folders in Split Personality instead of File Explorer" on, folders and drives opened from
-the desktop, Win+E and other programs open in a new tab in the panel in use (or switch to a tab already showing them), and start Split Personality
-if it isn't running. Win+E, This PC and Home show the drives list. Archives Explorer would open as folders
+the desktop and other programs open in a new tab in the panel in use (or switch to a tab already showing them), and start Split Personality
+if it isn't running. This PC and Home show the drives list. Archives Explorer would open as folders
 (.zip, and .7z, .tar, .gz… on Windows 11) open in Split Personality too, from a browser's download list say,
 unless "Open archives as folders" is off; then they go back to Explorer.
 
@@ -395,6 +395,7 @@ Split Personality and everything else (Control Panel, the Recycle Bin, folders t
 File Explorer, as it does if Split Personality is gone or doesn't answer. Turning it off puts back whatever
 was the default before.
 
+Win+E launches Split Personality just like its shortcut, using your usual startup and multiple-copy settings.
 Newer Windows 11 builds can bypass the folder action for Win+E. With this setting on,
 `SplitPersonalityOpen.exe --win-e` starts at sign-in and stays running after the window closes.
 It handles plain Win+E only. Turning the setting off stops the helper and removes its startup entry.

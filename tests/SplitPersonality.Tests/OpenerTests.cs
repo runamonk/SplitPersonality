@@ -28,7 +28,7 @@ public class OpenerTests
     [InlineData("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}")]
     [InlineData("shell:::{20d04fe0-3aea-1069-a2d8-08002b30309d}")]
     [InlineData("::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}")]
-    public void WinEAndThisPCShowTheDrives(string argument) => Assert.Equal("Computer", Target(argument));
+    public void ThisPCAndHomeShowTheDrives(string argument) => Assert.Equal("Computer", Target(argument));
 
     [Theory]
     [InlineData("::{645FF040-5081-101B-9F08-00AA002F954E}")] // Recycle Bin
