@@ -1447,6 +1447,48 @@ public sealed class WindowTests : IDisposable
         Assert.Equal(["Group:Copy|Cut|Paste|CopyPath"], Tags(list));
     }
 
+    [AvaloniaFact]
+    public async Task PathBoxCompletesFoldersAndOpensTheSelectedMatch()
+    {
+        var window = await Open();
+        var left = Panel(window, "LeftPanel");
+        var box = left.FindControl<TextBox>("PathBox")!;
+        var popup = left.FindControl<Avalonia.Controls.Primitives.Popup>("PathPopup")!;
+        box.Focus();
+        box.Text = Path.Combine(Left, "PH");
+        box.CaretIndex = box.Text.Length;
+        await Settle(() => popup.IsOpen);
+        Key(window, Avalonia.Input.Key.Tab);
+        Assert.Equal(Path.Combine(Left, "photos") + Path.DirectorySeparatorChar, box.Text);
+        Assert.True(box.IsFocused);
+        Assert.Equal(Left, left.Location.Path);
+        Key(window, Avalonia.Input.Key.Back);
+        Key(window, Avalonia.Input.Key.Back);
+        await Settle(() => popup.IsOpen);
+        Key(window, Avalonia.Input.Key.Down);
+        Key(window, Avalonia.Input.Key.Enter);
+        await Settle(() => left.Location.Path == Path.Combine(Left, "photos"));
+        Assert.False(popup.IsOpen);
+    }
+
+    [AvaloniaFact]
+    public async Task PathBoxSuggestsKnownServersAndEscapeKeepsTheTypedPath()
+    {
+        var window = await Open(new AppSettings(RecentFolders: [@"\\sp-test-host\docs"]));
+        var left = Panel(window, "LeftPanel");
+        var box = left.FindControl<TextBox>("PathBox")!;
+        var popup = left.FindControl<Avalonia.Controls.Primitives.Popup>("PathPopup")!;
+        box.Focus();
+        box.Text = @"\\sp-test-h";
+        box.CaretIndex = box.Text.Length;
+        await Settle(() => popup.IsOpen);
+        Assert.Contains(@"\\sp-test-host", left.FindControl<ListBox>("PathMatches")!.Items);
+        Key(window, Avalonia.Input.Key.Escape);
+        Assert.False(popup.IsOpen);
+        Assert.Equal(@"\\sp-test-h", box.Text);
+        Assert.True(box.IsFocused);
+    }
+
     // The folder box shows its path trimmed in the middle until it's typed in; the star lists favorites, then the drives.
     [AvaloniaFact]
     public async Task ThePathTrimsInTheMiddleAndTheStarListsDrives()

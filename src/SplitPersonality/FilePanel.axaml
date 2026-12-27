@@ -79,7 +79,7 @@
     <!-- Filled in from settings: the buttons can be chosen and put in any order around the folder box. -->
     <Grid x:Name="Toolbar" Grid.Row="1" ColumnSpacing="2" Margin="6,6,6,6" Background="Transparent">
       <TextBox x:Name="PathBox" FontSize="13" Margin="4,0" VerticalContentAlignment="Center"
-               AutomationProperties.Name="Folder path" KeyDown="PathBox_KeyDown" LostFocus="PathBox_LostFocus">
+               AutomationProperties.Name="Folder path" LostFocus="PathBox_LostFocus">
         <TextBox.InnerRightContent>
           <Button x:Name="RecentButton" Classes="quiet" Width="26" Height="26" Padding="7" Margin="0,0,2,0" Focusable="False"
                   ToolTip.Tip="Recent folders (Alt+Down)" AutomationProperties.Name="Recent folders" Click="Recent_Click">
@@ -91,6 +91,24 @@
       <TextBlock x:Name="PathLabel" FontSize="13" Margin="15,0,36,0" VerticalAlignment="Center" IsHitTestVisible="False"
                  TextTrimming="PathSegmentEllipsis" />
     </Grid>
+
+    <Popup x:Name="PathPopup" PlacementTarget="{Binding #PathBox}" Placement="BottomEdgeAlignedLeft">
+      <Border Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="1">
+        <ListBox x:Name="PathMatches" MaxHeight="250" FontSize="13" AutomationProperties.Name="Matching folders">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="MinHeight" Value="26" />
+              <Setter Property="Padding" Value="10,3" />
+            </Style>
+          </ListBox.Styles>
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding}" TextTrimming="PathSegmentEllipsis" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+    </Popup>
 
     <!-- Tabs show once there's more than one, in one of these depending on settings. -->
     <Border x:Name="TabsTop" Grid.Row="2" IsVisible="False" Padding="6,0,6,4" />

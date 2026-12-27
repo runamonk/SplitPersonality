@@ -68,6 +68,15 @@ public partial class FilePanel : UserControl
         BuildToolbar();
         ShowPathLabel(true);
         PathBox.GotFocus += (_, _) => ShowPathLabel(false);
+        PathBox.AddHandler(KeyDownEvent, PathBox_KeyDown, RoutingStrategies.Tunnel);
+        PathBox.TextChanging += (_, _) => SuggestPaths();
+        PathMatches.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (!e.GetCurrentPoint(PathMatches).Properties.IsLeftButtonPressed ||
+                e.Source is not Visual source || source.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.Content is not string path) return;
+            e.Handled = true;
+            CompletePath(path);
+        }, RoutingStrategies.Tunnel);
         Toolbar.ContextRequested += Toolbar_ContextRequested;
         _refreshSoon.Tick += async (_, _) => { _refreshSoon.Stop(); await Refresh(); };
         AddHandler(GotFocusEvent, (_, _) => Host?.SetActive(this), RoutingStrategies.Bubble, handledEventsToo: true);
@@ -1006,6 +1015,7 @@ public partial class FilePanel : UserControl
     // The path box's dropdown: the last folders opened, newest first.
     private void ShowRecent()
     {
+        CloseSuggestions();
         var recent = Host?.Settings.RecentFolders ?? [];
         var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
         foreach (var path in recent)
@@ -1077,8 +1087,96 @@ public partial class FilePanel : UserControl
     private void Recent_Click(object? sender, RoutedEventArgs e) => ShowRecent();
     private void ClearFilter_Click(object? sender, RoutedEventArgs e) => SetFilter(null);
 
+    private CancellationTokenSource? _suggestions;
+
+    private void CloseSuggestions()
+    {
+        _suggestions?.Cancel();
+        PathPopup.IsOpen = false;
+    }
+
+    private async void SuggestPaths()
+    {
+        CloseSuggestions();
+        if (!PathBox.IsFocused || PathBox.Text is not { Length: > 0 } text) return;
+        var split = text.LastIndexOfAny(['\\', '/']) + 1;
+        if (split == 0) return;
+        var parent = text[..split];
+        var prefix = text[split..];
+        using var request = _suggestions = new CancellationTokenSource();
+        var token = request.Token;
+        try
+        {
+            await Task.Delay(150, token);
+            if (PathBox.CaretIndex != text.Length) return;
+            var recent = Host?.Settings.RecentFolders ?? [];
+            var display = Host?.Settings.Display ?? new();
+            var matches = await Task.Run(() =>
+            {
+                IEnumerable<string> names;
+                if (parent == @"\\") names = Network.Computers(recent).Select(c => c.Name);
+                else if (Network.IsLinux(parent) && PathRules.IsServer(parent)) names = Network.Distros().Select(d => d.Name);
+                else if (PathRules.IsServer(parent)) names = FolderListing.Shares(parent.TrimEnd('\\', '/')).Select(s => s.Name);
+                else
+                {
+                    var folder = PathRules.Normalize(parent.StartsWith('~')
+                        ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + parent[1..] : parent);
+                    var options = new EnumerationOptions
+                    {
+                        AttributesToSkip = (display.ShowHidden ? 0 : FileAttributes.Hidden) | (display.ShowSystem ? 0 : FileAttributes.System)
+                    };
+                    names = new DirectoryInfo(folder).EnumerateDirectories("*", options).Select(d => d.Name);
+                }
+                return names.Where(name =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    return name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+                }).Take(100).Order(StringComparer.OrdinalIgnoreCase).Select(name => parent + name).ToArray();
+            }, token);
+            if (token.IsCancellationRequested || matches.Length == 0 || PathBox.CaretIndex != text.Length) return;
+            PathMatches.ItemsSource = matches;
+            PathMatches.SelectedIndex = -1;
+            PathPopup.Width = PathBox.Bounds.Width;
+            PathPopup.IsOpen = true;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        finally { if (_suggestions == request) _suggestions = null; }
+    }
+
+    private void CompletePath(string path)
+    {
+        CloseSuggestions();
+        PathBox.Text = path + Path.DirectorySeparatorChar;
+        PathBox.CaretIndex = PathBox.Text.Length;
+    }
+
     private async void PathBox_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (PathPopup.IsOpen && e.KeyModifiers == KeyModifiers.None)
+        {
+            if (e.Key is Key.Down or Key.Up)
+            {
+                e.Handled = true;
+                var count = PathMatches.ItemCount;
+                var index = PathMatches.SelectedIndex;
+                PathMatches.SelectedIndex = e.Key == Key.Down ? (index + 1) % count : index <= 0 ? count - 1 : index - 1;
+                PathMatches.ScrollIntoView(PathMatches.SelectedIndex);
+                return;
+            }
+            if (e.Key == Key.Tab)
+            {
+                e.Handled = true;
+                CompletePath((string)(PathMatches.SelectedItem ?? PathMatches.Items[0])!);
+                return;
+            }
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                CloseSuggestions();
+                return;
+            }
+            if (e.Key == Key.Enter && PathMatches.SelectedItem is string path) PathBox.Text = path;
+        }
         if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt)
         {
             e.Handled = true;
@@ -1093,6 +1191,7 @@ public partial class FilePanel : UserControl
         else if (e.Key == Key.Enter)
         {
             e.Handled = true;
+            CloseSuggestions();
             var text = (PathBox.Text ?? "").Trim();
             if (text.StartsWith('~')) text = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + text[1..];
             if (Location.Parse(text) is { } target)
@@ -1105,6 +1204,7 @@ public partial class FilePanel : UserControl
 
     private void PathBox_LostFocus(object? sender, RoutedEventArgs e)
     {
+        CloseSuggestions();
         PathBox.Text = Location.Display;
         ShowPathLabel(true);
     }
