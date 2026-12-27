@@ -55,20 +55,18 @@ public partial class MainWindow
         Grid.SetColumn(current, 3);
         // Even-width digits, so the numbers don't wiggle as they tick over.
         Avalonia.Controls.Documents.TextElement.SetFontFeatures(line, new FontFeatureCollection { FontFeature.Parse("tnum") });
-        var bar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 4, MinHeight = 4, IsIndeterminate = true, VerticalAlignment = VerticalAlignment.Center };
+        var bar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 4, MinHeight = 4, IsIndeterminate = true };
         bar.Bind(ProgressBar.ForegroundProperty, new DynamicResourceExtension("AppAccentBrush"));
         var stop = new Button { Content = "Cancel", Classes = { "quiet" }, FontSize = 12, Padding = new Thickness(10, 3) };
         stop.Click += (_, _) => cancel.Cancel();
         var pause = new Button { Content = "Pause", Classes = { "quiet" }, FontSize = 12, Padding = new Thickness(10, 3) };
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,200,Auto,Auto"), ColumnSpacing = 12 };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 12, Margin = new Thickness(14, 2) };
         row.Children.Add(line);
-        Grid.SetColumn(bar, 1);
-        row.Children.Add(bar);
-        Grid.SetColumn(pause, 2);
+        Grid.SetColumn(pause, 1);
         row.Children.Add(pause);
-        Grid.SetColumn(stop, 3);
+        Grid.SetColumn(stop, 2);
         row.Children.Add(stop);
-        var strip = new Border { Padding = new Thickness(14, 4), BorderThickness = new Thickness(0, 1, 0, 0), Child = row };
+        var strip = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Child = new StackPanel { Children = { row, bar } } };
         strip.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("AppLineBrush"));
         Jobs.Children.Add(strip);
         _jobs.Add(job);
