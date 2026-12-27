@@ -80,7 +80,10 @@ public sealed class SearchRun
     public TimeSpan Took { get; private set; }
     public event Action? Changed;
 
-    public List<FileEntry> Snapshot() { lock (_found) return [.. _found]; }
+    public List<FileEntry> Snapshot(int start = 0, int limit = int.MaxValue)
+    {
+        lock (_found) return _found.GetRange(start, Math.Min(limit, _found.Count - start));
+    }
 
     public Task Start() => Task.Run(Run);
 
@@ -126,7 +129,7 @@ public sealed class SearchRun
         Changed?.Invoke();
     }
 
-    private void Add(FileEntry entry)
+    internal void Add(FileEntry entry)
     {
         lock (_found) _found.Add(entry);
         Tick();

@@ -3430,6 +3430,44 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task SearchPreviewsStayOnTheSelectedPathAsMatchesArrive()
+    {
+        var window = await Open();
+        var panel = Panel(window, "LeftPanel");
+        var search = new SearchRun(new SearchQuery(Right, Text: "needle", UseEverything: false));
+        FileEntry Result(string folder)
+        {
+            var path = Write($"left/{folder}/same.txt", $"needle in {folder}");
+            return new FileEntry("same.txt", path, false, Hit: SearchRun.FindText(path, search.Query.TextMatcher()!));
+        }
+
+        var first = Result("one");
+        var second = Result("two");
+        search.Add(first);
+        search.Add(second);
+        await panel.Navigate(Location.Searching(search));
+        window.UpdateLayout();
+        var rows = (IList<FileRow>)panel.List.ItemsSource!;
+        var preview = panel.FindControl<TextBlock>("PreviewText")!;
+        panel.List.SelectedItem = rows.Single(r => r.Entry == second);
+        Assert.Same(second, panel.Current);
+        Assert.Same(second.Hit, panel.CurrentMatch);
+        Assert.Contains("needle in two", preview.Inlines!.Text);
+        for (var i = 0; i < 300; i++)
+            search.Add(first with { Name = $"{i}.txt", Path = Path.Combine(Left, $"{i}.txt") });
+        await Settle(() => Names(panel).Count == 302);
+        Assert.Same(rows, panel.List.ItemsSource);
+        Assert.Same(second, panel.Current);
+        panel.List.SelectedItem = rows.Single(r => r.Entry == first);
+        Assert.Contains("needle in one", preview.Inlines.Text);
+        panel.List.SelectedItem = rows.Single(r => r.Entry == second);
+        await search.Start();
+        await Settle(() => panel.List.ItemsSource != rows);
+        Assert.Same(second, Assert.Single(panel.SelectedEntries));
+        Assert.Contains("needle in two", preview.Inlines.Text);
+    }
+
+    [AvaloniaFact]
     public async Task TextSearchShowsTheMatchAndDeletedResultsGo()
     {
         var window = await Open(new AppSettings(Search: new SearchSettings(UseEverything: false),

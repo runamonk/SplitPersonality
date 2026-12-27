@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -103,25 +104,35 @@ public partial class FilePanel : UserControl
             else DrawPreview();
         };
         PreviewScroll.ScrollChanged += (_, _) => DrawPreview();
-        List.SelectionChanged += (_, _) =>
-        {
-            if (List.SelectedItems.Count > 0) SetCaret(null);
-            if (Current is { Hit: not null } selected && selected.Path != _previewPath)
-            {
-                _previewPath = selected.Path;
-                _wholeFile = false;
-                _extraLines = 0;
-            }
-            // Rebuilding the grid briefly clears selection while more results arrive.
-            if ((Current != null || Location.Search == null) && !ReferenceEquals(_indexedHit, Current?.Hit)) IndexMatches();
-            UpdatePreview();
-            UpdateStatus();
-        };
+        List.SelectionChanged += (_, _) => { if (!_rebuilding) SelectionMoved(); };
         List.ContextRequested += List_ContextRequested;
         DragDrop.SetAllowDrop(List, true);
         List.AddHandler(DragDrop.DragOverEvent, List_DragOver);
         List.AddHandler(DragDrop.DropEvent, List_Drop);
         DetachedFromVisualTree += (_, _) => { _watcher?.Dispose(); _refreshSoon.Stop(); _indexing?.Cancel(); _readingPreview?.Cancel(); };
+    }
+
+    private bool _rebuilding;
+
+    private void SelectionMoved()
+    {
+        if (List.SelectedItems.Count > 0) SetCaret(null);
+        // Same match still picked (more results came in, or a re-sort): leave the preview be so it can be read.
+        if (Current?.Hit is { } same && ReferenceEquals(same, _indexedHit) && SearchPreview.IsVisible)
+        {
+            PlacePreview();
+            UpdateStatus();
+            return;
+        }
+        if (Current is { Hit: not null } selected && selected.Path != _previewPath)
+        {
+            _previewPath = selected.Path;
+            _wholeFile = false;
+            _extraLines = 0;
+        }
+        if ((Current != null || Location.Search == null) && !ReferenceEquals(_indexedHit, Current?.Hit)) IndexMatches();
+        UpdatePreview();
+        UpdateStatus();
     }
 
     internal bool IsActive
@@ -406,16 +417,61 @@ public partial class FilePanel : UserControl
         _search = search;
         _searchChanged = null;
         if (search == null) return;
-        _searchChanged = () => Dispatcher.UIThread.Post(() =>
+        var pending = 0;
+        _searchChanged = () =>
         {
-            if (Location.Search != search) return;
-            _entries = search.Snapshot();
-            Rebuild(Current?.Name, SelectedEntries.Select(s => s.Name).ToList(), scroll: false);
-        });
+            if (Interlocked.Exchange(ref pending, 1) != 0) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                Interlocked.Exchange(ref pending, 0);
+                if (Location.Search != search) return;
+                if (!search.Done && List.ItemsSource is ObservableCollection<FileRow> rows)
+                {
+                    AppendMatches(search, rows);
+                    return;
+                }
+                if (_entries.Count == search.Count && _entries.Count > 0 && List.ItemsSource is not ObservableCollection<FileRow>)
+                {
+                    UpdateStatus();
+                    return;
+                }
+                _entries = search.Snapshot();
+                Rebuild(Current?.Name, SelectedEntries.Select(s => s.Name).ToList(), scroll: false);
+            }, DispatcherPriority.Background);
+        };
         search.Changed += _searchChanged;
         // It may have found more, or finished, between the listing and listening; catch up once.
         _searchChanged();
     }
+
+    // Keep the rows under the pointer still while searching. Rebuild sorts them when the search finishes.
+    private void AppendMatches(SearchRun search, ObservableCollection<FileRow> rows)
+    {
+        var added = search.Snapshot(_entries.Count, 128);
+        if (added.Count > 0)
+        {
+            var display = Host?.Settings.Display ?? new();
+            var filter = new NameFilter(FilterText);
+            _entries.AddRange(added);
+            foreach (var entry in added)
+            {
+                if (entry.IsHidden && (!display.ShowHidden || entry.IsSystem && !display.ShowSystem)) continue;
+                _shownCount++;
+                if (filter.Matches(entry.Name)) rows.Add(new FileRow(entry, display.ExactSizes));
+            }
+            FilterCount.Text = $"{rows.Count} of {_shownCount}";
+            if (rows.Count > 0 && EmptyText.IsVisible)
+            {
+                EmptyText.IsVisible = false;
+                List.SelectedItem = rows[0];
+            }
+            if (_entries.Count < search.Count) _searchChanged?.Invoke();
+        }
+        if (rows.Count == 0) EmptyText.Text = _shownCount > 0 ? "Nothing here matches the filter." : $"Searching…  {search.Read:N0} files read";
+        UpdateStatus();
+    }
+
+    private int _shownCount;
 
     // After a delete or move: results that are gone go.
     internal void PruneResults()
@@ -435,20 +491,37 @@ public partial class FilePanel : UserControl
         var shown = _entries.Where(e => !onDisk || ((display.ShowHidden || !e.IsHidden) && (display.ShowSystem || !(e.IsHidden && e.IsSystem))))
             .ToList();
         var matching = shown.Where(e => filter.Matches(e.Name)).ToList();
+        _shownCount = shown.Count;
         matching.Sort(Compare(display.FoldersFirst));
         var rows = new List<FileRow>(matching.Count);
         rows.AddRange(matching.Select(e => new FileRow(e, display.ExactSizes, folderSize: Measured(e))));
-        List.ItemsSource = rows;
-
-        if (keepSelected is { Count: > 0 })
-            foreach (var row in rows.Where(r => keepSelected.Contains(r.Name, StringComparer.OrdinalIgnoreCase))) List.SelectedItems.Add(row);
-        var focus = select != null ? rows.FirstOrDefault(r => string.Equals(r.Name, select, StringComparison.OrdinalIgnoreCase)) : null;
-        focus ??= List.SelectedItems.OfType<FileRow>().FirstOrDefault() ?? rows.FirstOrDefault();
-        if (focus != null)
+        // Swapping the rows clears the selection and puts it back; only react once it settles.
+        _rebuilding = true;
+        try
         {
-            if (!List.SelectedItems.Contains(focus)) List.SelectedItem = focus;
-            if (scroll) List.ScrollIntoView(focus, null);
+            // Different folders can have matches with the same name.
+            var paths = Location.Search != null && keepSelected is { Count: > 0 }
+                ? SelectedEntries.Select(e => e.Path).ToHashSet(PathRules.Comparer) : null;
+            var currentPath = paths != null ? Current?.Path : null;
+            List.ItemsSource = Location.Search is { Done: false, Query.Text.Length: > 0 }
+                ? new ObservableCollection<FileRow>(rows) : rows;
+
+            var focus = paths != null ? rows.FirstOrDefault(r => PathRules.AreEqual(r.Entry.Path, currentPath))
+                : select != null ? rows.FirstOrDefault(r => string.Equals(r.Name, select, StringComparison.OrdinalIgnoreCase)) : null;
+            if (paths != null && focus != null) List.SelectedItem = focus;
+            if (keepSelected is { Count: > 0 })
+                foreach (var row in rows)
+                    if (paths != null ? row != focus && paths.Contains(row.Entry.Path) : keepSelected.Contains(row.Name, StringComparer.OrdinalIgnoreCase))
+                        List.SelectedItems.Add(row);
+            focus ??= List.SelectedItems.OfType<FileRow>().FirstOrDefault() ?? rows.FirstOrDefault();
+            if (focus != null)
+            {
+                if (!List.SelectedItems.Contains(focus)) List.SelectedItem = focus;
+                if (scroll) List.ScrollIntoView(focus, null);
+            }
         }
+        finally { _rebuilding = false; }
+        SelectionMoved();
 
         FilterChip.IsVisible = _filter != null;
         FilterLabel.Text = _filter is { Length: > 0 } ? $"Filter: {_filter}▏" : "Filter: type to narrow the list▏";
@@ -461,7 +534,6 @@ public partial class FilePanel : UserControl
             : Location == Location.Network ? Network.Discovering ? "Looking for computers on the network…" : "No computers found. Type \\\\server in the folder box."
             : Location == Location.Linux ? "No Linux distros installed."
             : "This folder is empty.";
-        UpdateStatus();
     }
 
     private Comparison<FileEntry> Compare(bool foldersFirst) => (a, b) =>
@@ -586,7 +658,7 @@ public partial class FilePanel : UserControl
 
     private void UpdateStatus()
     {
-        var folders = _entries.Count(e => e.IsFolder);
+        var folders = Location.Search?.Query.FilesOnly == true ? 0 : _entries.Count(e => e.IsFolder);
         var files = _entries.Count - folders;
         var selected = SelectedEntries;
         static string Plural(int n, string one) => n == 1 ? $"1 {one}" : $"{n} {one}{(one.EndsWith("ch") ? "es" : "s")}";
@@ -1307,7 +1379,13 @@ public partial class FilePanel : UserControl
             using var reading = new CancellationTokenSource();
             _readingPreview = reading;
             var token = reading.Token;
-            runs.Add(new Run("Reading preview…"));
+            if (hit.Lines.Count > 0)
+            {
+                _shownHit = hit;
+                PreviewBody.Height = hit.Lines.Count * PreviewLineHeight;
+                DrawPreview();
+            }
+            else runs.Add(new Run("Reading preview…"));
             SearchHit? found = null;
             var count = _requestedLines;
             try
@@ -1320,6 +1398,10 @@ public partial class FilePanel : UserControl
             catch (ArgumentException) { }
             finally { if (_readingPreview == reading) _readingPreview = null; }
             if (token.IsCancellationRequested) return;
+            _shownHit = null;
+            _firstDrawn = -1;
+            MatchBands.Children.Clear();
+            PreviewBody.Height = double.NaN;
             runs.Clear();
             if (found == null || found.Column != hit.Column)
             {
