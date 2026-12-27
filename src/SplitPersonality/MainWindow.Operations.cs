@@ -60,13 +60,13 @@ public partial class MainWindow
         var stop = new Button { Content = "Cancel", Classes = { "quiet" }, FontSize = 12, Padding = new Thickness(10, 3) };
         stop.Click += (_, _) => cancel.Cancel();
         var pause = new Button { Content = "Pause", Classes = { "quiet" }, FontSize = 12, Padding = new Thickness(10, 3) };
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 12, Margin = new Thickness(14, 2) };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 12, Margin = new Thickness(0, 2) };
         row.Children.Add(line);
         Grid.SetColumn(pause, 1);
         row.Children.Add(pause);
         Grid.SetColumn(stop, 2);
         row.Children.Add(stop);
-        var strip = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Child = new StackPanel { Children = { row, bar } } };
+        var strip = new Border { Padding = new Thickness(14, 0), BorderThickness = new Thickness(0, 1, 0, 0), Child = new StackPanel { Children = { row, bar } } };
         strip.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("AppLineBrush"));
         Jobs.Children.Add(strip);
         _jobs.Add(job);
