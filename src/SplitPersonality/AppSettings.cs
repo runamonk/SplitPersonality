@@ -16,21 +16,22 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     StartupSettings? Startup = null, DisplaySettings? Display = null, OperationSettings? Operations = null,
     ArchiveSettings? Archives = null, QuickOpenSettings? QuickOpen = null, ProgramSettings? Programs = null,
     string[]? Favorites = null, string[]? RecentFolders = null, CustomCommand[]? Commands = null, bool DefaultFavoritesAdded = false,
-    SearchSettings? Search = null, string[]? RecentNames = null, string[]? RecentTexts = null,
+    SearchSettings? Search = null, string[]? RecentNames = null, string[]? RecentTexts = null, string[]? RecentSearchFolders = null,
     Dictionary<string, string>? FavoriteNames = null, DialogBounds? CustomizeWindow = null)
 {
     // The quick-open list keeps this many recent folders.
     public const int RecentLimit = 20;
 
     // The search box's dropdowns, newest first.
-    public AppSettings RememberSearch(string name, string? text) => this with
+    public AppSettings RememberSearch(string name, string? text, string root) => this with
     {
         RecentNames = name.Trim().Length == 0 ? RecentNames : Recent(name.Trim(), RecentNames),
-        RecentTexts = text is not { Length: > 0 } ? RecentTexts : Recent(text, RecentTexts)
+        RecentTexts = text is not { Length: > 0 } ? RecentTexts : Recent(text, RecentTexts),
+        RecentSearchFolders = Recent(root, RecentSearchFolders, PathRules.Comparer)
     };
 
-    private static string[] Recent(string item, string[]? list) =>
-        new[] { item }.Concat(list ?? []).Distinct(StringComparer.Ordinal).Take(RecentLimit).ToArray();
+    private static string[] Recent(string item, string[]? list, StringComparer? comparer = null) =>
+        new[] { item }.Concat(list ?? []).Distinct(comparer ?? StringComparer.Ordinal).Take(RecentLimit).ToArray();
 
     public AppSettings RememberFolder(string path)
     {

@@ -785,7 +785,7 @@ public partial class MainWindow : Window
         var run = await ShowOwnedDialogAsync<SearchRun?>(dialog);
         if (results == null && dialog.Criteria is { } criteria) panel.LastSearch = criteria;
         if (run == null) return;
-        Remember(s => s.RememberSearch(run.Query.Name, run.Query.Text));
+        Remember(s => s.RememberSearch(run.Query.Name, run.Query.Text, run.Query.Root));
         SetActive(panel);
         await panel.NewTab(Location.Searching(run));
         panel.FocusList();

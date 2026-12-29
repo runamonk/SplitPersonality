@@ -49,6 +49,7 @@ public partial class SearchDialog : Window
         _options = settings.Search ?? new();
         NameBox.ItemsSource = settings.RecentNames ?? [];
         TextQuery.ItemsSource = settings.RecentTexts ?? [];
+        RootBox.ItemsSource = settings.RecentSearchFolders ?? [];
         RootBox.Text = root;
         _defaultSkip = _options.ExcludedList;
         // A results tab's own choice carries over to the next search from it.

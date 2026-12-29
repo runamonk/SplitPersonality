@@ -3002,7 +3002,7 @@ public sealed class WindowTests : IDisposable
         panel.FocusList();
         Key(window, Avalonia.Input.Key.F, RawInputModifiers.Control);
         var dialog = (SearchDialog)await DialogOf(window);
-        Assert.Equal(Left, dialog.FindControl<TextBox>("RootBox")!.Text);
+        Assert.Equal(Left, dialog.FindControl<ComboBox>("RootBox")!.Text);
         fill(dialog);
         var tabs = panel.TabCount;
         dialog.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == "Search")
@@ -3561,7 +3561,7 @@ public sealed class WindowTests : IDisposable
         Key(window, Avalonia.Input.Key.F, RawInputModifiers.Control);
         var again = (SearchDialog)await DialogOf(window);
         Assert.Equal("*.md", again.FindControl<ComboBox>("NameBox")!.Text);
-        Assert.Equal(Left, again.FindControl<TextBox>("RootBox")!.Text);
+        Assert.Equal(Left, again.FindControl<ComboBox>("RootBox")!.Text);
         again.Close();
 
         // Another tab has its own, and starts empty.
@@ -3570,6 +3570,12 @@ public sealed class WindowTests : IDisposable
         Key(window, Avalonia.Input.Key.F, RawInputModifiers.Control);
         var fresh = (SearchDialog)await DialogOf(window);
         Assert.True(string.IsNullOrEmpty(fresh.FindControl<ComboBox>("NameBox")!.Text));
+        var lookIn = fresh.FindControl<ComboBox>("RootBox")!;
+        Assert.True(lookIn.IsEditable);
+        Assert.Equal(Right, lookIn.Text);
+        Assert.Equal(Left, Assert.Single(lookIn.Items));
+        lookIn.SelectedIndex = 0;
+        Assert.Equal(Left, fresh.Build()!.Root);
         fresh.Close();
     }
 
@@ -3585,7 +3591,7 @@ public sealed class WindowTests : IDisposable
         Assert.Null(dialog.Build());
         Assert.Contains("regular expression", dialog.FindControl<TextBlock>("Problem")!.Text);
         dialog.FindControl<CheckBox>("UseRegex")!.IsChecked = false;
-        dialog.FindControl<TextBox>("RootBox")!.Text = Path.Combine(_root, "nowhere");
+        dialog.FindControl<ComboBox>("RootBox")!.Text = Path.Combine(_root, "nowhere");
         Assert.Null(dialog.Build());
         dialog.Close();
     }

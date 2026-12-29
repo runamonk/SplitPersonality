@@ -44,7 +44,7 @@
 
     <TextBlock Classes="heading" Text="LOOK IN" />
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-      <TextBox x:Name="RootBox" AutomationProperties.Name="Look in" />
+      <ComboBox x:Name="RootBox" IsEditable="True" HorizontalAlignment="Stretch" AutomationProperties.Name="Look in" />
       <Button Grid.Column="1" Content="Browse…" Click="Browse_Click" />
     </Grid>
     <StackPanel Orientation="Horizontal" Spacing="16">
