@@ -3003,6 +3003,11 @@ public sealed class WindowTests : IDisposable
         Assert.Equal(36, Tool());
         Pick("Comfortable");
         Assert.Equal(30, Tool());
+        File.WriteAllText(SettingsFile, "{");
+        Pick("Spacious");
+        Assert.Equal(Density.Comfortable, window.Settings.Display!.Density);
+        Assert.NotEqual("Density: Spacious", window.FindControl<TextBlock>("StatusText")!.Text);
+        Assert.Equal("{", File.ReadAllText(SettingsFile));
     }
 
     // Ctrl+F in the left panel, filled in by the caller, and the results tab it opens.
@@ -3587,6 +3592,28 @@ public sealed class WindowTests : IDisposable
         lookIn.SelectedIndex = 0;
         Assert.Equal(Left, fresh.Build()!.Root);
         fresh.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task InvalidSearchInputDoesNotPreventClosing()
+    {
+        var window = await Open();
+        Panel(window, "LeftPanel").FocusList();
+        Key(window, Avalonia.Input.Key.F, RawInputModifiers.Control);
+        var dialog = (SearchDialog)await DialogOf(window);
+        var root = dialog.FindControl<ComboBox>("RootBox")!;
+        root.Text = "";
+        Assert.Null(dialog.Build());
+        root.Text = "\"\"";
+        Assert.Null(dialog.Build());
+        root.Text = Left;
+        var size = dialog.FindControl<NumericUpDown>("MaxSize")!;
+        size.Value = 8796093022208m;
+        Assert.Null(dialog.Build());
+        size.Value = null;
+        root.Text = "   ";
+        dialog.Close();
+        Assert.False(dialog.IsVisible);
     }
 
     [AvaloniaFact]

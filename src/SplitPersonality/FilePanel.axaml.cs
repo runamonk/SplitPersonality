@@ -1573,7 +1573,7 @@ public partial class FilePanel : UserControl
     private async void List_DoubleTapped(object? sender, TappedEventArgs e)
     {
         if (!OnRow(e.Source, v => e.GetPosition(v))) return;
-        await OpenCurrent();
+        await Run(() => OpenCurrent());
     }
 
     private async void List_KeyDown(object? sender, KeyEventArgs e)
@@ -1617,15 +1617,15 @@ public partial class FilePanel : UserControl
         {
             case (Key.Enter, KeyModifiers.None):
                 e.Handled = true;
-                await OpenCurrent();
+                await Run(() => OpenCurrent());
                 break;
             case (Key.Enter, KeyModifiers.Shift):
                 e.Handled = true;
-                await OpenCurrent(withWindows: true);
+                await Run(() => OpenCurrent(withWindows: true));
                 break;
             case (Key.Back, KeyModifiers.None):
                 e.Handled = true;
-                await GoUp();
+                await Run(GoUp);
                 break;
             // Insert marks the row and moves on, the way two-panel file managers always have.
             case (Key.Insert, KeyModifiers.None) when List.SelectedItem is FileRow row:
@@ -1848,7 +1848,7 @@ public partial class FilePanel : UserControl
         e.DragEffects = DropEffect(e, Location, Location.Kind == LocationKind.Folder ? DropTarget(e) : null);
 
     private async void List_Drop(object? sender, DragEventArgs e) =>
-        await DropOnto(e, Location, Location.Kind == LocationKind.Folder ? DropTarget(e) : null, List);
+        await Run(() => DropOnto(e, Location, Location.Kind == LocationKind.Folder ? DropTarget(e) : null, List));
 
     // What a drag would do over this place: a folder (the row's, if it's dropped on one), an archive or a device.
     private DragDropEffects DropEffect(DragEventArgs e, Location place, string? folder)
@@ -1884,12 +1884,12 @@ public partial class FilePanel : UserControl
             if (choice == null) return;
             if (choice == DropChoice.Shortcut)
             {
-                await Host.Run(() => Host.CreateShortcuts(sources, folder!));
+                await Host.CreateShortcuts(sources, folder!);
                 return;
             }
             if (choice is DropChoice.ExtractHere or DropChoice.ExtractToFolder)
             {
-                await Host.Run(() => Host.ExtractArchiveFiles(sources, folder!, ownFolder: choice == DropChoice.ExtractToFolder));
+                await Host.ExtractArchiveFiles(sources, folder!, ownFolder: choice == DropChoice.ExtractToFolder);
                 return;
             }
             asked = choice == DropChoice.Move;
@@ -1898,21 +1898,21 @@ public partial class FilePanel : UserControl
         {
             var moving = asked ?? e.KeyModifiers.HasFlag(KeyModifiers.Shift);
             if (asked == null) e.DragEffects = moving ? DragDropEffects.Move : DragDropEffects.Copy;
-            await Host.Run(() => Host.SendToDevice(this, sources, moving, place.Path));
+            await Host.SendToDevice(this, sources, moving, place.Path);
             return;
         }
         if (place.Kind == LocationKind.Archive)
         {
             var into = asked ?? e.KeyModifiers.HasFlag(KeyModifiers.Shift);
             if (asked == null) e.DragEffects = into ? DragDropEffects.Move : DragDropEffects.Copy;
-            await Host.Run(() => Host.AddToArchive(place, sources, into, confirm: false));
+            await Host.AddToArchive(place, sources, into, confirm: false);
             return;
         }
         var move = asked ?? EffectFor(e, sources, folder!) == DragDropEffects.Move;
         if (asked == null) e.DragEffects = move ? DragDropEffects.Move : DragDropEffects.Copy;
         if (!move && sources.Count == 1 && PathRules.AreEqual(Path.GetDirectoryName(sources[0]) ?? "", folder!))
         {
-            await Host.Run(() => Host.CopyBeside(sources[0]));
+            await Host.CopyBeside(sources[0]);
             return;
         }
         await Host.Transfer(sources, folder!, move, confirm: false);

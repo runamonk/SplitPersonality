@@ -14,11 +14,12 @@ internal static class ShellIcons
     public static Bitmap? Get(string parsingName, int size)
     {
         if (!OperatingSystem.IsWindows()) return null;
-        if (Cache.TryGetValue(parsingName, out var cached)) return cached;
+        var key = $"{parsingName}|{size}";
+        if (Cache.TryGetValue(key, out var cached)) return cached;
         Bitmap? icon = null;
         try { icon = Load(parsingName, size); }
         catch (Exception e) when (e is COMException or InvalidCastException or ArgumentException) { }
-        return Cache[parsingName] = icon;
+        return Cache[key] = icon;
     }
 
     // One of the icons stored in an exe or dll, counting from 0, at the size asked for.

@@ -16,6 +16,7 @@ if (!options.TryGetValue("--pid", out var pid) || !options.TryGetValue("--zip", 
     return 1;
 }
 var exe = Path.GetFullPath(Path.Combine(app, "SplitPersonality.exe"));
+var helper = Path.GetFullPath(Path.Combine(app, "SplitPersonalityOpen.exe"));
 
 try
 {
@@ -25,8 +26,8 @@ try
         closing.WaitForExit(TimeSpan.FromMinutes(1));
     }
     catch (ArgumentException) { } // Already closed.
-    while (IsRunning(exe))
-        if (MessageBoxW(0, "Close every Split Personality window to finish updating, then click OK.", "Split Personality update", OkCancel | Information) != ClickedOk)
+    while (IsRunning(exe) || IsRunning(helper, waitMilliseconds: 2000))
+        if (MessageBoxW(0, "Close Split Personality and its folder opener to finish updating, then click OK.", "Split Personality update", OkCancel | Information) != ClickedOk)
             return 0;
     UpdateInstaller.Install(zip, app, from);
 }
@@ -39,14 +40,15 @@ try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingD
 catch (Exception e) { MessageBoxW(0, "Split Personality could not be started.\n\n" + e.Message, "Split Personality update", Warning); }
 return 0;
 
-static bool IsRunning(string exe)
+static bool IsRunning(string exe, int waitMilliseconds = 0)
 {
-    foreach (var process in Process.GetProcessesByName("SplitPersonality"))
+    foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
         using (process)
         {
             try
             {
-                if (string.Equals(process.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase)) return true;
+                if (string.Equals(process.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase)
+                    && !process.WaitForExit(waitMilliseconds)) return true;
             }
             catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } // Exited or not ours.
         }

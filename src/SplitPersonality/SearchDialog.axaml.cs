@@ -97,15 +97,23 @@ public partial class SearchDialog : Window
     // Null, with the reason shown, when something can't be searched for.
     internal SearchQuery? Build()
     {
-        string? Fail(string why)
+        SearchQuery? Fail(string why)
         {
             Problem.Text = why;
             Problem.IsVisible = true;
             return null;
         }
         Problem.IsVisible = false;
-        var root = PathRules.Normalize(RootBox.Text ?? "");
-        if (!Directory.Exists(root)) { Fail("That folder isn't there."); return null; }
+        if (string.IsNullOrWhiteSpace(RootBox.Text)) return Fail("Choose a folder to search.");
+        string root;
+        try { root = PathRules.Normalize(RootBox.Text); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return Fail("That folder path isn't valid.");
+        }
+        if (!Directory.Exists(root)) return Fail("That folder isn't there.");
+        const decimal maxMb = long.MaxValue / (decimal)(1 << 20);
+        if (MinSize.Value > maxMb || MaxSize.Value > maxMb) return Fail("That file size is too large.");
         long? Bytes(decimal? mb) => mb is { } value ? (long)(value * (1 << 20)) : null;
         var today = DateTime.Today;
         var (after, before) = When.SelectedIndex switch
@@ -121,10 +129,10 @@ public partial class SearchDialog : Window
             MatchCase.IsChecked == true, WholeWord.IsChecked == true, UseRegex.IsChecked == true, Subfolders.IsChecked == true,
             IncludeFolders.IsChecked == true, Bytes(MinSize.Value), Bytes(MaxSize.Value), after, before,
             Skip, (long)Math.Max(1, _options.MaxTextMB) << 20, _options.UseEverything);
-        if (query.MinSize > query.MaxSize) { Fail("The smallest size is bigger than the largest."); return null; }
-        if (query.After > query.Before) { Fail("The first date is after the second."); return null; }
+        if (query.MinSize > query.MaxSize) return Fail("The smallest size is bigger than the largest.");
+        if (query.After > query.Before) return Fail("The first date is after the second.");
         try { query.TextMatcher(); }
-        catch (ArgumentException e) { Fail("That regular expression doesn't work: " + e.Message); return null; }
+        catch (ArgumentException e) { return Fail("That regular expression doesn't work: " + e.Message); }
         return query;
     }
 

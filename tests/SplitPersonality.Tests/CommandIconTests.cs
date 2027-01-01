@@ -64,6 +64,18 @@ public class CommandIconTests : IDisposable
         return path;
     }
 
+    [AvaloniaFact]
+    public void ShellIconsAreCachedPerSize()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var path = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        var small = ShellIcons.Get(path, 16);
+        Assert.NotNull(small);
+        Assert.Equal(16, small.PixelSize.Width);
+        Assert.Equal(48, ShellIcons.Get(path, 48)!.PixelSize.Width);
+        Assert.Same(small, ShellIcons.Get(path, 16));
+    }
+
     // A real picture used to come back as its own thumbnail, which then stood for every file of its type.
     [AvaloniaFact]
     public void PicturesGetTheirTypesIconNotAThumbnail()

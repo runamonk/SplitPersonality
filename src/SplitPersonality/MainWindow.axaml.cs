@@ -398,7 +398,7 @@ public partial class MainWindow : Window
         if (await ShowOwnedDialogAsync<string[]?>(dialog) is not { } chosen) return;
         // Null for the standard layout, so a better standard in a later version reaches everyone who never changed it.
         var saved = chosen.SequenceEqual(menu ? MenuItems.DefaultKeys : ToolbarItems.DefaultKeys) ? null : chosen;
-        Remember(s => s with { Display = menu ? (s.Display ?? new()) with { Menu = saved } : (s.Display ?? new()) with { Toolbar = saved } });
+        if (!Remember(s => s with { Display = menu ? (s.Display ?? new()) with { Menu = saved } : (s.Display ?? new()) with { Toolbar = saved } })) return;
         if (!menu) foreach (var panel in new[] { LeftPanel, RightPanel }) panel.BuildToolbar();
         StatusText.Text = menu ? "Menu saved" : "Toolbar saved";
     }
@@ -574,7 +574,7 @@ public partial class MainWindow : Window
             var item = new MenuItem { Header = density.ToString(), Icon = new TextBlock { Text = density == current ? "●" : "" } };
             item.Click += (_, _) =>
             {
-                Remember(s => s with { Display = (s.Display ?? new()) with { Density = density } });
+                if (!Remember(s => s with { Display = (s.Display ?? new()) with { Density = density } })) return;
                 ApplyDisplaySettings();
                 StatusText.Text = $"Density: {density}";
             };
@@ -607,8 +607,7 @@ public partial class MainWindow : Window
             var item = new MenuItem { Header = row, Tag = theme.Name };
             item.Click += async (_, _) => await Run(() =>
             {
-                Remember(s => s with { ColorTheme = theme.Name, DarkTheme = theme.Dark });
-                ApplyTheme();
+                if (Remember(s => s with { ColorTheme = theme.Name, DarkTheme = theme.Dark })) ApplyTheme();
                 return Task.CompletedTask;
             });
             menu.Items.Add(item);

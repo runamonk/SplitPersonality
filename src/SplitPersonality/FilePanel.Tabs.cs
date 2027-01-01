@@ -474,7 +474,7 @@ public partial class FilePanel
         face.AddHandler(DragDrop.DropEvent, async (_, e) =>
         {
             face.Opacity = showing ? 1 : 0.7;
-            await DropOnto(e, place, folder, face);
+            await Run(() => DropOnto(e, place, folder, face));
         });
         MenuItem Item(string header, Func<Task> action, string? gesture = null, bool visible = true)
         {
