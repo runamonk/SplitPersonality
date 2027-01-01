@@ -31,7 +31,6 @@ class Program
 #endif
         // Held for the whole run, so a later copy can tell one is already open.
         using var running = new Mutex(false, InstanceName, out var first);
-        OwnsSession = first;
         var settings = AppSettings.Read();
         // From the taskbar menu: a folder for a new tab, or quick open.
         var request = args.Contains(QuickOpen) ? QuickOpen : args.FirstOrDefault(a => a.StartsWith(OpenFolder, StringComparison.Ordinal));
@@ -40,9 +39,12 @@ class Program
         // Not under a debugger: the elevated copy would run without it, and this one would just quit.
         // Nor when the folder opener already asked and was told no.
         if (settings.RunAsAdministrator && !Elevation.IsAdministrator && !System.Diagnostics.Debugger.IsAttached && !args.Contains(NoElevate)
-            && Elevation.Restart(args, running)) return;
+            && Elevation.Restart(args)) return;
+        // A launcher still returning from UAC mustn't own the elevated window's session.
+        using var session = new Mutex(false, InstanceName + "-Session", out var ownsSession);
+        OwnsSession = ownsSession;
         // A Ctrl+N window leaves folders from Explorer and the taskbar to the main one.
-        if (first || !args.Contains(NewWindow)) ListenForCopies();
+        if (OwnsSession || !args.Contains(NewWindow)) ListenForCopies();
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

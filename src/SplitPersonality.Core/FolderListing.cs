@@ -95,6 +95,7 @@ public static class FolderListing
                     if (key?.GetValue("RemotePath") is not string remote || !remote.StartsWith(@"\\", StringComparison.Ordinal)) continue;
                     var share = remote.TrimEnd('\\');
                     var cut = share.LastIndexOf('\\');
+                    if (cut <= 2) continue;
                     drives.Add(new FileEntry($"{share[(cut + 1)..]} on {share[2..cut]} ({letter.ToUpperInvariant()}:)", share, true,
                         IsDrive: true, Note: "Network drive"));
                 }

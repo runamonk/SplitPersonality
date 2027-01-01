@@ -171,14 +171,21 @@ public static class Everything
     // Everything says -1 for what it doesn't know, such as a folder's size when folder sizes aren't indexed.
     internal static IReadOnlyList<EverythingItem> Parse(byte[] reply)
     {
+        static IOException Invalid() => new("Everything returned an invalid search result.");
+        if (reply.Length < 20) throw Invalid();
         var count = BitConverter.ToInt32(reply, 4);
         var asked = BitConverter.ToUInt32(reply, 12);
+        if (count < 0 || count > (reply.Length - 20) / 8) throw Invalid();
+        var extra = ((asked & RequestSize) != 0 ? 8 : 0) + ((asked & RequestDateModified) != 0 ? 8 : 0);
         var items = new List<EverythingItem>(count);
         for (var i = 0; i < count; i++)
         {
             var flags = BitConverter.ToUInt32(reply, 20 + i * 8);
             var offset = BitConverter.ToInt32(reply, 24 + i * 8);
+            if (offset < 20 + count * 8 || offset > reply.Length - 6 - extra) throw Invalid();
             var length = BitConverter.ToInt32(reply, offset);
+            if (length < 0 || length > (reply.Length - offset - 6 - extra) / 2) throw Invalid();
+            if (BitConverter.ToUInt16(reply, offset + 4 + length * 2) != 0) throw Invalid();
             var path = Encoding.Unicode.GetString(reply, offset + 4, length * 2);
             offset += 4 + (length + 1) * 2;
             long? size = null;
@@ -192,6 +199,7 @@ public static class Everything
             if ((asked & RequestDateModified) != 0)
             {
                 var value = BitConverter.ToInt64(reply, offset);
+                if (value > DateTime.MaxValue.Ticks - DateTime.FromFileTimeUtc(0).Ticks) throw Invalid();
                 if (value > 0) modified = DateTime.FromFileTimeUtc(value);
             }
             items.Add(new EverythingItem(path, (flags & FolderFlag) != 0, size, modified));
@@ -222,12 +230,17 @@ public static class Everything
     private static nint OnMessage(nint window, uint message, nint wParam, nint lParam)
     {
         if (message != WmCopyData) return DefWindowProcW(window, message, wParam, lParam);
-        var data = Marshal.PtrToStructure<CopyData>(lParam);
-        if (data.Data != ReplyId) return 0;
-        var bytes = new byte[data.Size];
-        Marshal.Copy(data.Pointer, bytes, 0, data.Size);
-        _reply = bytes;
-        return 1;
+        if (lParam == 0) return 0;
+        try
+        {
+            var data = Marshal.PtrToStructure<CopyData>(lParam);
+            if (data.Data != ReplyId || data.Pointer == 0 || data.Size is < 20 or > 256 * 1024 * 1024) return 0;
+            var bytes = new byte[data.Size];
+            Marshal.Copy(data.Pointer, bytes, 0, data.Size);
+            _reply = bytes;
+            return 1;
+        }
+        catch (Exception) { return 0; }
     }
 
     private delegate nint WndProc(nint window, uint message, nint wParam, nint lParam);

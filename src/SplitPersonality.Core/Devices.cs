@@ -86,10 +86,14 @@ public static class Devices
         var children = new List<Child>();
         var bhid = EnumItems;
         var iid = typeof(IEnumShellItems).GUID;
-        Item(path).BindToHandler(IntPtr.Zero, ref bhid, ref iid, out var found);
+        var parent = Item(path);
+        using var releaseParent = new ShellReference(parent);
+        parent.BindToHandler(IntPtr.Zero, ref bhid, ref iid, out var found);
+        using var releaseItems = new ShellReference(found);
         var items = (IEnumShellItems)found;
         while (items.Next(1, out var item, out var fetched) == 0 && fetched == 1)
         {
+            using var releaseItem = new ShellReference(item);
             item.GetAttributes(SfgaoFolder | SfgaoFileSystem | SfgaoStream, out var attributes);
             long? size = null;
             DateTime? modified = null;
@@ -111,6 +115,14 @@ public static class Devices
             children.Add(new Child(name, PathOf(item), Name(item, SigdnDesktopAbsoluteParsing), attributes, size, modified));
         }
         return children;
+    }
+
+    private readonly struct ShellReference(object value) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (OperatingSystem.IsWindows()) Marshal.ReleaseComObject(value);
+        }
     }
 
     private static string Name(IShellItem item, uint kind)
@@ -140,7 +152,18 @@ public static class Devices
         IShellItem? item;
         if (IsDevicePath(path))
         {
-            var bytes = Convert.FromBase64String(path[Prefix.Length..]);
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(path[Prefix.Length..]); }
+            catch (FormatException e) { throw new IOException("Invalid device path.", e); }
+            var offset = 0;
+            while (true)
+            {
+                if (offset > bytes.Length - 2) throw new IOException("Invalid device path.");
+                var size = BitConverter.ToUInt16(bytes, offset);
+                if (size == 0 && offset == bytes.Length - 2) break;
+                if (size < 2 || size > bytes.Length - offset - 2) throw new IOException("Invalid device path.");
+                offset += size;
+            }
             var list = Marshal.AllocCoTaskMem(bytes.Length);
             try
             {

@@ -20,10 +20,32 @@ public sealed class CoreTests : IDisposable
 
     private string Folder(string relative) => Directory.CreateDirectory(Path.Combine(_root, relative)).FullName;
 
+    [Theory]
+    [InlineData("shell:!")]
+    [InlineData("shell:AQ==")]
+    [InlineData("shell:BAAA")]
+    [InlineData("shell:AAAA")]
+    public void InvalidDevicePathsFailBeforeShellLookup(string path)
+    {
+        if (OperatingSystem.IsWindows()) Assert.Throws<IOException>(() => Devices.Folder(path));
+    }
+
     private sealed class ProgressLog : IProgress<OperationProgress>
     {
         public OperationProgress? Last { get; private set; }
         public void Report(OperationProgress value) => Last = value;
+    }
+
+    [Fact]
+    public void PartialMoveDoesNotConsumeTheCut()
+    {
+        var first = Write("from/first");
+        var second = Write("from/second");
+        var destination = Folder("to");
+        FileOperations.Move([first], destination, new Operation());
+        Assert.False(FileOperations.AllSourcesGone([first, second]));
+        FileOperations.Move([second], destination, new Operation());
+        Assert.True(FileOperations.AllSourcesGone([first, second]));
     }
 
     [Fact]

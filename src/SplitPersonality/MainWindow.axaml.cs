@@ -366,7 +366,7 @@ public partial class MainWindow : Window
         if (panel.Location.Kind is LocationKind.Computer or LocationKind.Device) return;
         var path = panel.Location.Path;
         var adding = !_settings.IsFavorite(path);
-        Remember(s => s.ToggleFavorite(path));
+        if (!Remember(s => s.ToggleFavorite(path))) return;
         LeftPanel.UpdateFavorite();
         RightPanel.UpdateFavorite();
         StatusText.Text = adding ? $"Added {Path.GetFileName(path)} to favorites" : $"Removed {Path.GetFileName(path)} from favorites";
@@ -408,24 +408,32 @@ public partial class MainWindow : Window
         var dialog = new FavoritesDialog(_settings.FavoriteList, _settings.FavoriteNames);
         var favorites = await ShowOwnedDialogAsync<string[]?>(dialog);
         if (favorites == null) return;
-        Remember(s => s with { Favorites = favorites, FavoriteNames = dialog.Names });
+        if (!Remember(s => s with { Favorites = favorites, FavoriteNames = dialog.Names })) return;
         LeftPanel.UpdateFavorite();
         RightPanel.UpdateFavorite();
         StatusText.Text = "Favorites saved";
     }
 
     // Changes the saved settings without losing what another copy of the app saved meanwhile.
-    private void Remember(Func<AppSettings, AppSettings> change)
+    private bool Remember(Func<AppSettings, AppSettings> change)
     {
         var saved = AppSettings.TryRead(_settingsPath);
         if (saved == null)
         {
             Trace.TraceWarning("Settings could not be read; leaving the file alone.");
-            return;
+            if (_started) ShowNotice("Can't read settings.json. Your changes weren't saved.");
+            return false;
         }
-        _settings = change(saved);
-        try { _settings.Save(_settingsPath); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trace.TraceWarning("Could not save settings: " + e.Message); }
+        var updated = change(saved);
+        try { updated.Save(_settingsPath); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("Could not save settings: " + e.Message);
+            if (_started) ShowNotice("Could not save settings: " + e.Message);
+            return false;
+        }
+        _settings = updated;
+        return true;
     }
 
     internal void SavePanels(bool saveResults = true)
@@ -668,14 +676,14 @@ public partial class MainWindow : Window
     internal void ApplySettings(AppSettings result)
     {
         // Only what the dialog shows; window placement and panels stay as they are now.
-        Remember(saved => saved with
+        if (!Remember(saved => saved with
         {
             AllowMultipleCopies = result.AllowMultipleCopies, RunAsAdministrator = result.RunAsAdministrator,
             Updates = (result.Updates ?? new()) with { LastCheckUtc = saved.Updates?.LastCheckUtc },
             Startup = result.Startup, Display = result.Display, Operations = result.Operations,
             Archives = result.Archives, QuickOpen = result.QuickOpen, Search = result.Search,
             Commands = result.Commands, SinglePane = result.SinglePane
-        });
+        })) return;
         // A second window keeps its own; F9 still switches it.
         if (Program.OwnsSession && !_newWindow && _single != _settings.SinglePane) ToggleSinglePane();
         ShowChangedSettings();
@@ -731,7 +739,7 @@ public partial class MainWindow : Window
             return false;
         if (themes != null) _themes.Replace(themes);
         CommandIcons.Unpack(icons);
-        Remember(_ => settings);
+        if (!Remember(_ => settings)) return false;
         ShowChangedSettings();
         ApplyTheme();
         StatusText.Text = "Settings imported";

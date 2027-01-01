@@ -196,7 +196,9 @@ public static class ShellPaste
             {
                 // A block can be bigger than what it holds, so the list's size wins when it gives one.
                 var size = Math.Min(entry.Size ?? long.MaxValue, (long)GlobalSize(medium.unionmember));
+                if (size == 0) return 0;
                 var at = GlobalLock(medium.unionmember);
+                if (at == IntPtr.Zero) throw new IOException($"Can't read {entry.Name} from the clipboard.");
                 try
                 {
                     var buffer = new byte[1 << 20];

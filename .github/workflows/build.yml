@@ -2,12 +2,12 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     tags: ['v*']
   pull_request:
 
 permissions:
-  contents: write   # needed to create releases
+  contents: read
 
 jobs:
   build:
@@ -57,10 +57,22 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: SplitPersonality-${{ env.VERSION }}
-          path: SplitPersonality-*.zip
+          path: |
+            SplitPersonality-*.zip
+            SHA256SUMS
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
 
       - name: Release
-        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           files: |

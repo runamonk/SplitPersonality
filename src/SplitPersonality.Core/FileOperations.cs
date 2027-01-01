@@ -29,6 +29,9 @@ public static class FileOperations
         }
     }
 
+    public static bool AllSourcesGone(IEnumerable<string> sources) =>
+        sources.All(path => Links.AttributesOf(path) == null);
+
     public static void Move(IReadOnlyList<string> sources, string destination, Operation op, string? newName = null)
     {
         op.HasLinks = true;

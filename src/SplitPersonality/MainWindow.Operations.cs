@@ -1394,11 +1394,15 @@ public partial class MainWindow
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
+
     private async Task ClipboardPaste()
     {
         var panel = _active;
         if (Clipboard == null) return;
         if (panel.Location.Kind is LocationKind.Computer or LocationKind.Search) { ShowNotice("Paste into a folder or an archive."); return; }
+        var sequence = OperatingSystem.IsWindows() ? GetClipboardSequenceNumber() : 0;
         var files = await Clipboard.TryGetFilesAsync() ?? [];
         var paths = files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
         // Files copied over Remote Desktop (or from Outlook) come as names and contents, not paths: SP reads them itself.
@@ -1416,8 +1420,10 @@ public partial class MainWindow
         if (panel.Location.Kind == LocationKind.Archive) await AddToArchive(panel.Location, paths, move, confirm: false);
         else if (panel.Location.Kind == LocationKind.Device) await SendToDevice(panel, paths, move);
         else await Transfer(paths, panel.Location.Path, move, confirm: false);
-        // A cut is used up once pasted, as in Explorer.
-        if (move) await Clipboard.ClearAsync();
+        // A cancelled or partial move leaves sources behind. Don't clear a newer clipboard either.
+        if (move && paths.Count == files.Count() && await Task.Run(() => FileOperations.AllSourcesGone(paths))
+            && (!OperatingSystem.IsWindows() || sequence != 0 && sequence == GetClipboardSequenceNumber()))
+            await Clipboard.ClearAsync();
     }
 
     // Windows' own right-click menu for what's picked, or the folder itself on blank space. Search results from

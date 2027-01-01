@@ -5,6 +5,21 @@ namespace SplitPersonality.Tests;
 
 public sealed class EverythingTests
 {
+    [Fact]
+    public void RejectsDamagedReplies()
+    {
+        Assert.Throws<IOException>(() => Everything.Parse([]));
+        var reply = new byte[40];
+        BitConverter.GetBytes(int.MaxValue).CopyTo(reply, 4);
+        Assert.Throws<IOException>(() => Everything.Parse(reply));
+        BitConverter.GetBytes(1).CopyTo(reply, 4);
+        BitConverter.GetBytes(int.MaxValue).CopyTo(reply, 24);
+        Assert.Throws<IOException>(() => Everything.Parse(reply));
+        BitConverter.GetBytes(28).CopyTo(reply, 24);
+        BitConverter.GetBytes(int.MaxValue).CopyTo(reply, 28);
+        Assert.Throws<IOException>(() => Everything.Parse(reply));
+    }
+
     // Built by hand the way Everything lays out EVERYTHING_IPC_LIST2.
     [Fact]
     public void ReadsEverythingsAnswer()
