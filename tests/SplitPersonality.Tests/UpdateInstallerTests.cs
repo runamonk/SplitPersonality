@@ -28,6 +28,24 @@ public sealed class UpdateInstallerTests : IDisposable
         return zip;
     }
 
+    [Theory]
+    [InlineData("foo/../backup/x")]
+    [InlineData("foo/../SplitPersonality.exe")]
+    [InlineData(@"foo\..\backup\x")]
+    [InlineData("foo/./x")]
+    [InlineData("foo//x")]
+    [InlineData("foo/x:stream")]
+    [InlineData("backup./x")]
+    public void InvalidPathsLeaveTheInstallationAndBackupAlone(string entry)
+    {
+        var app = Write("SplitPersonality.exe", "old");
+        var backup = Write("backup/previous/file", "older");
+        var zip = Release(entry);
+        Assert.Throws<IOException>(() => UpdateInstaller.Install(zip, App, "1.0.0"));
+        Assert.Equal("old", File.ReadAllText(app));
+        Assert.Equal("older", File.ReadAllText(backup));
+    }
+
     [Fact]
     public void InstallReplacesAppFilesKeepsOtherFilesAndOnlyTheLastBackup()
     {

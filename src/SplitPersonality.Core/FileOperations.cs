@@ -527,6 +527,7 @@ public static class FileOperations
         }
         if (Resolve(info, target, op) is not { } destination)
         {
+            op.Bytes(info.Length);
             op.FileDone();
             return;
         }

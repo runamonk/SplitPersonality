@@ -270,7 +270,7 @@ public static partial class Archives
         public Stream GetSource()
         {
             op.Starting(file.Name);
-            return new ProgressStream(file.OpenRead(), op);
+            return new ProgressStream(file.OpenRead(), op, countFile: true);
         }
     }
 }

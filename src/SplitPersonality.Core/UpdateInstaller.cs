@@ -14,8 +14,12 @@ public static class UpdateInstaller
         var names = new List<string>();
         foreach (var entry in zip.Entries)
         {
-            var name = entry.FullName.Split('/', '\\')[0];
-            if (name is "" or "." or ".." || name.Contains(':') || name.Equals(BackupFolder, StringComparison.OrdinalIgnoreCase))
+            var path = entry.FullName.Replace('\\', '/');
+            if (path.EndsWith('/')) path = path[..^1];
+            var parts = path.Split('/');
+            var name = parts[0];
+            if (parts.Any(p => p.Length == 0 || p.Contains(':') || p.EndsWith('.') || p.EndsWith(' '))
+                || name.Equals(BackupFolder, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("The update contains an unexpected path: " + entry.FullName);
             if (!names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
         }

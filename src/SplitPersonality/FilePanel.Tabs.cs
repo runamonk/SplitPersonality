@@ -152,7 +152,13 @@ public partial class FilePanel
     private async Task CloseOtherTabs(PanelTab keep)
     {
         SaveTab();
+        var closing = _tabs.Where(t => t != keep && !t.Pinned)
+            .Select(t => t.Location.Search).OfType<SearchRun>().Distinct().ToList();
         _tabs.RemoveAll(t => t != keep && !t.Pinned);
+        foreach (var search in closing)
+            if (!_tabs.Any(t => t.Location.Search == search)
+                && Host?.Other(this).TabLocations.Any(l => l.Search == search) != true)
+                search.Stop();
         if (keep != _tab) await ShowTab(keep, save: false);
         else UpdateTabs();
     }

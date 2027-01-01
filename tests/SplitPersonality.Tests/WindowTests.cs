@@ -43,6 +43,16 @@ public sealed class WindowTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_root, "settings"));
     }
 
+    [AvaloniaFact]
+    public async Task SavingPanelsPreservesUnreadableSettings()
+    {
+        var window = await Open();
+        const string damaged = "{\"Favorites\":[";
+        File.WriteAllText(SettingsFile, damaged);
+        window.SavePanels();
+        Assert.Equal(damaged, File.ReadAllText(SettingsFile));
+    }
+
     private string Write(string relative, string text)
     {
         var path = Path.Combine(_root, relative);

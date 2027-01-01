@@ -134,7 +134,7 @@ public partial class MainWindow
             { Shortcut = "Enter", InMenu = s => s.Current == null ? null : s.Kind == LocationKind.Search
                 ? new MenuShow("Show in its folder", Run: () => s.Panel.ShowInItsFolder(), ShowShortcut: false) : new MenuShow("Open") },
         new("OpenWithWindows", "Open with Windows", "M 3,3 L 9,3 L 9,9 L 3,9 Z M 11,3 L 17,3 L 17,9 L 11,9 Z M 3,11 L 9,11 L 9,17 L 3,17 Z M 11,11 L 17,11 L 17,17 L 11,17 Z",
-            Do((h, p) => h.OpenWithWindows()))
+            (h, p) => h.OpenWithWindows())
         {
             Shortcut = "F3", Button = "Open with",
             // Elsewhere Open already uses Windows; an archive would open as a folder.
@@ -159,7 +159,7 @@ public partial class MainWindow
             InMenu = s => When(s.Kind is LocationKind.Folder or LocationKind.Computer or LocationKind.Search && s.Selected.Any(e => e.IsFolder) && !s.OnDevice,
                 s.Selected.Count(e => e.IsFolder) > 1 ? "Open in new tabs" : "Open in new tab")
         },
-        new("Edit", "Edit", "M 3,17 L 4,13 L 14,3 L 17,6 L 7,16 Z M 12,5 L 15,8", Do((h, p) => h.EditCurrent()))
+        new("Edit", "Edit", "M 3,17 L 4,13 L 14,3 L 17,6 L 7,16 Z M 12,5 L 15,8", (h, p) => h.EditCurrent())
             { Shortcut = "F4", InMenu = s => When(s.Current is { IsFolder: false }, "Edit") },
         new("CopyToOther", "Copy to the other panel", "M 2,3 L 10,3 L 10,13 L 2,13 Z M 6,13 L 6,17 L 14,17 L 14,7 L 10,7 M 13,11 L 18,11 M 16,9 L 18,11 L 16,13",
             (h, p) => h.CopyOrMove(move: false))

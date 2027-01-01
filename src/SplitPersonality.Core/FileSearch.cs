@@ -328,7 +328,7 @@ public sealed class SearchRun
         if (Query.FilesOnly) search.Append(" file:");
         IReadOnlyList<EverythingItem>? items;
         try { items = Everything.SearchAsync(search.ToString(), false, limit, TimeSpan.FromSeconds(30), _stop.Token).GetAwaiter().GetResult(); }
-        catch (Exception e) when (e is TimeoutException or System.ComponentModel.Win32Exception) { return null; }
+        catch (Exception e) when (e is TimeoutException or IOException or System.ComponentModel.Win32Exception) { return null; }
         if (items == null || items.Count >= limit) return null;
         ViaEverything = true;
         var filter = new NameFilter(Query.Name);

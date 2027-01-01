@@ -122,7 +122,9 @@ public partial class MainWindow : Window
     // Folders Windows sent through SplitPersonalityOpen.exe: each in a new tab of the panel in use,
     // unless a tab already shows it (this panel's first, then the other's): then that tab comes up.
     // Waits until the start folders are open, so one sent while starting isn't overwritten by them.
-    internal async void OpenSentFolders()
+    internal void OpenSentFolders() => _ = Run(ProcessSentFolders);
+
+    private async Task ProcessSentFolders()
     {
         if (!_started || _openingSent) return;
         _openingSent = true;
@@ -415,7 +417,13 @@ public partial class MainWindow : Window
     // Changes the saved settings without losing what another copy of the app saved meanwhile.
     private void Remember(Func<AppSettings, AppSettings> change)
     {
-        _settings = change(AppSettings.Read(_settingsPath));
+        var saved = AppSettings.TryRead(_settingsPath);
+        if (saved == null)
+        {
+            Trace.TraceWarning("Settings could not be read; leaving the file alone.");
+            return;
+        }
+        _settings = change(saved);
         try { _settings.Save(_settingsPath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trace.TraceWarning("Could not save settings: " + e.Message); }
     }
@@ -714,7 +722,8 @@ public partial class MainWindow : Window
         await using (var stream = await files[0].OpenReadAsync())
         using (var reader = new StreamReader(stream))
             json = await reader.ReadToEndAsync();
-        var (settings, themes, parts, icons) = SettingsTransfer.Import(json, AppSettings.Read(_settingsPath));
+        var current = AppSettings.TryRead(_settingsPath) ?? throw new IOException("Can't read the current settings.");
+        var (settings, themes, parts, icons) = SettingsTransfer.Import(json, current);
         var extras = new[] { (parts.Commands, "your commands"), (themes != null, "color themes"), (parts.Favorites, "favorites"), (parts.StartupFolders, "start folders") }
             .Where(p => p.Item1).Select(p => p.Item2).ToList();
         var also = extras.Count == 0 ? "" : $" It also brings {string.Join(", ", extras[..^1])}{(extras.Count > 1 ? " and " : "")}{extras[^1]}.";
@@ -846,8 +855,8 @@ public partial class MainWindow : Window
             // With one panel there's no other to go to, so Tab and Shift+Tab step through its tabs instead.
             (Key.Tab, false) when _single && (none || shift) => () => _active.NextTab(shift ? -1 : 1),
             (Key.Tab, false) when none || shift => () => { var other = Other(_active); SetActive(other); other.FocusList(); return Task.CompletedTask; },
-            (Key.F3, _) when none => () => { OpenWithWindows(); return Task.CompletedTask; },
-            (Key.F4, _) when none => () => { EditCurrent(); return Task.CompletedTask; },
+            (Key.F3, _) when none => OpenWithWindows,
+            (Key.F4, _) when none => EditCurrent,
             (Key.F4, _) when shift => NewFile,
             (Key.F5, _) when none => () => CopyOrMove(move: false),
             (Key.F6, _) when none => () => CopyOrMove(move: true),

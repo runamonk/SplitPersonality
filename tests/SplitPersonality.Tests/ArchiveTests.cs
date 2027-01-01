@@ -167,6 +167,15 @@ public sealed class ArchiveTests : IDisposable
         return File.ReadAllText(Path.Combine(to, key.Replace('/', '\\')));
     }
 
+    [Fact]
+    public void AddingAnEmptyFileCountsItOnce()
+    {
+        var archive = Make(new ArchiveOptions());
+        var op = new Operation();
+        Archives.Add(archive, null, "", [Write("empty.txt", "")], op);
+        Assert.Equal(1, op.FilesDone);
+    }
+
     [Theory]
     [MemberData(nameof(Kinds))]
     public void FilesCanBeAddedAndDeleted(ArchiveFormat format, string? password, ZipEncryption encryption)
@@ -175,7 +184,9 @@ public sealed class ArchiveTests : IDisposable
         var extra = Write("more/extra.txt", "added");
         Write("more/folder/deep.txt", "deeper");
 
-        Archives.Add(archive, password, "photos", [extra, Path.Combine(_root, "more", "folder")], new Operation());
+        var op = new Operation();
+        Archives.Add(archive, password, "photos", [extra, Path.Combine(_root, "more", "folder")], op);
+        Assert.Equal(2, op.FilesDone);
         // Nothing keeps the added files open, so a move can delete them afterwards.
         File.Delete(extra);
         var index = Archives.Read(archive, password, TestContext.Current.CancellationToken);

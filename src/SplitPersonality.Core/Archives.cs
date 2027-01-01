@@ -516,13 +516,20 @@ public static partial class Archives
     }
 
     // Reports progress and honors Cancel for writers that pull from a stream themselves.
-    private sealed class ProgressStream(Stream inner, Operation op) : Stream
+    private sealed class ProgressStream(Stream inner, Operation op, bool countFile = false) : Stream
     {
+        private bool _counted;
+
         public override int Read(byte[] buffer, int offset, int count)
         {
             op.Token.ThrowIfCancellationRequested();
             var read = inner.Read(buffer, offset, count);
             op.Bytes(read, copied: true);
+            if (countFile && !_counted && inner.Position == inner.Length)
+            {
+                _counted = true;
+                op.FileDone();
+            }
             return read;
         }
         // Seekable like the file under it, so the tar writer can read the length up front.

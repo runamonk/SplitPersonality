@@ -120,13 +120,8 @@ public partial class MainWindow
         finally { _checkingForUpdates = false; }
     }
 
-    private void RememberUpdateCheck()
-    {
-        var saved = AppSettings.Read(_settingsPath);
-        _settings = saved with { Updates = (saved.Updates ?? new()) with { LastCheckUtc = DateTime.UtcNow } };
-        try { _settings.Save(_settingsPath); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trace.TraceWarning("Could not remember the update check: " + e.Message); }
-    }
+    private void RememberUpdateCheck() =>
+        Remember(s => s with { Updates = (s.Updates ?? new()) with { LastCheckUtc = DateTime.UtcNow } });
 
     // The newest release: its tag, the Windows zip's address and the zip's sha256. github.com is asked
     // first, because the API allows only 60 requests an hour per address, shared with every other app

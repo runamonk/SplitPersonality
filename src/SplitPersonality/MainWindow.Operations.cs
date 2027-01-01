@@ -1093,7 +1093,7 @@ public partial class MainWindow
     }
 
     // F3: the file in its own app, a folder in Explorer, an archive with whatever Windows uses for it.
-    private async void OpenWithWindows()
+    private async Task OpenWithWindows()
     {
         var panel = _active;
         if (panel.Current is not { } entry) return;
@@ -1110,7 +1110,7 @@ public partial class MainWindow
         ShellOpen(entry.Path);
     }
 
-    private async void EditCurrent()
+    private async Task EditCurrent()
     {
         var panel = _active;
         if (panel.Current is not { IsFolder: false } entry) return;
@@ -1407,6 +1407,7 @@ public partial class MainWindow
             if (panel.Location.Kind != LocationKind.Folder) { ShowNotice("Those files come as contents, not paths. Paste them into a folder first."); return; }
             var folder = panel.Location.Path;
             await RunJob("Pasting from the clipboard", op => ShellPaste.PasteInto(folder, op).GetAwaiter().GetResult());
+            await RefreshShowing(folder);
             return;
         }
         if (paths.Count == 0) { StatusText.Text = "Nothing to paste"; return; }

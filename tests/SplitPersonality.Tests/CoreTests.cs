@@ -20,6 +20,25 @@ public sealed class CoreTests : IDisposable
 
     private string Folder(string relative) => Directory.CreateDirectory(Path.Combine(_root, relative)).FullName;
 
+    private sealed class ProgressLog : IProgress<OperationProgress>
+    {
+        public OperationProgress? Last { get; private set; }
+        public void Report(OperationProgress value) => Last = value;
+    }
+
+    [Fact]
+    public void SkippedMoveCountsBytesWithoutCopying()
+    {
+        var source = Write("from/item", "abc");
+        Write("to/item", "old");
+        var progress = new ProgressLog();
+        FileOperations.Move([source], Folder("to"), new Operation(ConflictMode.Skip, progress: progress));
+        Assert.NotNull(progress.Last);
+        Assert.Equal(3, progress.Last.BytesDone);
+        Assert.Equal(0, progress.Last.Copied);
+        Assert.True(File.Exists(source));
+    }
+
     // A file another program has open is asked about: Skip all leaves every busy one and does the rest, Try again
     // gets it once it's free, and Stop ends the job. Recycle Bin and permanent delete alike, and copy and move.
     [Theory]

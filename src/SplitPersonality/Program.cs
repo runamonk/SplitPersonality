@@ -103,10 +103,14 @@ class Program
                 using var pipe = OperatingSystem.IsWindows() && Elevation.IsAdministrator ? ElevatedPipe(InstanceName)
                     : new NamedPipeServerStream(InstanceName, PipeDirection.In,
                         NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly);
-                pipe.WaitForConnection();
-                using var reader = new StreamReader(pipe, Encoding.UTF8);
-                // A folder from SplitPersonalityOpen.exe, or a taskbar menu request.
-                Ask(ReadMessage(reader));
+                try
+                {
+                    pipe.WaitForConnection();
+                    using var reader = new StreamReader(pipe, Encoding.UTF8);
+                    Ask(ReadMessage(reader));
+                }
+                catch (IOException) { continue; }
+                catch (TimeoutException) { continue; }
                 // Not before Avalonia is up: touching the dispatcher from here would make this thread the UI
                 // thread, and startup would then fail. The window opens what's queued once it's open.
                 if (Application.Current != null) Dispatcher.UIThread.Post(ShowMainWindow);
@@ -157,8 +161,8 @@ class Program
     // A sender that never finishes doesn't hold up the next one for long.
     private static string ReadMessage(StreamReader reader)
     {
-        var read = reader.ReadToEndAsync();
-        return read.Wait(TimeSpan.FromSeconds(2)) ? read.Result.Trim() : "";
+        return reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(2))
+            .GetAwaiter().GetResult().Trim();
     }
 
     private static void ShowMainWindow()

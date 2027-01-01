@@ -106,10 +106,13 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     internal static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SplitPersonality", "settings.json");
     private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
 
-    public static AppSettings Read(string? filePath = null)
+    public static AppSettings Read(string? filePath = null) => TryRead(filePath) ?? new();
+
+    internal static AppSettings? TryRead(string? filePath)
     {
-        try { return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(filePath ?? FilePath), Json) ?? new(); }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+        try { return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(filePath ?? FilePath), Json); }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return new(); }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
     public void Save(string? filePath = null) =>
