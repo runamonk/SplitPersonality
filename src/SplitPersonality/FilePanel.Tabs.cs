@@ -490,6 +490,15 @@ public partial class FilePanel
                 Item("Open in new window", () => { Host?.OpenWindow(folder); return Task.CompletedTask; }, visible: folder != null),
                 Item("Copy path", () => Host!.CopyPaths(place), visible: place.Kind is not (LocationKind.Computer or LocationKind.Device)),
                 Item("Copy name", () => Host!.CopyNames(place), visible: place.Kind is LocationKind.Folder or LocationKind.Archive),
+                Item("Calculate folder sizes", async () =>
+                {
+                    if (!_tabs.Contains(tab)) return;
+                    var target = tab == _tab ? Location : tab.Location;
+                    if (target.Kind != LocationKind.Folder) return;
+                    Host?.SetActive(this);
+                    if (tab != _tab) await ShowTab(tab);
+                    if (tab == _tab && Location == target) await CalculateSizes(all: true);
+                }, visible: folder != null),
                 Item(tab.Pinned ? "Unpin tab" : "Pin tab", () => { TogglePin(tab); return Task.CompletedTask; }),
                 Item("Move to the other panel", () => MoveTabToOther(tab), visible: Host?.SinglePane != true),
                 Item("Close tab", () => CloseTab(tab), "Ctrl+W", visible: !tab.Pinned),
