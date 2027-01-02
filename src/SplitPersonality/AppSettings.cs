@@ -4,6 +4,8 @@ using SplitPersonality.Core;
 
 namespace SplitPersonality;
 
+internal enum WindowPlacement { Cascade, MatchCurrent, LastSaved }
+
 // Everything lives in %LOCALAPPDATA%\SplitPersonality\settings.json. Missing values take the defaults here,
 // so settings from an older version still load.
 // Adding a setting: it goes in exports by itself. If it's this PC's state instead (window, open folders, history,
@@ -17,7 +19,8 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     ArchiveSettings? Archives = null, QuickOpenSettings? QuickOpen = null, ProgramSettings? Programs = null,
     string[]? Favorites = null, string[]? RecentFolders = null, CustomCommand[]? Commands = null, bool DefaultFavoritesAdded = false,
     SearchSettings? Search = null, string[]? RecentNames = null, string[]? RecentTexts = null, string[]? RecentSearchFolders = null,
-    Dictionary<string, string>? FavoriteNames = null, DialogBounds? CustomizeWindow = null)
+    Dictionary<string, string>? FavoriteNames = null, DialogBounds? CustomizeWindow = null,
+    WindowPlacement NewWindows = WindowPlacement.Cascade)
 {
     // The quick-open list keeps this many recent folders.
     public const int RecentLimit = 20;

@@ -304,6 +304,10 @@ Settings can include files too, change the result limit and exclude folders.
   right-click menu does the same for that folder. Ctrl+N works even when only one copy is allowed. Only the first
   window saves its tabs, layout and size, so a second one closing doesn't overwrite them, and folders sent from
   Explorer or the taskbar go to the first window.
+- **Settings → General → New windows** defaults to **Cascade**. New windows use the current size and
+  step down and right, wrapping at the screen edges. **Match current window** uses the same position
+  and size. Both keep maximized windows maximized. **Last saved layout** uses the saved size and
+  position with the original 40-pixel offset.
 - Right-click SP's taskbar button for its recent folders (each opens in a new tab), New window and Quick open.
 
 ### Keys

@@ -2090,6 +2090,30 @@ public sealed class WindowTests : IDisposable
         Assert.False(Panel(again, "RightPanel").IsVisible);
     }
 
+    [AvaloniaFact]
+    public async Task NewWindowsFollowTheLiveWindow()
+    {
+        var window = await Open();
+        window.Width = 800;
+        window.Height = 480;
+        window.Position = new PixelPoint(50, 60);
+        Dispatcher.UIThread.RunJobs();
+        var first = window.NextWindowBounds()!;
+        Assert.Equal(new LaunchBounds(90, 100, 800, 480, false), first);
+        Assert.Equal(first, LaunchBounds.Read([Program.NewWindow, first.Argument, Left]));
+        Assert.Equal(first with { X = 130, Y = 140 }, window.NextWindowBounds());
+
+        var area = window.Screens.ScreenFromWindow(window)!.WorkingArea;
+        window.Position = new PixelPoint(area.Right - 800, area.Bottom - 480);
+        Assert.Equal(first with { X = area.X, Y = area.Y }, window.NextWindowBounds());
+        window.ApplySettings(window.Settings with { NewWindows = WindowPlacement.MatchCurrent });
+        Assert.Equal(first with { X = window.Position.X, Y = window.Position.Y }, window.NextWindowBounds());
+        window.WindowState = WindowState.Maximized;
+        Assert.True(window.NextWindowBounds()!.Maximized);
+        window.ApplySettings(window.Settings with { NewWindows = WindowPlacement.LastSaved });
+        Assert.Null(window.NextWindowBounds());
+    }
+
     // A new window starts single, on its folder alone, and leaves the saved tabs and layout alone.
     [AvaloniaFact]
     public async Task ANewWindowDoesNotSaveItsSession()

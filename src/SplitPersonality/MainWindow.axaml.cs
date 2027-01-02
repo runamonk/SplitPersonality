@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -12,6 +13,20 @@ using SplitPersonality.Core;
 using Location = SplitPersonality.Core.Location;
 
 namespace SplitPersonality;
+
+internal sealed record LaunchBounds(int X, int Y, double Width, double Height, bool Maximized)
+{
+    private const string Prefix = "--bounds=";
+    internal string Argument => Prefix + JsonSerializer.Serialize(this);
+
+    internal static LaunchBounds? Read(string[] args)
+    {
+        var arg = args.FirstOrDefault(a => a.StartsWith(Prefix, StringComparison.Ordinal));
+        if (arg == null) return null;
+        try { return JsonSerializer.Deserialize<LaunchBounds>(arg[Prefix.Length..]); }
+        catch (JsonException) { return null; }
+    }
+}
 
 public partial class MainWindow : Window
 {
@@ -35,7 +50,7 @@ public partial class MainWindow : Window
     public MainWindow() : this(null, null) { }
 
     // Tests pass their own folders and settings file.
-    internal MainWindow(string? left, string? right, string? settingsPath = null, bool newWindow = false)
+    internal MainWindow(string? left, string? right, string? settingsPath = null, bool newWindow = false, LaunchBounds? bounds = null)
     {
         _settingsPath = settingsPath;
         _newWindow = newWindow;
@@ -61,9 +76,8 @@ public partial class MainWindow : Window
         _active.IsActive = true;
         _single = _settings.SinglePane || newWindow;
         _share = Math.Clamp(_settings.LeftShare ?? 0.5, 0.15, 0.85);
-        RestoreWindowBounds();
-        // Not right on top of the window it came from.
-        if (newWindow) Position += new PixelPoint(40, 40);
+        RestoreWindowBounds(bounds);
+        if (newWindow && bounds == null) Position += new PixelPoint(40, 40);
         ApplyDisplaySettings();
         Opened += async (_, _) =>
         {
@@ -309,6 +323,33 @@ public partial class MainWindow : Window
         foreach (var folder in folders) OpenWindow(folder);
     }
 
+    private LaunchBounds? _cascadeSource, _lastCascade;
+
+    internal LaunchBounds? NextWindowBounds()
+    {
+        if (_settings.NewWindows == WindowPlacement.LastSaved) return null;
+        var maximized = WindowState == WindowState.Maximized;
+        var size = maximized ? _normalSize : ClientSize;
+        var position = maximized ? _normalPosition ?? Position : Position;
+        var screen = Screens.ScreenFromWindow(this);
+        if (maximized && screen != null && !screen.WorkingArea.Contains(position))
+            position = screen.WorkingArea.Position;
+        var source = new LaunchBounds(position.X, position.Y, size.Width, size.Height, maximized);
+        if (maximized || _settings.NewWindows == WindowPlacement.MatchCurrent || screen == null) return source;
+
+        // Several folders can be opened from the same window in one go.
+        var previous = _cascadeSource == source ? _lastCascade! : source;
+        _cascadeSource = source;
+        var area = screen.WorkingArea;
+        var frame = PixelSize.FromSize(FrameSize ?? size, screen.Scaling);
+        var step = (int)Math.Round(40 * screen.Scaling);
+        return _lastCascade = source with
+        {
+            X = previous.X + step + frame.Width > area.Right ? area.X : Math.Max(area.X, previous.X + step),
+            Y = previous.Y + step + frame.Height > area.Bottom ? area.Y : Math.Max(area.Y, previous.Y + step)
+        };
+    }
+
     internal void OpenWindow(string? folder)
     {
         // Run from VS Code the process is dotnet.exe, so it's the app's own exe beside it.
@@ -318,6 +359,7 @@ public partial class MainWindow : Window
         var start = new ProcessStartInfo(app) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory };
         start.ArgumentList.Add(Program.NewWindow);
         start.ArgumentList.Add(Program.NoElevate);
+        if (NextWindowBounds() is { } bounds) start.ArgumentList.Add(bounds.Argument);
         if (folder != null && Directory.Exists(folder)) start.ArgumentList.Add(folder);
         try { Process.Start(start)?.Dispose(); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowNotice("Couldn't open a new window: " + e.Message); }
@@ -519,14 +561,16 @@ public partial class MainWindow : Window
         PanelsGrid.ColumnDefinitions[2].Width = new GridLength(1, GridUnitType.Star);
     }
 
-    private void RestoreWindowBounds()
+    private void RestoreWindowBounds(LaunchBounds? bounds)
     {
-        if (_settings.WindowWidth is double savedWidth && double.IsFinite(savedWidth) && savedWidth > 0)
+        if ((bounds?.Width ?? _settings.WindowWidth) is double savedWidth && double.IsFinite(savedWidth) && savedWidth > 0)
             Width = Math.Max(MinWidth, savedWidth);
-        if (_settings.WindowHeight is double savedHeight && double.IsFinite(savedHeight) && savedHeight > 0)
+        if ((bounds?.Height ?? _settings.WindowHeight) is double savedHeight && double.IsFinite(savedHeight) && savedHeight > 0)
             Height = Math.Max(MinHeight, savedHeight);
-        var hasPosition = _settings.WindowX.HasValue && _settings.WindowY.HasValue;
-        var position = hasPosition ? new PixelPoint(_settings.WindowX!.Value, _settings.WindowY!.Value) : Position;
+        var x = bounds?.X ?? _settings.WindowX;
+        var y = bounds?.Y ?? _settings.WindowY;
+        var hasPosition = x.HasValue && y.HasValue;
+        var position = hasPosition ? new PixelPoint(x!.Value, y!.Value) : Position;
         var screen = Screens.ScreenFromPoint(position) ?? Screens.Primary;
         if (screen != null)
         {
@@ -546,7 +590,7 @@ public partial class MainWindow : Window
         }
         _normalPosition = position;
         _normalSize = new Size(Width, Height);
-        if (_settings.WindowMaximized) WindowState = WindowState.Maximized;
+        if (bounds?.Maximized ?? _settings.WindowMaximized) WindowState = WindowState.Maximized;
     }
 
     private void SaveWindowBounds()
@@ -678,6 +722,7 @@ public partial class MainWindow : Window
         if (!Remember(saved => saved with
         {
             AllowMultipleCopies = result.AllowMultipleCopies, RunAsAdministrator = result.RunAsAdministrator,
+            NewWindows = result.NewWindows,
             Updates = (result.Updates ?? new()) with { LastCheckUtc = saved.Updates?.LastCheckUtc },
             Startup = result.Startup, Display = result.Display, Operations = result.Operations,
             Archives = result.Archives, QuickOpen = result.QuickOpen, Search = result.Search,

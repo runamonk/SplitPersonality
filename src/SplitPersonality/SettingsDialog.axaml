@@ -50,6 +50,14 @@
           </Grid>
 
           <TextBlock Classes="heading" Text="WINDOWS" Margin="0,10,0,0" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="New windows" VerticalAlignment="Center" />
+            <ComboBox x:Name="NewWindows" Width="240" AutomationProperties.Name="New windows">
+              <ComboBoxItem Content="Cascade" />
+              <ComboBoxItem Content="Match current window" />
+              <ComboBoxItem Content="Last saved layout" />
+            </ComboBox>
+          </StackPanel>
           <CheckBox x:Name="AllowMultipleCopies" Content="Allow more than one copy of Split Personality" />
           <TextBlock Classes="hint" Text="Otherwise starting it again brings the open window forward." />
           <CheckBox x:Name="SinglePane" Content="Show a single panel" Margin="0,6,0,0" />
